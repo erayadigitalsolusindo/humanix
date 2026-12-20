@@ -102,8 +102,11 @@ class PayslipDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final breakdown = ((item['breakdown'] as List?) ?? const []).cast<Map>();
-    final earnings = breakdown.where((b) => b['kind'] == 'earning' || b['kind'] == 'overtime').toList();
-    final deductions = breakdown.where((b) => b['kind'] != 'earning' && b['kind'] != 'overtime').toList();
+    const earningKinds = {'earning', 'overtime', 'reimbursement'};
+    final earnings = breakdown.where((b) => earningKinds.contains(b['kind'])).toList();
+    final deductions = breakdown.where((b) => !earningKinds.contains(b['kind']) && b['kind'] != 'bpjs_company').toList();
+    // Iuran BPJS porsi perusahaan: informasi saja, tidak memotong gaji.
+    final bpjsCompany = breakdown.where((b) => b['kind'] == 'bpjs_company').toList();
     final type = item['run_type'] == 'thr' ? 'THR' : 'Bulanan';
 
     return Scaffold(
@@ -133,6 +136,11 @@ class PayslipDetailPage extends StatelessWidget {
           _section(theme, 'Pendapatan', earnings, total: item['earnings_total'] as num?),
           const SizedBox(height: 12),
           _section(theme, 'Potongan', [...deductions, {'name': 'PPh 21', 'amount': item['pph21']}], total: (item['deductions_total'] as num? ?? 0) + (item['pph21'] as num? ?? 0)),
+          if (bpjsCompany.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _section(theme, 'BPJS ditanggung perusahaan', bpjsCompany,
+                total: bpjsCompany.fold<num>(0, (sum, b) => sum + ((b['amount'] as num?) ?? 0))),
+          ],
         ],
       ),
     );

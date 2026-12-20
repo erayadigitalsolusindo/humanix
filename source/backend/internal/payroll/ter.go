@@ -135,8 +135,9 @@ func Pasal17Annual(pkp int64) int64 {
 }
 
 // PPh21December menghitung PPh 21 masa Desember: PPh setahun (Pasal 17) dikurangi yang sudah dipotong YTD.
-// annualGrossYTD termasuk penghasilan bruto bulan Desember; pphYTD = akumulasi PPh Jan–Nov.
-func PPh21December(ptkp string, annualGrossYTD, pphYTD int64) (tax int64) {
+// annualGrossYTD termasuk penghasilan bruto bulan Desember (dan premi BPJS perusahaan);
+// pensionYTD = iuran JHT+JP karyawan setahun; pphYTD = akumulasi PPh Jan–Nov.
+func PPh21December(ptkp string, annualGrossYTD, pensionYTD, pphYTD int64) (tax int64) {
 	if annualGrossYTD < 0 {
 		annualGrossYTD = 0
 	}
@@ -144,7 +145,7 @@ func PPh21December(ptkp string, annualGrossYTD, pphYTD int64) (tax int64) {
 	if biayaJabatan > 6_000_000 {
 		biayaJabatan = 6_000_000
 	}
-	net := annualGrossYTD - biayaJabatan
+	net := annualGrossYTD - biayaJabatan - pensionYTD
 	pkp := net - PTKPAnnual(ptkp)
 	if pkp < 0 {
 		pkp = 0

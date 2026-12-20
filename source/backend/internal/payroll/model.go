@@ -78,7 +78,7 @@ type Run struct {
 type BreakdownItem struct {
 	Code      string     `json:"code"`
 	Name      string     `json:"name"`
-	Kind      string     `json:"kind"` // earning | deduction | alpa | overtime | kasbon
+	Kind      string     `json:"kind"` // earning | deduction | alpa | overtime | kasbon | reimbursement | bpjs | bpjs_company
 	Amount    int64      `json:"amount"`
 	Note      string     `json:"note,omitempty"`
 	AdvanceID *uuid.UUID `json:"advance_id,omitempty"`
@@ -155,7 +155,7 @@ type CashAdvanceInput struct {
 }
 
 // MappingKeys daftar kunci mapping akun jurnal payroll ke IAS.
-var MappingKeys = []string{"expense_salary", "payable_tax", "payable_net", "receivable_loan", "payable_other"}
+var MappingKeys = []string{"expense_salary", "payable_tax", "payable_net", "receivable_loan", "payable_other", "expense_bpjs", "payable_bpjs"}
 
 // MappingLabels untuk tampilan.
 var MappingLabels = map[string]string{
@@ -164,4 +164,6 @@ var MappingLabels = map[string]string{
 	"payable_net":     "Bank / kas pembayar gaji bersih (kredit)",
 	"receivable_loan": "Piutang kasbon karyawan (kredit)",
 	"payable_other":   "Utang potongan lain (kredit)",
+	"expense_bpjs":    "Beban iuran BPJS perusahaan (debit)",
+	"payable_bpjs":    "Utang iuran BPJS (kredit)",
 }

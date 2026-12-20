@@ -167,7 +167,12 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 
 	type line struct{ name, val string }
 	var earns, deds []line
+	var bpjsCompany int64
 	for _, b := range it.Breakdown {
+		if b.Kind == "bpjs_company" {
+			bpjsCompany += b.Amount
+			continue
+		}
 		label := b.Name
 		if b.Note != "" {
 			label += " (" + b.Note + ")"
@@ -212,6 +217,11 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 	pdf.SetFont("Helvetica", "B", 13)
 	pdf.CellFormat(payLabelW, 10, "Take Home Pay", "1", 0, "L", true, 0, "")
 	pdf.CellFormat(174-payLabelW, 10, money.Format(it.NetPay), "1", 1, "R", true, 0, "")
+	if bpjsCompany > 0 {
+		pdf.Ln(2)
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.CellFormat(0, 6, "Iuran BPJS ditanggung perusahaan (tidak memotong gaji): "+money.Format(bpjsCompany), "", 1, "L", false, 0, "")
+	}
 	pdf.Ln(8)
 	pdf.SetFont("Helvetica", "", 8)
 	pdf.SetTextColor(110, 110, 110)

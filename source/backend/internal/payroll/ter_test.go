@@ -69,14 +69,14 @@ func TestTaxRoundingDown(t *testing.T) {
 
 func TestPPh21December(t *testing.T) {
 	// Bruto 10jt/bln, TK/0: setahun 120jt; biaya jabatan 6jt; net 114jt; PKP 60jt; PPh 5% = 3jt.
-	if got := PPh21December("TK/0", 120_000_000, 2_200_000); got != 800_000 {
+	if got := PPh21December("TK/0", 120_000_000, 0, 2_200_000); got != 800_000 {
 		t.Errorf("Desember TK/0 = %d, ingin 800000", got)
 	}
-	if got := PPh21December("TK/0", 54_000_000, 0); got != 0 {
+	if got := PPh21December("TK/0", 54_000_000, 0, 0); got != 0 {
 		t.Errorf("bruto 54jt setahun harus 0, dapat %d", got)
 	}
 	// 60jt: biaya jabatan 3jt, net 57jt, PKP 3jt, PPh 5% = 150rb.
-	if got := PPh21December("TK/0", 60_000_000, 0); got != 150_000 {
+	if got := PPh21December("TK/0", 60_000_000, 0, 0); got != 150_000 {
 		t.Errorf("bruto 60jt setahun = %d, ingin 150000", got)
 	}
 }

@@ -610,9 +610,16 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			id         uuid.UUID
 			name, ptkp string
 			joinDate   time.Time
+			kes, tk    bool
+		}
+		bpjs := DefaultBPJSSettings
+		if err := loadBPJSSettings(ctx, tx, companyID, &bpjs); err != nil {
+			return err
 		}
 		var emps []empRow
-		erows, err := tx.Query(ctx, `SELECT e.id, e.name, COALESCE(e.ptkp_status,''), e.join_date
+		// Kepesertaan BPJS ditandai dengan nomor kartu yang terisi di data karyawan.
+		erows, err := tx.Query(ctx, `SELECT e.id, e.name, COALESCE(e.ptkp_status,''), e.join_date,
+				COALESCE(btrim(e.bpjs_kesehatan),'') <> '', COALESCE(btrim(e.bpjs_ketenagakerjaan),'') <> ''
 			FROM employees e
 			WHERE e.company_id=$1 AND e.status='active' AND e.join_date <= $2::date
 			ORDER BY e.name`, companyID, dateStr(end))
@@ -621,7 +628,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 		}
 		for erows.Next() {
 			var er empRow
-			if err := erows.Scan(&er.id, &er.name, &er.ptkp, &er.joinDate); err != nil {
+			if err := erows.Scan(&er.id, &er.name, &er.ptkp, &er.joinDate, &er.kes, &er.tk); err != nil {
 				erows.Close()
 				return err
 			}
@@ -773,12 +780,12 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				}
 				// YTD untuk masa Desember: seluruh run final tahun ini sebelum bulan ini (bulanan + THR),
 				// ditambah THR yang sudah final di bulan ini agar ikut direkonsiliasi.
-				var ytdGross, ytdPPh int64
+				var ytdGross, ytdPPh, ytdPension int64
 				if strings.HasSuffix(period, "-12") {
-					if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.pph21),0)
+					if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(i.earnings_total + i.bpjs_premium),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pension_deduction),0)
 						FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 						WHERE i.company_id=$1 AND i.employee_id=$2 AND r.status='finalized'
-						  AND substr(r.period,1,4)=$3 AND (r.period < $4 OR (r.period = $4 AND r.run_type='thr'))`, companyID, em.id, year, period).Scan(&ytdGross, &ytdPPh); err != nil {
+						  AND substr(r.period,1,4)=$3 AND (r.period < $4 OR (r.period = $4 AND r.run_type='thr'))`, companyID, em.id, year, period).Scan(&ytdGross, &ytdPPh, &ytdPension); err != nil {
 						return err
 					}
 				}
@@ -808,7 +815,8 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				res = CalcMonthly(MonthlyInput{
 					Period: period, BaseSalary: monthlyWage, Earnings: earnings, Overtime: overtime,
 					Deductions: deductions, Kasbon: kasbon, Reimbursements: reimbs, AlpaDays: alpa, Workdays: empElapsedWorkdays,
-					PTKP: ptkp, YTDGross: ytdGross, YTDPPh: ytdPPh,
+					PTKP: ptkp, YTDGross: ytdGross, YTDPPh: ytdPPh, YTDPension: ytdPension,
+					BPJSKes: em.kes, BPJSTK: em.tk, BPJS: bpjs,
 				})
 			}
 
@@ -817,9 +825,10 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT name FROM positions WHERE id=e.position_id),''), COALESCE((SELECT name FROM departments WHERE id=e.department_id),'')
 				FROM employees e WHERE e.id=$1`, em.id).Scan(&posName, &deptName)
 			bd, _ := json.Marshal(res.Breakdown)
-			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-				companyID, runID, em.id, em.name, posName, deptName, res.BaseSalary, res.EarningsTotal, res.DeductionsTotal, res.PPh21, res.NetPay, ptkp, res.TERCategory, res.TERRate, bd); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+				companyID, runID, em.id, em.name, posName, deptName, res.BaseSalary, res.EarningsTotal, res.DeductionsTotal, res.PPh21, res.NetPay, ptkp, res.TERCategory, res.TERRate, bd,
+				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction); err != nil {
 				return err
 			}
 			inserted++
@@ -974,13 +983,18 @@ func (s *Service) SetMapping(ctx context.Context, companyID, accountID uuid.UUID
 // ---- Jurnal IAS ----
 
 func buildJournalLines(run Run, items []Item, mapping map[string]string) ([]ias.JournalLine, int64, error) {
-	var kasbon, otherDed int64
+	var kasbon, otherDed, bpjsEmp, bpjsCo int64
 	for _, it := range items {
 		for _, b := range it.Breakdown {
-			if b.Kind == "kasbon" {
+			switch b.Kind {
+			case "kasbon":
 				kasbon += b.Amount
-			} else if b.Kind == "alpa" || b.Kind == "deduction" {
+			case "alpa", "deduction":
 				otherDed += b.Amount
+			case "bpjs":
+				bpjsEmp += b.Amount
+			case "bpjs_company":
+				bpjsCo += b.Amount
 			}
 		}
 	}
@@ -991,7 +1005,9 @@ func buildJournalLines(run Run, items []Item, mapping map[string]string) ([]ias.
 		memo   string
 	}{
 		{"expense_salary", run.GrossTotal, true, "Beban gaji " + run.Period + " " + run.RunNo},
+		{"expense_bpjs", bpjsCo, true, "Beban iuran BPJS perusahaan " + run.Period},
 		{"payable_tax", run.PPhTotal, false, "Utang PPh 21 " + run.Period},
+		{"payable_bpjs", bpjsEmp + bpjsCo, false, "Utang iuran BPJS " + run.Period},
 		{"payable_other", otherDed, false, "Utang potongan lain " + run.Period},
 		{"receivable_loan", kasbon, false, "Piutang kasbon karyawan " + run.Period},
 		{"payable_net", run.NetTotal, false, "Gaji bersih dibayar " + run.Period},

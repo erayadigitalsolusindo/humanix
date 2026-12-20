@@ -356,8 +356,25 @@ paths:
   /api/v1/payroll-runs/{id}/refresh-ias:
     post: { summary: "Cek status jurnal di IAS via polling (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Run dengan status IAS terbaru } } }
   /api/v1/integration/ias/mapping:
-    get: { summary: "Mapping akun jurnal payroll ke COA IAS (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{expense_salary, payable_tax, payable_net, receivable_loan, payable_other}" } } }
+    get: { summary: "Mapping akun jurnal payroll ke COA IAS (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{expense_salary, payable_tax, payable_net, receivable_loan, payable_other, expense_bpjs, payable_bpjs}" } } }
     put: { summary: "Simpan mapping akun IAS (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: Mapping tersimpan } } }
+  /api/v1/payroll/bpjs-settings:
+    get: { summary: "Parameter iuran BPJS perusahaan; default bila belum diatur (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{jkk_rate, kes_wage_cap, jp_wage_cap}" } } }
+    put:
+      summary: "Simpan parameter iuran BPJS (payroll:edit). Kepesertaan karyawan = nomor BPJS terisi di data karyawan"
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jkk_rate, kes_wage_cap, jp_wage_cap]
+              properties:
+                jkk_rate: { type: number, enum: [0.24, 0.54, 0.89, 1.27, 1.74], description: "Persen JKK sesuai kelompok risiko" }
+                kes_wage_cap: { type: integer, format: int64, example: 12000000 }
+                jp_wage_cap: { type: integer, format: int64, example: 10547400 }
+      responses: { "200": { description: Parameter tersimpan }, "400": { $ref: "#/components/responses/Error" } }
   /api/v1/payslips/{id}:
     get: { summary: "Detail slip gaji (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Item slip } } }
   /api/v1/payslips/{id}/pdf:
@@ -380,10 +397,10 @@ paths:
     post: { summary: "Ajukan reimbursement untuk diri sendiri (ESS)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/payroll-reports/{report}:
     get:
-      summary: "Laporan payroll run final: summary|departments|pph21|overtime|cash-advances|cost (?year=YYYY&format=csv) (payroll:view)"
+      summary: "Laporan payroll run final: summary|departments|pph21|overtime|cash-advances|cost|bpjs (?year=YYYY&format=csv) (payroll:view)"
       security: [{ bearerAuth: [] }]
       parameters:
-        - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, overtime, cash-advances, cost] } }
+        - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, overtime, cash-advances, cost, bpjs] } }
         - { name: year, in: query, schema: { type: string, example: "2026" } }
         - { name: format, in: query, schema: { type: string, enum: [json, csv] } }
       responses:

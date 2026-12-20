@@ -123,9 +123,27 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 		if asCSV {
 			rows := make([][]string, 0, len(items))
 			for _, it := range items {
-				rows = append(rows, []string{it.Period, strconv.Itoa(it.Items), int64s(it.Gross), int64s(it.PPh), int64s(it.Net)})
+				rows = append(rows, []string{it.Period, strconv.Itoa(it.Items), int64s(it.Gross), int64s(it.PPh), int64s(it.Net), int64s(it.BPJS)})
 			}
-			writeCSV(w, "biaya-tenaga-kerja-"+year+".csv", []string{"periode", "karyawan", "bruto", "pph21", "bersih"}, rows)
+			writeCSV(w, "biaya-tenaga-kerja-"+year+".csv", []string{"periode", "karyawan", "bruto", "pph21", "bersih", "bpjs_perusahaan"}, rows)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
+	case "bpjs":
+		items, err := h.svc.ReportBPJS(r.Context(), p.CompanyID, year)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if asCSV {
+			rows := make([][]string, 0, len(items))
+			for _, it := range items {
+				rows = append(rows, []string{it.Period, it.EmployeeName, int64s(it.Wage), int64s(it.KesEmployee), int64s(it.KesCompany),
+					int64s(it.JHTEmployee), int64s(it.JHTCompany), int64s(it.JKK), int64s(it.JKM), int64s(it.JPEmployee), int64s(it.JPCompany),
+					int64s(it.TotalEmp), int64s(it.TotalCompany)})
+			}
+			writeCSV(w, "rekap-bpjs-"+year+".csv", []string{"periode", "nama", "upah", "kes_karyawan", "kes_perusahaan", "jht_karyawan", "jht_perusahaan",
+				"jkk", "jkm", "jp_karyawan", "jp_perusahaan", "total_karyawan", "total_perusahaan"}, rows)
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
@@ -284,10 +302,10 @@ func (h *Handler) a1CSV(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		rows = append(rows, []string{
 			it.Number, it.EmployeeName, it.NPWP, it.PTKPStatus, strconv.Itoa(it.Months),
-			int64s(it.Gross), int64s(it.BiayaJabatan), int64s(it.Net), int64s(it.PKP),
+			int64s(it.BPJSPremium), int64s(it.Gross), int64s(it.BiayaJabatan), int64s(it.Pension), int64s(it.Net), int64s(it.PKP),
 			int64s(it.PPhTerutang), int64s(it.PPhWithheld), int64s(it.NetPay),
 		})
 	}
 	writeCSV(w, "1721-A1-"+year+".csv",
-		[]string{"nomor", "nama", "npwp", "ptkp", "bulan", "bruto", "biaya_jabatan", "neto", "pkp", "pph_terutang", "pph_dipotong", "take_home_pay"}, rows)
+		[]string{"nomor", "nama", "npwp", "ptkp", "bulan", "premi_bpjs", "bruto", "biaya_jabatan", "iuran_jht_jp", "neto", "pkp", "pph_terutang", "pph_dipotong", "take_home_pay"}, rows)
 }

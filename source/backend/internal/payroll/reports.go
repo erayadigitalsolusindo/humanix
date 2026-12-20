@@ -197,6 +197,7 @@ type ReportCostRow struct {
 	Gross  int64  `json:"gross"`
 	PPh    int64  `json:"pph"`
 	Net    int64  `json:"net"`
+	BPJS   int64  `json:"bpjs_company"` // iuran BPJS porsi perusahaan (biaya di luar bruto gaji)
 }
 
 // ReportLaborCost: biaya tenaga kerja per bulan (gabungan run bulanan + THR dalam bulan yang sama).
@@ -204,7 +205,8 @@ func (s *Service) ReportLaborCost(ctx context.Context, companyID uuid.UUID, year
 	out := []ReportCostRow{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT r.period, COALESCE(SUM((SELECT count(*) FROM payroll_items i WHERE i.run_id=r.id)),0),
-			COALESCE(SUM(r.gross_total),0), COALESCE(SUM(r.pph_total),0), COALESCE(SUM(r.net_total),0)
+			COALESCE(SUM(r.gross_total),0), COALESCE(SUM(r.pph_total),0), COALESCE(SUM(r.net_total),0),
+			COALESCE(SUM((SELECT SUM(i.bpjs_company) FROM payroll_items i WHERE i.run_id=r.id)),0)
 			FROM payroll_runs r WHERE r.company_id=$1 AND r.status='finalized' AND substr(r.period,1,4)=$2
 			GROUP BY r.period ORDER BY r.period`, companyID, year)
 		if err != nil {
@@ -213,9 +215,94 @@ func (s *Service) ReportLaborCost(ctx context.Context, companyID uuid.UUID, year
 		defer rows.Close()
 		for rows.Next() {
 			var r ReportCostRow
-			if err := rows.Scan(&r.Period, &r.Items, &r.Gross, &r.PPh, &r.Net); err != nil {
+			if err := rows.Scan(&r.Period, &r.Items, &r.Gross, &r.PPh, &r.Net, &r.BPJS); err != nil {
 				return err
 			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// ReportBPJSRow: rekap iuran BPJS per karyawan per periode (untuk rekonsiliasi tagihan BPJS).
+type ReportBPJSRow struct {
+	Period       string `json:"period"`
+	EmployeeName string `json:"employee_name"`
+	Wage         int64  `json:"wage"`
+	KesEmployee  int64  `json:"kes_employee"`
+	KesCompany   int64  `json:"kes_company"`
+	JHTEmployee  int64  `json:"jht_employee"`
+	JHTCompany   int64  `json:"jht_company"`
+	JKK          int64  `json:"jkk"`
+	JKM          int64  `json:"jkm"`
+	JPEmployee   int64  `json:"jp_employee"`
+	JPCompany    int64  `json:"jp_company"`
+	TotalEmp     int64  `json:"total_employee"`
+	TotalCompany int64  `json:"total_company"`
+}
+
+// bpjsRowFrom menjumlahkan iuran BPJS dari breakdown satu item payroll.
+func bpjsRowFrom(bd []BreakdownItem) (r ReportBPJSRow) {
+	for _, b := range bd {
+		emp := b.Kind == "bpjs"
+		if !emp && b.Kind != "bpjs_company" {
+			continue
+		}
+		var slot *int64
+		switch {
+		case b.Code == BPJSKes && emp:
+			slot = &r.KesEmployee
+		case b.Code == BPJSKes:
+			slot = &r.KesCompany
+		case b.Code == BPJSJHT && emp:
+			slot = &r.JHTEmployee
+		case b.Code == BPJSJHT:
+			slot = &r.JHTCompany
+		case b.Code == BPJSJKK:
+			slot = &r.JKK
+		case b.Code == BPJSJKM:
+			slot = &r.JKM
+		case b.Code == BPJSJP && emp:
+			slot = &r.JPEmployee
+		case b.Code == BPJSJP:
+			slot = &r.JPCompany
+		default:
+			continue
+		}
+		*slot += b.Amount
+		if emp {
+			r.TotalEmp += b.Amount
+		} else {
+			r.TotalCompany += b.Amount
+		}
+	}
+	return r
+}
+
+func (s *Service) ReportBPJS(ctx context.Context, companyID uuid.UUID, year string) ([]ReportBPJSRow, error) {
+	out := []ReportBPJSRow{}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT r.period, i.employee_name, i.base_salary, i.breakdown
+			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
+			WHERE i.company_id=$1 AND r.status='finalized' AND r.run_type='monthly' AND substr(r.period,1,4)=$2
+			ORDER BY r.period, i.employee_name`, companyID, year)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var period, name string
+			var wage int64
+			var bd []BreakdownItem
+			if err := rows.Scan(&period, &name, &wage, &bd); err != nil {
+				return err
+			}
+			r := bpjsRowFrom(bd)
+			if r.TotalEmp == 0 && r.TotalCompany == 0 {
+				continue
+			}
+			r.Period, r.EmployeeName, r.Wage = period, name, wage
 			out = append(out, r)
 		}
 		return rows.Err()

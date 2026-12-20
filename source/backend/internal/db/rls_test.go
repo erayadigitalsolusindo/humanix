@@ -280,6 +280,9 @@ func TestRLSF2TenantIsolation(t *testing.T) {
 		if _, err := tx.Exec(ctx, `INSERT INTO payroll_a1_slips (company_id, tax_year, employee_id, number) VALUES ($1,2026,$2,'A1/2026/001')`, coA, empID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO bpjs_settings (company_id, jkk_rate) VALUES ($1,0.54)`, coA); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -300,8 +303,9 @@ func TestRLSF2TenantIsolation(t *testing.T) {
 		"clients":                    "company_id",
 		"tasks":                      "company_id",
 		"payroll_a1_slips":           "company_id",
+		"bpjs_settings":              "company_id",
 	}
-	wantA := map[string]int{"payroll_components": 1, "employee_salary_components": 1, "payroll_runs": 2, "payroll_items": 1, "overtime_requests": 1, "cash_advances": 1, "ias_account_mappings": 1, "ias_credentials": 1, "reimbursements": 1, "clients": 1, "tasks": 1, "payroll_a1_slips": 1}
+	wantA := map[string]int{"payroll_components": 1, "employee_salary_components": 1, "payroll_runs": 2, "payroll_items": 1, "overtime_requests": 1, "cash_advances": 1, "ias_account_mappings": 1, "ias_credentials": 1, "reimbursements": 1, "clients": 1, "tasks": 1, "payroll_a1_slips": 1, "bpjs_settings": 1}
 	for tbl, col := range tables {
 		count := func(co *uuid.UUID) int {
 			var n int

@@ -5,7 +5,8 @@
   import Icon from '#lib/Icon.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
-  type Tab = 'runs' | 'salary' | 'components' | 'overtime' | 'advances' | 'mapping';
+  type Tab = 'runs' | 'salary' | 'components' | 'overtime' | 'advances' | 'bpjs' | 'mapping';
+  type BPJSSettings = { jkk_rate: number; kes_wage_cap: number; jp_wage_cap: number };
 
   type Employee = { id: string; name: string; employee_no: string; ptkp_status?: string; status: string };
   type Component = { id: string; code: string; name: string; type: string; is_fixed: boolean; is_taxable: boolean };
@@ -36,6 +37,7 @@
   let overtime = $state<Overtime[]>([]);
   let advances = $state<Advance[]>([]);
   let mapping = $state<Record<string, string>>({});
+  let bpjs = $state<BPJSSettings>({ jkk_rate: 0.24, kes_wage_cap: 12000000, jp_wage_cap: 10547400 });
   let detail = $state<RunDetail | null>(null);
 
   let runForm = $state({ period: new Date().toISOString().slice(0, 7), run_type: 'monthly' });
@@ -56,6 +58,7 @@
     { id: 'components', label: 'Komponen' },
     { id: 'overtime', label: 'Lembur' },
     { id: 'advances', label: 'Kasbon' },
+    { id: 'bpjs', label: 'BPJS' },
     { id: 'mapping', label: 'Mapping IAS' }
   ];
 
@@ -64,8 +67,12 @@
     payable_tax: 'Utang PPh 21 (kredit)',
     payable_net: 'Bank / kas pembayar gaji bersih (kredit)',
     receivable_loan: 'Piutang kasbon karyawan (kredit)',
-    payable_other: 'Utang potongan lain (kredit)'
+    payable_other: 'Utang potongan lain (kredit)',
+    expense_bpjs: 'Beban iuran BPJS perusahaan (debit)',
+    payable_bpjs: 'Utang iuran BPJS karyawan + perusahaan (kredit)'
   };
+
+  const jkkRates = [0.24, 0.54, 0.89, 1.27, 1.74];
 
   function rp(n: number | null | undefined): string {
     return 'Rp ' + (n ?? 0).toLocaleString('id-ID');
@@ -83,13 +90,14 @@
     loading = true;
     error = '';
     try {
-      const [e, c, r, o, a, m] = await Promise.all([
+      const [e, c, r, o, a, m, b] = await Promise.all([
         api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
         api<{ items: Component[] }>('/api/v1/payroll-components'),
         api<{ items: Run[] }>('/api/v1/payroll-runs'),
         api<{ items: Overtime[] }>('/api/v1/overtime-requests'),
         api<{ items: Advance[] }>('/api/v1/cash-advances'),
-        api<Record<string, string>>('/api/v1/integration/ias/mapping')
+        api<Record<string, string>>('/api/v1/integration/ias/mapping'),
+        api<BPJSSettings>('/api/v1/payroll/bpjs-settings')
       ]);
       employees = e.items;
       components = c.items;
@@ -97,6 +105,7 @@
       overtime = o.items;
       advances = a.items;
       mapping = m;
+      bpjs = b;
       if (!salaryEmp && employees.length > 0) salaryEmp = employees[0].id;
     } catch (err) {
       error = fail(err, 'Gagal memuat data payroll.');
@@ -226,6 +235,15 @@
     return act(async () => {
       mapping = await api<Record<string, string>>('/api/v1/integration/ias/mapping', { method: 'PUT', body: JSON.stringify(mapping) });
     }, 'Mapping akun IAS disimpan.');
+  }
+
+  function saveBPJS() {
+    return act(async () => {
+      bpjs = await api<BPJSSettings>('/api/v1/payroll/bpjs-settings', {
+        method: 'PUT',
+        body: JSON.stringify({ jkk_rate: Number(bpjs.jkk_rate), kes_wage_cap: Number(bpjs.kes_wage_cap), jp_wage_cap: Number(bpjs.jp_wage_cap) })
+      });
+    }, 'Parameter BPJS disimpan. Hitung ulang payroll draf agar iuran terbaru dipakai.');
   }
 
   async function downloadPayslip(id: string) {
@@ -538,9 +556,35 @@
       </table>
     </div>
 
+  {:else if tab === 'bpjs'}
+    <div class="card card-pad mt-4 grid gap-3 md:grid-cols-3">
+      <p class="text-sm text-muted md:col-span-3">
+        Iuran dihitung dari gaji pokok + tunjangan tetap untuk karyawan yang nomor BPJS-nya terisi di data karyawan.
+        Kesehatan 1% karyawan + 4% perusahaan; JHT 2% + 3,7%; JP 1% + 2%; JKM 0,3%; JKK sesuai kelompok risiko.
+        Batas upah JP disesuaikan BPJS setiap Maret, jadi perbarui di sini bila ada pengumuman baru.
+      </p>
+      <div>
+        <label class="label" for="bpjs-jkk">Tarif JKK (%)</label>
+        <select class="input" id="bpjs-jkk" bind:value={bpjs.jkk_rate} disabled={!canEdit}>
+          {#each jkkRates as r (r)}<option value={r}>{r.toLocaleString('id-ID')}%</option>{/each}
+        </select>
+      </div>
+      <div>
+        <label class="label" for="bpjs-kes">Batas upah BPJS Kesehatan</label>
+        <input class="input" id="bpjs-kes" type="number" min="1" bind:value={bpjs.kes_wage_cap} disabled={!canEdit} />
+      </div>
+      <div>
+        <label class="label" for="bpjs-jp">Batas upah Jaminan Pensiun</label>
+        <input class="input" id="bpjs-jp" type="number" min="1" bind:value={bpjs.jp_wage_cap} disabled={!canEdit} />
+      </div>
+      {#if canEdit}
+        <div class="md:col-span-3"><button class="btn btn-primary" onclick={saveBPJS} disabled={busy}>Simpan parameter BPJS</button></div>
+      {/if}
+    </div>
+
   {:else}
     <div class="card card-pad mt-4 grid gap-3 md:grid-cols-2">
-      <p class="text-sm text-muted md:col-span-2">Kode akun mengikuti COA di IAS. Jurnal payroll: debit beban gaji = kredit utang PPh 21 + utang potongan lain + piutang kasbon + gaji bersih.</p>
+      <p class="text-sm text-muted md:col-span-2">Kode akun mengikuti COA di IAS. Jurnal payroll: debit beban gaji + beban BPJS perusahaan = kredit utang PPh 21 + utang BPJS + utang potongan lain + piutang kasbon + gaji bersih.</p>
       {#each Object.keys(mappingLabels) as k (k)}
         <div>
           <label class="label" for={`map-${k}`}>{mappingLabels[k]}</label>

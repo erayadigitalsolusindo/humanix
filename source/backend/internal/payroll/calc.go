@@ -34,17 +34,24 @@ type MonthlyInput struct {
 	PTKP           string
 	YTDGross       int64 // bruto payroll final Jan–Nov (tahun yang sama, sebelum bulan ini)
 	YTDPPh         int64
+	YTDPension     int64 // iuran JHT+JP karyawan final Jan–Nov (pengurang neto Desember)
+	BPJSKes        bool  // karyawan terdaftar BPJS Kesehatan
+	BPJSTK         bool  // karyawan terdaftar BPJS Ketenagakerjaan
+	BPJS           BPJSSettings
 }
 
 type MonthlyResult struct {
-	EarningsTotal   int64
-	DeductionsTotal int64
-	PPh21           int64
-	NetPay          int64
-	BaseSalary      int64
-	TERCategory     string
-	TERRate         float64 // persen
-	Breakdown       []BreakdownItem
+	EarningsTotal    int64
+	DeductionsTotal  int64
+	PPh21            int64
+	NetPay           int64
+	BaseSalary       int64
+	TERCategory      string
+	TERRate          float64 // persen
+	BPJSCompany      int64   // seluruh iuran BPJS porsi perusahaan
+	BPJSPremium      int64   // JKK + JKM + BPJS Kesehatan perusahaan (penambah bruto PPh 21)
+	PensionDeduction int64   // JHT + JP karyawan (pengurang neto PPh 21 tahunan)
+	Breakdown        []BreakdownItem
 }
 
 // CalcMonthly menghitung gaji satu karyawan untuk satu periode.
@@ -96,6 +103,20 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 			})
 		}
 	}
+	for _, b := range CalcBPJS(base, in.BPJSKes, in.BPJSTK, in.BPJS) {
+		res.Breakdown = append(res.Breakdown, b)
+		if b.Kind == "bpjs" {
+			deductions += b.Amount
+			if b.Code == BPJSJHT || b.Code == BPJSJP {
+				res.PensionDeduction += b.Amount
+			}
+			continue
+		}
+		res.BPJSCompany += b.Amount
+		if b.Code == BPJSKes || b.Code == BPJSJKK || b.Code == BPJSJKM {
+			res.BPJSPremium += b.Amount
+		}
+	}
 	for _, d := range in.Deductions {
 		if d.Amount <= 0 {
 			continue
@@ -117,13 +138,13 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 	}
 	res.DeductionsTotal = deductions
 
-	taxable := res.EarningsTotal
+	taxable := res.EarningsTotal + res.BPJSPremium
 	month := 0
 	if len(in.Period) >= 7 {
 		month = int(in.Period[5]-'0')*10 + int(in.Period[6]-'0')
 	}
 	if month == 12 {
-		res.PPh21 = PPh21December(ptkp, in.YTDGross+taxable, in.YTDPPh)
+		res.PPh21 = PPh21December(ptkp, in.YTDGross+taxable, in.YTDPension+res.PensionDeduction, in.YTDPPh)
 		res.TERRate = 0
 	} else {
 		tax, rateBP := PPh21TER(res.TERCategory, taxable)
@@ -139,7 +160,7 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 		kept := make([]BreakdownItem, 0, len(res.Breakdown))
 		var total int64
 		for _, b := range res.Breakdown {
-			if b.Kind == "earning" || b.Kind == "overtime" {
+			if !isDeductionKind(b.Kind) {
 				kept = append(kept, b)
 				continue
 			}

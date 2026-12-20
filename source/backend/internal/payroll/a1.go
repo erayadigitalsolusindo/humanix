@@ -30,7 +30,9 @@ type A1Slip struct {
 	Number       string    `json:"number"`
 	Months       int       `json:"months"`
 	Gross        int64     `json:"gross"`
+	BPJSPremium  int64     `json:"bpjs_premium"` // premi JKK/JKM/BPJS Kesehatan dibayar pemberi kerja (sudah termasuk Gross)
 	BiayaJabatan int64     `json:"biaya_jabatan"`
+	Pension      int64     `json:"pension"` // iuran JHT + JP dibayar karyawan
 	Net          int64     `json:"net"`
 	PKP          int64     `json:"pkp"`
 	PPhTerutang  int64     `json:"pph_terutang"`
@@ -38,13 +40,14 @@ type A1Slip struct {
 	NetPay       int64     `json:"net_pay"`
 }
 
-func a1FromTotals(employeeID uuid.UUID, name, nik, npwp, ptkp string, months int, gross, withheld, netPay int64) A1Slip {
+func a1FromTotals(employeeID uuid.UUID, name, nik, npwp, ptkp string, months int, gross, premium, pension, withheld, netPay int64) A1Slip {
 	ptkp = NormalizePTKP(ptkp)
+	gross += premium
 	biaya := gross * 5 / 100
 	if biaya > 6_000_000 {
 		biaya = 6_000_000
 	}
-	net := gross - biaya
+	net := gross - biaya - pension
 	if net < 0 {
 		net = 0
 	}
@@ -55,7 +58,7 @@ func a1FromTotals(employeeID uuid.UUID, name, nik, npwp, ptkp string, months int
 	pkp = (pkp / 1000) * 1000
 	return A1Slip{
 		EmployeeID: employeeID, EmployeeName: name, NIK: nik, NPWP: npwp, PTKPStatus: ptkp, Months: months,
-		Gross: gross, BiayaJabatan: biaya, Net: net, PKP: pkp,
+		Gross: gross, BPJSPremium: premium, BiayaJabatan: biaya, Pension: pension, Net: net, PKP: pkp,
 		PPhTerutang: Pasal17Annual(pkp), PPhWithheld: withheld, NetPay: netPay,
 	}
 }
@@ -123,7 +126,8 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT i.employee_id, COALESCE(MAX(e.name), MAX(i.employee_name)), COALESCE(MAX(e.nik),''), COALESCE(MAX(e.npwp),''), COALESCE(MAX(i.ptkp_status),''),
 				COALESCE(SUM(CASE WHEN r.run_type='monthly' THEN 1 ELSE 0 END),0),
-				COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0), COALESCE(MAX(s.number),'')
+				COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.bpjs_premium),0), COALESCE(SUM(i.pension_deduction),0),
+				COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0), COALESCE(MAX(s.number),'')
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 			LEFT JOIN employees e ON e.id=i.employee_id
 			LEFT JOIN payroll_a1_slips s ON s.company_id=i.company_id AND s.employee_id=i.employee_id AND s.tax_year=$2::int
@@ -136,13 +140,13 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 		for rows.Next() {
 			var slip A1Slip
 			var name, nik, npwp, ptkp, number string
-			var gross, withheld, netPay int64
+			var gross, premium, pension, withheld, netPay int64
 			var months int
 			var empID uuid.UUID
-			if err := rows.Scan(&empID, &name, &nik, &npwp, &ptkp, &months, &gross, &withheld, &netPay, &number); err != nil {
+			if err := rows.Scan(&empID, &name, &nik, &npwp, &ptkp, &months, &gross, &premium, &pension, &withheld, &netPay, &number); err != nil {
 				return err
 			}
-			slip = a1FromTotals(empID, name, nik, npwp, ptkp, months, gross, withheld, netPay)
+			slip = a1FromTotals(empID, name, nik, npwp, ptkp, months, gross, premium, pension, withheld, netPay)
 			slip.Number = number
 			out = append(out, slip)
 		}
@@ -227,8 +231,10 @@ func renderA1PDF(companyName, companyNPWP, year string, s A1Slip) ([]byte, error
 	pdf.Ln(4)
 	pdf.SetFont("Helvetica", "B", 10)
 	pdf.CellFormat(174, 7, "B. Penghitungan PPh Pasal 21 Setahun", "1", 1, "L", true, 0, "")
+	row("Premi asuransi dibayar pemberi kerja", money.Format(s.BPJSPremium))
 	row("Penghasilan bruto setahun", money.Format(s.Gross))
 	row("Biaya jabatan (5%, maks Rp 6.000.000)", money.Format(s.BiayaJabatan))
+	row("Iuran pensiun / JHT dibayar karyawan", money.Format(s.Pension))
 	row("Penghasilan neto setahun", money.Format(s.Net))
 	row("Penghasilan tidak kena pajak (PTKP)", money.Format(PTKPAnnual(s.PTKPStatus)))
 	row("Penghasilan kena pajak (dibulatkan ribuan)", money.Format(s.PKP))

@@ -52,6 +52,9 @@ func (h *Handler) Routes(r chi.Router) {
 		// Mapping akun IAS
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/integration/ias/mapping", h.getMapping)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/integration/ias/mapping", h.setMapping)
+		// Parameter iuran BPJS
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll/bpjs-settings", h.getBPJSSettings)
+		r.With(auth.Require("payroll", "edit")).Put("/api/v1/payroll/bpjs-settings", h.setBPJSSettings)
 		// Slip gaji admin
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payslips/{id}", h.payslip(false))
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payslips/{id}/pdf", h.payslipPDF(false))
@@ -365,6 +368,31 @@ func (h *Handler) setMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) getBPJSSettings(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	out, err := h.svc.GetBPJSSettings(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) setBPJSSettings(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in BPJSSettings
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	out, err := h.svc.SetBPJSSettings(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) myPayslips(w http.ResponseWriter, r *http.Request) {

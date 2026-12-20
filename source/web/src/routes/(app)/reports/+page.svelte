@@ -10,7 +10,8 @@
   type DeptRow = { department: string; employees: number; gross: number; pph: number; net: number };
   type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number };
   type OvertimeRow = { employee_name: string; requests: number; hours: number; amount: number };
-  type CostRow = { period: string; items: number; gross: number; pph: number; net: number };
+  type CostRow = { period: string; items: number; gross: number; pph: number; net: number; bpjs_company: number };
+  type BPJSRow = { period: string; employee_name: string; wage: number; kes_employee: number; kes_company: number; jht_employee: number; jht_company: number; jkk: number; jkm: number; jp_employee: number; jp_company: number; total_employee: number; total_company: number };
   type A1Row = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; number: string; months: number; gross: number; biaya_jabatan: number; net: number; pkp: number; pph_terutang: number; pph_withheld: number; net_pay: number };
   type Reimb = { id: string; employee_id: string; employee_name: string; category: string; expense_date: string; amount: number; note?: string; status: string; review_note?: string };
 
@@ -31,6 +32,7 @@
   let pph = $state<PPhRow[]>([]);
   let overtime = $state<OvertimeRow[]>([]);
   let cost = $state<CostRow[]>([]);
+  let bpjs = $state<BPJSRow[]>([]);
   let a1 = $state<A1Row[]>([]);
   let reimbs = $state<Reimb[]>([]);
   let employees = $state<Employee[]>([]);
@@ -63,7 +65,7 @@
     error = '';
     try {
       const q = `year=${encodeURIComponent(year)}`;
-      const [s, d, p, o, c, a, r, e] = await Promise.all([
+      const [s, d, p, o, c, a, r, e, b] = await Promise.all([
         api<{ items: SummaryRow[] }>(`/api/v1/payroll-reports/summary?${q}`),
         api<{ items: DeptRow[] }>(`/api/v1/payroll-reports/departments?${q}`),
         api<{ items: PPhRow[] }>(`/api/v1/payroll-reports/pph21?${q}`),
@@ -71,7 +73,8 @@
         api<{ items: CostRow[] }>(`/api/v1/payroll-reports/cost?${q}`),
         api<{ items: A1Row[] }>(`/api/v1/payroll-a1?${q}`),
         api<{ items: Reimb[] }>('/api/v1/reimbursements'),
-        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200')
+        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
+        api<{ items: BPJSRow[] }>(`/api/v1/payroll-reports/bpjs?${q}`)
       ]);
       summary = s.items;
       departments = d.items;
@@ -81,6 +84,7 @@
       a1 = a.items;
       reimbs = r.items;
       employees = e.items;
+      bpjs = b.items;
       if (!reimbForm.employee_id && employees.length > 0) reimbForm.employee_id = employees[0].id;
     } catch (err) {
       error = fail(err, 'Gagal memuat laporan payroll.');
@@ -195,12 +199,12 @@
       <div class="card-head"><p class="card-title">Biaya tenaga kerja per bulan</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/cost?year=${year}&format=csv`, `biaya-tenaga-kerja-${year}.csv`)}>CSV</button></div>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th></tr></thead>
+          <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th><th>BPJS perusahaan</th></tr></thead>
           <tbody>
             {#each cost as c (c.period)}
-              <tr><td class="font-mono text-xs">{c.period}</td><td>{c.items}</td><td>{rp(c.gross)}</td><td>{rp(c.pph)}</td><td>{rp(c.net)}</td></tr>
+              <tr><td class="font-mono text-xs">{c.period}</td><td>{c.items}</td><td>{rp(c.gross)}</td><td>{rp(c.pph)}</td><td>{rp(c.net)}</td><td>{rp(c.bpjs_company)}</td></tr>
             {:else}
-              <tr><td colspan="5" class="text-center text-muted">Belum ada data.</td></tr>
+              <tr><td colspan="6" class="text-center text-muted">Belum ada data.</td></tr>
             {/each}
           </tbody>
         </table>
@@ -253,6 +257,27 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="card-head"><p class="card-title">Rekap iuran BPJS ({year})</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/bpjs?year=${year}&format=csv`, `rekap-bpjs-${year}.csv`)}>CSV</button></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Periode</th><th>Karyawan</th><th>Upah</th><th>Kes (K/P)</th><th>JHT (K/P)</th><th>JKK</th><th>JKM</th><th>JP (K/P)</th><th>Total karyawan</th><th>Total perusahaan</th></tr></thead>
+        <tbody>
+          {#each bpjs as b, i (i)}
+            <tr>
+              <td class="font-mono text-xs">{b.period}</td><td>{b.employee_name}</td><td>{rp(b.wage)}</td>
+              <td>{rp(b.kes_employee)} / {rp(b.kes_company)}</td><td>{rp(b.jht_employee)} / {rp(b.jht_company)}</td>
+              <td>{rp(b.jkk)}</td><td>{rp(b.jkm)}</td><td>{rp(b.jp_employee)} / {rp(b.jp_company)}</td>
+              <td>{rp(b.total_employee)}</td><td class="font-semibold">{rp(b.total_company)}</td>
+            </tr>
+          {:else}
+            <tr><td colspan="10" class="text-center text-muted">Belum ada iuran BPJS di payroll final. Isi nomor BPJS karyawan agar iuran dihitung.</td></tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
   </div>
 
