@@ -1,0 +1,351 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { ApiError, api } from '#lib/api';
+  import { auth } from '#lib/auth.svelte';
+  import Icon from '#lib/Icon.svelte';
+  import { API_BASE, getAccessToken } from '#lib/tokens';
+
+  type Employee = { id: string; name: string; employee_no: string };
+  type SummaryRow = { period: string; run_type: string; run_no: string; ias_status: string; items: number; gross: number; deduction: number; pph: number; net: number };
+  type DeptRow = { department: string; employees: number; gross: number; pph: number; net: number };
+  type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number };
+  type OvertimeRow = { employee_name: string; requests: number; hours: number; amount: number };
+  type CostRow = { period: string; items: number; gross: number; pph: number; net: number };
+  type A1Row = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; number: string; months: number; gross: number; biaya_jabatan: number; net: number; pkp: number; pph_terutang: number; pph_withheld: number; net_pay: number };
+  type Reimb = { id: string; employee_id: string; employee_name: string; category: string; expense_date: string; amount: number; note?: string; status: string; review_note?: string };
+
+  function localDate(d = new Date()): string {
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  let year = $state(String(new Date().getFullYear()));
+  let loading = $state(true);
+  let busy = $state(false);
+  let error = $state('');
+  let message = $state('');
+
+  let summary = $state<SummaryRow[]>([]);
+  let departments = $state<DeptRow[]>([]);
+  let pph = $state<PPhRow[]>([]);
+  let overtime = $state<OvertimeRow[]>([]);
+  let cost = $state<CostRow[]>([]);
+  let a1 = $state<A1Row[]>([]);
+  let reimbs = $state<Reimb[]>([]);
+  let employees = $state<Employee[]>([]);
+
+  let reimbForm = $state({ employee_id: '', category: '', expense_date: localDate(), amount: 0, note: '' });
+
+  const canView = $derived(auth.can('payroll', 'view'));
+  const canCreate = $derived(auth.can('payroll', 'create'));
+  const canApprove = $derived(auth.can('payroll', 'approve'));
+  const hasUnissuedA1 = $derived(a1.some((a) => !a.number));
+
+  function rp(n: number | null | undefined): string {
+    return 'Rp ' + (n ?? 0).toLocaleString('id-ID');
+  }
+
+  function a1Diff(a: A1Row): number {
+    return a.pph_terutang - a.pph_withheld;
+  }
+
+  function fail(err: unknown, fallback: string): string {
+    let msg = err instanceof ApiError ? err.message : fallback;
+    if (err instanceof ApiError && err.details?.fields) {
+      msg += ' ' + Object.entries(err.details.fields as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join('; ');
+    }
+    return msg;
+  }
+
+  async function load() {
+    loading = true;
+    error = '';
+    try {
+      const q = `year=${encodeURIComponent(year)}`;
+      const [s, d, p, o, c, a, r, e] = await Promise.all([
+        api<{ items: SummaryRow[] }>(`/api/v1/payroll-reports/summary?${q}`),
+        api<{ items: DeptRow[] }>(`/api/v1/payroll-reports/departments?${q}`),
+        api<{ items: PPhRow[] }>(`/api/v1/payroll-reports/pph21?${q}`),
+        api<{ items: OvertimeRow[] }>(`/api/v1/payroll-reports/overtime?${q}`),
+        api<{ items: CostRow[] }>(`/api/v1/payroll-reports/cost?${q}`),
+        api<{ items: A1Row[] }>(`/api/v1/payroll-a1?${q}`),
+        api<{ items: Reimb[] }>('/api/v1/reimbursements'),
+        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200')
+      ]);
+      summary = s.items;
+      departments = d.items;
+      pph = p.items;
+      overtime = o.items;
+      cost = c.items;
+      a1 = a.items;
+      reimbs = r.items;
+      employees = e.items;
+      if (!reimbForm.employee_id && employees.length > 0) reimbForm.employee_id = employees[0].id;
+    } catch (err) {
+      error = fail(err, 'Gagal memuat laporan payroll.');
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function act(fn: () => Promise<void>, okMsg?: string) {
+    busy = true;
+    error = '';
+    message = '';
+    try {
+      await fn();
+      if (okMsg) message = okMsg;
+    } catch (err) {
+      error = fail(err, 'Operasi gagal.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function download(path: string, filename: string) {
+    error = '';
+    try {
+      const res = await fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${getAccessToken() ?? ''}` } });
+      if (!res.ok) throw new Error('Gagal mengunduh berkas.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const el = document.createElement('a');
+      el.href = url;
+      el.download = filename;
+      el.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Gagal mengunduh berkas.';
+    }
+  }
+
+  function createReimb() {
+    return act(async () => {
+      await api('/api/v1/reimbursements', {
+        method: 'POST',
+        body: JSON.stringify({ ...reimbForm, amount: Number(reimbForm.amount), employee_id: reimbForm.employee_id || undefined })
+      });
+      reimbForm = { ...reimbForm, category: '', amount: 0, note: '' };
+      await load();
+    }, 'Pengajuan reimbursement dicatat. Setelah disetujui, masuk payroll bulan berikutnya sesuai tanggal pengeluaran.');
+  }
+
+  function reviewReimb(id: string, approve: boolean) {
+    return act(async () => {
+      await api(`/api/v1/reimbursements/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
+      await load();
+    }, approve ? 'Reimbursement disetujui.' : 'Reimbursement ditolak.');
+  }
+
+  function issueA1() {
+    return act(async () => {
+      await api('/api/v1/payroll-a1/issue', { method: 'POST', body: JSON.stringify({ year }) });
+      await load();
+    }, 'Nomor bukti potong 1721-A1 diterbitkan.');
+  }
+
+  onMount(() => {
+    if (canView) load();
+    else loading = false;
+  });
+</script>
+
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="text-xs font-semibold text-muted">Payroll / Laporan</p>
+    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Laporan Payroll & 1721-A1</h1>
+    <p class="mt-1 text-sm text-muted">Ringkasan gaji, per departemen, PPh 21, lembur, kasbon, biaya tenaga kerja, bukti potong tahunan, dan reimbursement.</p>
+  </div>
+  <div class="flex items-end gap-2">
+    <div><label class="label" for="rp-year">Tahun pajak</label><input class="input" id="rp-year" bind:value={year} style="width: 100px" /></div>
+    <button class="btn btn-outline" onclick={() => load()} disabled={busy || !canView}><Icon name="refresh" /> Muat</button>
+  </div>
+</div>
+
+{#if loading}
+  <p class="mt-6 text-sm text-muted">Memuat…</p>
+{:else if !canView}
+  <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat laporan payroll.</p>
+{:else}
+  {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
+  {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
+
+  <div class="card mt-5">
+    <div class="card-head">
+      <p class="card-title">Ringkasan gaji ({year})</p>
+      <button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/summary?year=${year}&format=csv`, `laporan-ringkasan-gaji-${year}.csv`)}>Unduh CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Periode</th><th>Jenis</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th><th>IAS</th></tr></thead>
+        <tbody>
+          {#each summary as r (`${r.period}-${r.run_type}-${r.run_no}`)}
+            <tr><td class="font-mono text-xs">{r.period}</td><td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td><td>{r.items}</td><td>{rp(r.gross)}</td><td>{rp(r.deduction)}</td><td>{rp(r.pph)}</td><td class="font-semibold">{rp(r.net)}</td><td>{r.ias_status}</td></tr>
+          {:else}
+            <tr><td colspan="8" class="text-center text-muted">Belum ada payroll final di tahun ini.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="mt-4 grid gap-4 lg:grid-cols-2">
+    <div class="card">
+      <div class="card-head"><p class="card-title">Biaya tenaga kerja per bulan</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/cost?year=${year}&format=csv`, `biaya-tenaga-kerja-${year}.csv`)}>CSV</button></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th></tr></thead>
+          <tbody>
+            {#each cost as c (c.period)}
+              <tr><td class="font-mono text-xs">{c.period}</td><td>{c.items}</td><td>{rp(c.gross)}</td><td>{rp(c.pph)}</td><td>{rp(c.net)}</td></tr>
+            {:else}
+              <tr><td colspan="5" class="text-center text-muted">Belum ada data.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><p class="card-title">Per departemen</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/departments?year=${year}&format=csv`, `laporan-per-departemen-${year}.csv`)}>CSV</button></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Departemen</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th></tr></thead>
+          <tbody>
+            {#each departments as d (d.department)}
+              <tr><td>{d.department}</td><td>{d.employees}</td><td>{rp(d.gross)}</td><td>{rp(d.pph)}</td><td>{rp(d.net)}</td></tr>
+            {:else}
+              <tr><td colspan="5" class="text-center text-muted">Belum ada data.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><p class="card-title">Rekap PPh 21 per karyawan</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=csv`, `rekap-pph21-${year}.csv`)}>CSV</button></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Bruto</th><th>PPh 21</th></tr></thead>
+          <tbody>
+            {#each pph as p (p.employee_id)}
+              <tr><td>{p.employee_name}</td><td class="font-mono text-xs">{p.npwp || '—'}</td><td>{p.ptkp_status}</td><td>{rp(p.gross)}</td><td>{rp(p.pph)}</td></tr>
+            {:else}
+              <tr><td colspan="5" class="text-center text-muted">Belum ada data.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><p class="card-title">Rekap lembur</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/overtime?year=${year}&format=csv`, `rekap-lembur-${year}.csv`)}>CSV</button></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Karyawan</th><th>Pengajuan</th><th>Jam</th><th>Upah</th></tr></thead>
+          <tbody>
+            {#each overtime as o (o.employee_name)}
+              <tr><td>{o.employee_name}</td><td>{o.requests}</td><td>{o.hours}</td><td>{rp(o.amount)}</td></tr>
+            {:else}
+              <tr><td colspan="4" class="text-center text-muted">Belum ada lembur disetujui.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="card-head">
+      <p class="card-title">Bukti potong 1721-A1 ({year})</p>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if canApprove && hasUnissuedA1}
+          <button class="btn btn-outline" onclick={issueA1} disabled={busy}>Terbitkan nomor A1</button>
+        {:else if a1.length > 0 && !hasUnissuedA1}
+          <span class="text-xs text-muted">Semua nomor A1 sudah diterbitkan</span>
+        {/if}
+        <button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-a1/csv?year=${year}`, `1721-A1-${year}.csv`)} disabled={busy}>Unduh CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Nomor</th><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Bulan</th><th>Bruto</th><th>Biaya Jabatan</th><th>PKP</th><th>PPh Terutang</th><th>PPh Dipotong</th><th>Selisih</th><th>Aksi</th></tr></thead>
+        <tbody>
+          {#each a1 as a (a.employee_id)}
+            <tr>
+              <td class="font-mono text-xs">{#if a.number}{a.number}{:else}<span class="badge badge-neutral">Belum terbit</span>{/if}</td>
+              <td>{a.employee_name}</td>
+              <td class="font-mono text-xs">{a.npwp || '—'}</td>
+              <td>{a.ptkp_status}</td>
+              <td>{a.months}</td>
+              <td>{rp(a.gross)}</td>
+              <td>{rp(a.biaya_jabatan)}</td>
+              <td>{rp(a.pkp)}</td>
+              <td>{rp(a.pph_terutang)}</td>
+              <td>{rp(a.pph_withheld)}</td>
+              <td class={a1Diff(a) === 0 ? '' : a1Diff(a) > 0 ? 'text-danger' : 'text-warning'}>
+                {rp(a1Diff(a))} <span class="text-xs text-muted">{a1Diff(a) > 0 ? 'kurang potong' : a1Diff(a) < 0 ? 'lebih potong' : 'pas'}</span>
+              </td>
+              <td>
+                {#if a.number}
+                  <button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-a1/pdf?year=${year}&employee_id=${a.employee_id}`, `1721-A1-${year}-${a.employee_name}.pdf`)}>PDF</button>
+                {:else}
+                  <span class="text-xs text-muted">Terbitkan dulu</span>
+                {/if}
+              </td>
+            </tr>
+          {:else}
+            <tr><td colspan="12" class="text-center text-muted">Belum ada data payroll final untuk tahun ini.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="card-head"><p class="card-title">Reimbursement</p></div>
+    {#if canCreate}
+      <form class="card-pad grid gap-3 border-b border-line md:grid-cols-6" onsubmit={(e) => { e.preventDefault(); createReimb(); }}>
+        <div class="md:col-span-2">
+          <label class="label" for="rb-emp">Karyawan</label>
+          <select class="input" id="rb-emp" bind:value={reimbForm.employee_id} required>
+            {#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
+          </select>
+        </div>
+        <div><label class="label" for="rb-cat">Kategori</label><input class="input" id="rb-cat" bind:value={reimbForm.category} placeholder="Transport" required /></div>
+        <div><label class="label" for="rb-date">Tanggal</label><input class="input" id="rb-date" type="date" bind:value={reimbForm.expense_date} required /></div>
+        <div><label class="label" for="rb-amt">Nominal (Rp)</label><input class="input" id="rb-amt" type="number" min="1" bind:value={reimbForm.amount} required /></div>
+        <div><label class="label" for="rb-note">Catatan</label><input class="input" id="rb-note" bind:value={reimbForm.note} /></div>
+        <div class="md:col-span-6"><button class="btn btn-primary" disabled={busy}><Icon name="plus" /> Catat reimbursement</button></div>
+      </form>
+    {/if}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Karyawan</th><th>Kategori</th><th>Tanggal</th><th>Nominal</th><th>Status</th><th>Catatan</th><th>Aksi</th></tr></thead>
+        <tbody>
+          {#each reimbs as r (r.id)}
+            <tr>
+              <td>{r.employee_name}</td>
+              <td>{r.category}</td>
+              <td>{r.expense_date}</td>
+              <td>{rp(r.amount)}</td>
+              <td><span class="badge {r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-neutral'}">{r.status}</span></td>
+              <td class="text-xs text-muted">{r.note || '—'}{r.review_note ? ` · ${r.review_note}` : ''}</td>
+              <td class="space-x-1">
+                {#if r.status === 'pending' && canApprove}
+                  <button class="btn btn-primary" onclick={() => reviewReimb(r.id, true)} disabled={busy}>Setujui</button>
+                  <button class="btn btn-outline" onclick={() => reviewReimb(r.id, false)} disabled={busy}>Tolak</button>
+                {:else}
+                  <span class="text-xs text-muted">—</span>
+                {/if}
+              </td>
+            </tr>
+          {:else}
+            <tr><td colspan="7" class="text-center text-muted">Belum ada reimbursement.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{/if}

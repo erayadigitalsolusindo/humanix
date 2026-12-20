@@ -1,0 +1,377 @@
+// Package auth: login akun lokal, sesi token (akses JWT + refresh opaque), dan middleware autentikasi.
+package auth
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/platform/crypto"
+	"eraya-hr/backend/internal/platform/httpx"
+	"eraya-hr/backend/internal/rbac"
+)
+
+const tokenIssuer = "eraya_hr"
+
+var (
+	ErrBadCredentials = errors.New("email atau kata sandi salah")
+	ErrInvalidSession = errors.New("sesi tidak valid atau kedaluwarsa")
+	ErrNoAccess       = errors.New("tidak punya akses ke perusahaan ini")
+)
+
+type Service struct {
+	pool       *pgxpool.Pool
+	secret     []byte
+	accessTTL  time.Duration
+	refreshTTL time.Duration
+	now        func() time.Time
+}
+
+func New(pool *pgxpool.Pool, secret []byte, accessTTL, refreshTTL time.Duration) *Service {
+	return &Service{pool: pool, secret: secret, accessTTL: accessTTL, refreshTTL: refreshTTL, now: func() time.Time { return time.Now().UTC() }}
+}
+
+type Account struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+}
+
+type TokenPair struct {
+	AccessToken  string     `json:"access_token"`
+	RefreshToken string     `json:"refresh_token"`
+	TokenType    string     `json:"token_type"`
+	ExpiresIn    int        `json:"expires_in"` // detik
+	Account      Account    `json:"account"`
+	CompanyID    *uuid.UUID `json:"company_id"`
+}
+
+type RefreshResult struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int    `json:"expires_in"`
+}
+
+// Claims adalah isi token akses. cid = perusahaan aktif; kosong bila akun belum punya perusahaan.
+type Claims struct {
+	CID string `json:"cid,omitempty"`
+	SID string `json:"sid,omitempty"`
+	jwt.RegisteredClaims
+}
+
+// Login memeriksa email + kata sandi lalu membuat sesi baru.
+func (s *Service) Login(ctx context.Context, email, password string) (TokenPair, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	var acc Account
+	var hash *string
+	var status string
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status FROM accounts WHERE lower(email) = $1`, email).
+		Scan(&acc.ID, &acc.Name, &acc.Email, &hash, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TokenPair{}, ErrBadCredentials
+	}
+	if err != nil {
+		return TokenPair{}, err
+	}
+	if hash == nil || status != "active" || !crypto.VerifyPassword(*hash, password) {
+		return TokenPair{}, ErrBadCredentials
+	}
+
+	cid, err := s.defaultCompany(ctx, acc.ID)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	sessionID, refresh, err := s.newSession(ctx, acc.ID, cid, "password")
+	if err != nil {
+		return TokenPair{}, err
+	}
+	access, err := s.issueAccess(acc.ID, cid, sessionID)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return TokenPair{
+		AccessToken:  access,
+		RefreshToken: refresh,
+		TokenType:    "Bearer",
+		ExpiresIn:    int(s.accessTTL.Seconds()),
+		Account:      acc,
+		CompanyID:    cid,
+	}, nil
+}
+
+// Refresh merotasi refresh token: token lama langsung tidak berlaku.
+func (s *Service) Refresh(ctx context.Context, refreshToken string) (RefreshResult, error) {
+	if refreshToken == "" {
+		return RefreshResult{}, ErrInvalidSession
+	}
+	var sessID, accountID uuid.UUID
+	var companyID *uuid.UUID
+	var expires time.Time
+	var revoked *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT id, account_id, company_id, expires_at, revoked_at FROM auth_sessions WHERE refresh_hash = $1`,
+		crypto.HashToken(refreshToken)).Scan(&sessID, &accountID, &companyID, &expires, &revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RefreshResult{}, ErrInvalidSession
+	}
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	if revoked != nil || !expires.After(s.now()) {
+		return RefreshResult{}, ErrInvalidSession
+	}
+	newRefresh, err := crypto.RandomToken(32)
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET refresh_hash = $1, expires_at = $2 WHERE id = $3`,
+		crypto.HashToken(newRefresh), s.now().Add(s.refreshTTL), sessID); err != nil {
+		return RefreshResult{}, err
+	}
+	access, err := s.issueAccess(accountID, companyID, sessID)
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	return RefreshResult{AccessToken: access, RefreshToken: newRefresh, TokenType: "Bearer", ExpiresIn: int(s.accessTTL.Seconds())}, nil
+}
+
+// Logout mencabut sesi milik refresh token. Idempoten.
+func (s *Service) Logout(ctx context.Context, refreshToken string) error {
+	if refreshToken == "" {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET revoked_at = now() WHERE refresh_hash = $1 AND revoked_at IS NULL`,
+		crypto.HashToken(refreshToken))
+	return err
+}
+
+// SwitchCompany mengganti perusahaan aktif pada sesi lalu menerbitkan access token baru.
+func (s *Service) SwitchCompany(ctx context.Context, p Principal, companyID uuid.UUID) (string, error) {
+	if p.SessionID == uuid.Nil {
+		return "", ErrInvalidSession
+	}
+	var member bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_members WHERE company_id = $1 AND account_id = $2)`,
+		companyID, p.AccountID).Scan(&member); err != nil {
+		return "", err
+	}
+	if !member {
+		return "", ErrNoAccess
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET company_id = $1 WHERE id = $2 AND account_id = $3`,
+		companyID, p.SessionID, p.AccountID); err != nil {
+		return "", err
+	}
+	return s.issueAccess(p.AccountID, &companyID, p.SessionID)
+}
+
+// AccountByID membaca profil akun untuk /me.
+func (s *Service) AccountByID(ctx context.Context, accountID uuid.UUID) (Account, error) {
+	var acc Account
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email FROM accounts WHERE id = $1`, accountID).Scan(&acc.ID, &acc.Name, &acc.Email)
+	return acc, err
+}
+
+func (s *Service) defaultCompany(ctx context.Context, accountID uuid.UUID) (*uuid.UUID, error) {
+	var cid uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT company_id FROM company_members WHERE account_id = $1 ORDER BY created_at, company_id LIMIT 1`, accountID).Scan(&cid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &cid, nil
+}
+
+func (s *Service) newSession(ctx context.Context, accountID uuid.UUID, companyID *uuid.UUID, method string) (uuid.UUID, string, error) {
+	refresh, err := crypto.RandomToken(32)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	sessionID := uuid.New()
+	expires := s.now().Add(s.refreshTTL)
+	_, err = s.pool.Exec(ctx, `INSERT INTO auth_sessions (id, account_id, company_id, refresh_hash, method, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		sessionID, accountID, companyID, crypto.HashToken(refresh), method, expires)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	return sessionID, refresh, nil
+}
+
+func (s *Service) issueAccess(accountID uuid.UUID, companyID *uuid.UUID, sessionID uuid.UUID) (string, error) {
+	now := s.now()
+	c := Claims{
+		SID: sessionID.String(),
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   accountID.String(),
+			Issuer:    tokenIssuer,
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(s.accessTTL)),
+		},
+	}
+	if companyID != nil {
+		c.CID = companyID.String()
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(s.secret)
+}
+
+// Principal adalah identitas pemanggil yang sudah diverifikasi, disimpan di context request.
+type Principal struct {
+	AccountID uuid.UUID
+	CompanyID uuid.UUID // uuid.Nil = belum ada perusahaan aktif
+	SessionID uuid.UUID
+	Role      string
+	Perms     map[rbac.Perm]bool
+}
+
+// Can benar bila pemanggil punya izin modul:aksi.
+func (p Principal) Can(module, action string) bool {
+	return p.Perms[rbac.Perm{Module: module, Action: action}]
+}
+
+// PermStrings mengembalikan izin dalam bentuk terurut "modul:aksi".
+func (p Principal) PermStrings() []string {
+	out := make([]string, 0, len(p.Perms))
+	for perm, ok := range p.Perms {
+		if ok {
+			out = append(out, perm.String())
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+type ctxKey struct{}
+
+func WithPrincipal(ctx context.Context, p Principal) context.Context {
+	return context.WithValue(ctx, ctxKey{}, p)
+}
+
+// From mengambil Principal dari context; ok=false bila request belum diautentikasi.
+func From(ctx context.Context) (Principal, bool) {
+	p, ok := ctx.Value(ctxKey{}).(Principal)
+	return p, ok
+}
+
+func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.UUID) (string, map[rbac.Perm]bool, error) {
+	perms := map[rbac.Perm]bool{}
+	var role string
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT r.name, rp.module, rp.action
+			FROM company_members cm
+			JOIN roles r ON r.id = cm.role_id
+			LEFT JOIN role_permissions rp ON rp.role_id = cm.role_id
+			WHERE cm.company_id = $1 AND cm.account_id = $2`, companyID, accountID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		found := false
+		for rows.Next() {
+			var name string
+			var mod, act *string
+			if err := rows.Scan(&name, &mod, &act); err != nil {
+				return err
+			}
+			if !found {
+				role, found = name, true
+			}
+			if mod != nil && act != nil {
+				perms[rbac.Perm{Module: *mod, Action: *act}] = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if !found {
+			return ErrNoAccess
+		}
+		return nil
+	})
+	return role, perms, err
+}
+
+// Authenticate memverifikasi Bearer access token dan memuat izin peran untuk perusahaan di token.
+func (s *Service) Authenticate(next http.Handler) http.Handler {
+	unauthorized := func(w http.ResponseWriter) {
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-001", "Sesi tidak valid. Silakan masuk lagi.", nil)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := r.Header.Get("Authorization")
+		if len(h) < 7 || !strings.EqualFold(h[:7], "Bearer ") {
+			unauthorized(w)
+			return
+		}
+		raw := strings.TrimSpace(h[7:])
+		claims := &Claims{}
+		tok, err := jwt.ParseWithClaims(raw, claims, func(t *jwt.Token) (any, error) {
+			if t.Method != jwt.SigningMethodHS256 {
+				return nil, errors.New("algoritma tidak didukung")
+			}
+			return s.secret, nil
+		}, jwt.WithIssuer(tokenIssuer), jwt.WithExpirationRequired())
+		if err != nil || !tok.Valid {
+			unauthorized(w)
+			return
+		}
+		accountID, err := uuid.Parse(claims.Subject)
+		if err != nil {
+			unauthorized(w)
+			return
+		}
+		p := Principal{AccountID: accountID}
+		if claims.SID != "" {
+			p.SessionID, _ = uuid.Parse(claims.SID)
+		}
+		if claims.CID != "" {
+			cid, err := uuid.Parse(claims.CID)
+			if err != nil {
+				unauthorized(w)
+				return
+			}
+			role, perms, err := s.loadRolePerms(r.Context(), cid, accountID)
+			if errors.Is(err, ErrNoAccess) {
+				httpx.Error(w, http.StatusForbidden, "HR-AUTH-003", "Anda bukan anggota perusahaan ini.", nil)
+				return
+			}
+			if err != nil {
+				httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+				return
+			}
+			p.CompanyID, p.Role, p.Perms = cid, role, perms
+		}
+		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
+	})
+}
+
+// Require memastikan pemanggil punya perusahaan aktif dan izin modul:aksi.
+func Require(module, action string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p, ok := From(r.Context())
+			if !ok {
+				httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-001", "Sesi tidak valid. Silakan masuk lagi.", nil)
+				return
+			}
+			if p.CompanyID == uuid.Nil {
+				httpx.Error(w, http.StatusForbidden, "HR-AUTH-002", "Pilih perusahaan terlebih dahulu.", nil)
+				return
+			}
+			if !p.Can(module, action) {
+				httpx.Error(w, http.StatusForbidden, "HR-AUTH-004", "Anda tidak punya izin untuk aksi ini.", nil)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

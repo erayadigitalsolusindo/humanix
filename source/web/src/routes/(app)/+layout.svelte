@@ -1,0 +1,147 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { auth } from '#lib/auth.svelte';
+  import Icon from '#lib/Icon.svelte';
+  import { consumeHashTokens, getAccessToken } from '#lib/tokens';
+
+  let { children } = $props();
+
+  let ready = $state(false);
+  let dark = $state(true);
+  let sidebarOpen = $state(false);
+  let path = $derived(page.url.pathname);
+
+  const nav = [
+    { href: '/', label: 'Dashboard', icon: 'dashboard' },
+    { href: '/employees', label: 'Karyawan', icon: 'users' },
+    { href: '/org', label: 'Organisasi', icon: 'building' },
+    { href: '/attendance', label: 'Rekap Kehadiran', icon: 'clock' },
+    { href: '/leave', label: 'Cuti & Izin', icon: 'calendar' },
+    { href: '/payroll', label: 'Payroll', icon: 'wallet' },
+    { href: '/reports', label: 'Laporan Payroll', icon: 'layers' },
+    { href: '/tasks', label: 'Klien & Tugas', icon: 'timer' },
+    { href: '/members', label: 'Anggota & Peran', icon: 'shield' },
+    { href: '/settings/ias', label: 'Integrasi IAS', icon: 'plug' }
+  ];
+
+  function toggleTheme() {
+    dark = !dark;
+    document.documentElement.classList.toggle('dark', dark);
+    try {
+      localStorage.setItem('eraya-theme', dark ? 'dark' : 'light');
+    } catch {
+      /* abaikan */
+    }
+  }
+
+  onMount(async () => {
+    try {
+      if (localStorage.getItem('eraya-theme') === 'light') {
+        dark = false;
+        document.documentElement.classList.remove('dark');
+      }
+    } catch {
+      /* abaikan */
+    }
+    consumeHashTokens();
+    if (!getAccessToken()) {
+      await goto('/login', { replaceState: true });
+      return;
+    }
+    await auth.init();
+    if (!auth.me) {
+      await goto('/login', { replaceState: true });
+      return;
+    }
+    ready = true;
+  });
+
+  async function logout() {
+    await auth.logout();
+    await goto('/login', { replaceState: true });
+  }
+
+  function initials(name: string): string {
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? '')
+      .join('');
+  }
+</script>
+
+{#if ready && auth.me}
+  <div class="flex min-h-screen">
+    <aside
+      class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0 {sidebarOpen
+        ? 'translate-x-0'
+        : '-translate-x-full'}"
+    >
+      <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+        <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+        <div class="min-w-0">
+          <p class="text-sm leading-tight font-bold">Eraya HR</p>
+          <p class="truncate text-[11px] text-muted">{auth.activeCompany?.name ?? 'Belum ada perusahaan'}</p>
+        </div>
+      </div>
+
+      <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-5">
+        <p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Menu</p>
+        {#each nav as item (item.href)}
+          <a
+            href={item.href}
+            class="sidebar-link {path === item.href || (item.href !== '/' && path.startsWith(item.href)) ? 'active' : ''}"
+            onclick={() => (sidebarOpen = false)}
+          >
+            <Icon name={item.icon} /> {item.label}
+          </a>
+        {/each}
+      </nav>
+
+      <div class="space-y-0.5 border-t border-line p-3">
+        <button class="sidebar-link w-full" onclick={logout}>
+          <Icon name="logout" /> Keluar
+        </button>
+      </div>
+    </aside>
+
+    {#if sidebarOpen}
+      <button
+        class="fixed inset-0 z-30 bg-black/50 lg:hidden"
+        aria-label="Tutup menu"
+        onclick={() => (sidebarOpen = false)}
+      ></button>
+    {/if}
+
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header
+        class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8"
+      >
+        <button class="btn btn-ghost btn-icon lg:hidden" aria-label="Buka menu" onclick={() => (sidebarOpen = true)}>
+          <Icon name="menu" />
+        </button>
+        <div class="ml-auto flex items-center gap-1.5">
+          <button class="btn btn-ghost btn-icon" aria-label="Ganti tema" onclick={toggleTheme}>
+            <Icon name={dark ? 'sun' : 'moon'} />
+          </button>
+          <div class="mx-1 h-8 w-px bg-line"></div>
+          <span class="avatar">{initials(auth.me.account.name)}</span>
+          <div class="hidden leading-tight sm:block">
+            <p class="text-sm font-semibold">{auth.me.account.name}</p>
+            <p class="text-[11px] text-muted">{auth.me.account.email}</p>
+          </div>
+          <span class="badge badge-primary ml-2">{auth.me.role}</span>
+        </div>
+      </header>
+
+      <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+        {@render children()}
+      </main>
+    </div>
+  </div>
+{:else}
+  <div class="grid min-h-screen place-items-center text-sm text-muted">Memuat…</div>
+{/if}

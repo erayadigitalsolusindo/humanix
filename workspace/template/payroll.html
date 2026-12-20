@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payroll — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0">
+    <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div><p class="text-sm leading-tight font-bold">Eraya HR</p><p class="text-[11px] text-muted">RS Banyumanik 2</p></div>
+    </div>
+    <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Utama</p>
+        <a href="dashboard.html" class="sidebar-link"><i data-icon="dashboard"></i>Dashboard</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Kepegawaian</p>
+        <a href="employees.html" class="sidebar-link"><i data-icon="users"></i>Karyawan</a>
+        <a href="organization.html" class="sidebar-link"><i data-icon="building"></i>Organisasi</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Absensi</p>
+        <a href="attendance.html" class="sidebar-link"><i data-icon="clock"></i>Rekap Kehadiran</a>
+        <a href="leave.html" class="sidebar-link"><i data-icon="calendar"></i>Cuti &amp; Izin</a>
+        <a href="overtime.html" class="sidebar-link"><i data-icon="timer"></i>Lembur</a>
+        <a href="face-enrollment.html" class="sidebar-link"><i data-icon="scan"></i>Wajah &amp; Perangkat</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Penggajian</p>
+        <a href="payroll.html" class="sidebar-link active"><i data-icon="wallet"></i>Payroll</a>
+        <a href="payslip.html" class="sidebar-link"><i data-icon="receipt"></i>Slip Gaji</a>
+        <a href="loans.html" class="sidebar-link"><i data-icon="coins"></i>Kasbon &amp; Reimburse</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Lainnya</p>
+        <a href="approvals.html" class="sidebar-link"><i data-icon="checkSquare"></i>Persetujuan<span class="ml-auto badge badge-primary">4</span></a>
+        <a href="reports.html" class="sidebar-link"><i data-icon="chart"></i>Laporan</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Pengaturan</p>
+        <a href="settings-users.html" class="sidebar-link"><i data-icon="shield"></i>Anggota &amp; Peran</a>
+        <a href="settings-payroll.html" class="sidebar-link"><i data-icon="sliders"></i>Komponen Gaji &amp; Pajak</a>
+        <a href="settings-ias.html" class="sidebar-link"><i data-icon="plug"></i>Integrasi IAS</a></div>
+    </nav>
+    <div class="space-y-0.5 border-t border-line p-3">
+      <a href="index.html" class="sidebar-link"><i data-icon="layers"></i>Semua Template</a>
+      <a href="login.html" class="sidebar-link"><i data-icon="logout"></i>Keluar</a>
+    </div>
+  </aside>
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/50 lg:hidden"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8">
+      <button class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Buka menu"><i data-icon="menu"></i></button>
+      <div class="relative hidden max-w-md flex-1 md:block">
+        <i data-icon="search" class="absolute top-1/2 left-3 -translate-y-1/2 text-muted"></i>
+        <input class="input py-2 pl-10" placeholder="Cari karyawan, pengajuan, slip...">
+      </div>
+      <div class="ml-auto flex items-center gap-1.5">
+        <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        <button class="btn btn-ghost btn-icon relative" aria-label="Notifikasi"><i data-icon="bell"></i><span class="absolute top-2 right-2 size-2 rounded-full bg-danger"></span></button>
+        <div class="mx-1 h-8 w-px bg-line"></div>
+        <div class="flex items-center gap-2.5">
+          <span class="avatar">AD</span>
+          <div class="hidden leading-tight sm:block"><p class="text-sm font-semibold">Admin Payroll</p><p class="text-[11px] text-muted">payroll@rsbanyumanik2.id</p></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold text-muted">Penggajian / Payroll</p>
+          <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Payroll Desember 2026</h1>
+          <p class="mt-1 text-sm text-muted">Periode 1–31 Des 2026 · 204 karyawan · status <span class="font-semibold text-warning">Draf (terkalkulasi)</span>.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn btn-outline" data-toast="Kalkulasi ulang dijalankan (demo)"><i data-icon="refresh"></i>Hitung ulang</button>
+          <button class="btn btn-outline" data-modal-open="#modal-kunci"><i data-icon="lock"></i>Finalisasi periode</button>
+          <button class="btn btn-primary" data-toast="Jurnal payroll dikirim ke IAS (demo)"><i data-icon="send"></i>Kirim jurnal ke IAS</button>
+        </div>
+      </div>
+
+      <!-- Langkah proses -->
+      <section class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="card card-pad flex items-start gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-success text-white"><i data-icon="check"></i></span><div><p class="text-sm font-semibold">1. Kumpulkan data</p><p class="mt-0.5 text-xs text-muted">Absensi, lembur, cuti, kasbon, reimburse selesai.</p></div></div>
+        <div class="card card-pad flex items-start gap-3"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-success text-white"><i data-icon="check"></i></span><div><p class="text-sm font-semibold">2. Hitung komponen</p><p class="mt-0.5 text-xs text-muted">PPh 21 (TER) &amp; BPJS sudah dihitung.</p></div></div>
+        <div class="card card-pad flex items-start gap-3 ring-2 ring-primary/60"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-white font-bold">3</span><div><p class="text-sm font-semibold">3. Pratinjau &amp; finalisasi</p><p class="mt-0.5 text-xs text-muted">Periksa, kunci periode (belum bisa diubah).</p></div></div>
+        <div class="card card-pad flex items-start gap-3 opacity-70"><span class="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 font-bold text-muted">4</span><div><p class="text-sm font-semibold">4. Kirim ke IAS</p><p class="mt-0.5 text-xs text-muted">Jurnal gaji tersinkron ke SIAK Accounting.</p></div></div>
+      </section>
+
+      <!-- Ringkasan angka -->
+      <section class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="card card-pad"><p class="text-xs text-muted">Total gaji bruto</p><p class="mt-1 text-2xl font-extrabold tracking-tight">Rp 1.512.400.000</p><p class="mt-1 text-xs text-muted">pendapatan tetap + variabel</p></div>
+        <div class="card card-pad"><p class="text-xs text-muted">Total potongan</p><p class="mt-1 text-2xl font-extrabold tracking-tight text-danger">− Rp 227.650.000</p><p class="mt-1 text-xs text-muted">PPh 21, BPJS, kasbon</p></div>
+        <div class="card card-pad"><p class="text-xs text-muted">Total gaji bersih (THP)</p><p class="mt-1 text-2xl font-extrabold tracking-tight text-success">Rp 1.284.750.000</p><p class="mt-1 text-xs text-muted">siap ditransfer</p></div>
+        <div class="card card-pad"><p class="text-xs text-muted">PPh 21 &amp; BPJS</p><p class="mt-1 text-2xl font-extrabold tracking-tight">Rp 187.400.000</p><p class="mt-1 text-xs text-muted">PPh 21 Rp 96,2 jt · BPJS Rp 91,2 jt</p></div>
+      </section>
+
+      <section class="mt-6" data-tabs>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+            <button class="tab active" data-tab="daftar">Daftar gaji</button>
+            <button class="tab" data-tab="komponen">Rekap komponen</button>
+            <button class="tab" data-tab="ias">Sinkronisasi IAS</button>
+          </div>
+          <button class="btn btn-outline btn-sm" data-toast="Daftar transfer bank diekspor (demo)"><i data-icon="download"></i>Ekspor transfer</button>
+        </div>
+
+        <!-- Daftar gaji -->
+        <div class="table-wrap mt-4" data-panel="daftar">
+          <table class="table">
+            <thead><tr><th>Karyawan</th><th class="text-right">Gaji pokok</th><th class="text-right">Tunjangan</th><th class="text-right">Lembur</th><th class="text-right">Bruto</th><th class="text-right">Potongan</th><th class="text-right">THP</th><th class="text-right">Aksi</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">SR</span><div><p class="font-semibold">Siti Rahmawati</p><p class="text-xs text-muted">Keperawatan · Tetap</p></div></div></td>
+                <td class="text-right">4.250.000</td><td class="text-right">950.000</td><td class="text-right">245.000</td><td class="text-right font-semibold">5.445.000</td><td class="text-right text-danger">− 533.000</td><td class="text-right font-bold text-success">4.912.000</td>
+                <td class="text-right"><a href="payslip.html" class="btn btn-soft btn-sm">Slip</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">BP</span><div><p class="font-semibold">Budi Prasetyo</p><p class="text-xs text-muted">Umum &amp; Logistik · Tetap</p></div></div></td>
+                <td class="text-right">3.400.000</td><td class="text-right">600.000</td><td class="text-right">132.500</td><td class="text-right font-semibold">4.132.500</td><td class="text-right text-danger">− 329.500</td><td class="text-right font-bold text-success">3.803.000</td>
+                <td class="text-right"><a href="payslip.html" class="btn btn-soft btn-sm">Slip</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">DN</span><div><p class="font-semibold">Dewi Nuraini</p><p class="text-xs text-muted">Keperawatan · Tetap</p></div></div></td>
+                <td class="text-right">4.100.000</td><td class="text-right">900.000</td><td class="text-right">163.000</td><td class="text-right font-semibold">5.163.000</td><td class="text-right text-danger">− 486.000</td><td class="text-right font-bold text-success">4.677.000</td>
+                <td class="text-right"><a href="payslip.html" class="btn btn-soft btn-sm">Slip</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">AH</span><div><p class="font-semibold">Ahmad Hidayat</p><p class="text-xs text-muted">Umum &amp; Logistik · Kontrak</p></div></div></td>
+                <td class="text-right">2.900.000</td><td class="text-right">350.000</td><td class="text-right">0</td><td class="text-right font-semibold">3.250.000</td><td class="text-right text-danger">− 650.000</td><td class="text-right font-bold text-success">2.600.000</td>
+                <td class="text-right"><a href="payslip.html" class="btn btn-soft btn-sm">Slip</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">RA</span><div><p class="font-semibold">Rizky Ananda</p><p class="text-xs text-muted">Farmasi · Kontrak</p></div></div></td>
+                <td class="text-right">3.600.000</td><td class="text-right">500.000</td><td class="text-right">410.000</td><td class="text-right font-semibold">4.510.000</td><td class="text-right text-danger">− 395.000</td><td class="text-right font-bold text-success">4.115.000</td>
+                <td class="text-right"><a href="payslip.html" class="btn btn-soft btn-sm">Slip</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">LM</span><div><p class="font-semibold">Lestari Manurung</p><p class="text-xs text-muted">Laboratorium · Kontrak</p></div></div></td>
+                <td class="text-right">3.300.000</td><td class="text-right">450.000</td><td class="text-right">0</td><td class="text-right font-semibold">3.750.000</td><td class="text-right text-danger">− 310.000</td><td class="text-right font-bold text-success">3.440.000</td>
+                <td class="text-right"><a href="payslip.html" class="btn btn-soft btn-sm">Slip</a></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="flex items-center justify-between border-t border-line px-5 py-3.5 text-xs text-muted">
+            <p>Menampilkan 1–6 dari 204 karyawan</p>
+            <p>Semua nominal dalam Rupiah</p>
+          </div>
+        </div>
+
+        <!-- Rekap komponen -->
+        <div class="mt-4 hidden grid gap-4 xl:grid-cols-2" data-panel="komponen">
+          <div class="card">
+            <div class="card-head"><p class="card-title">Rekap pendapatan</p><span class="badge badge-success">Bruto</span></div>
+            <table class="table">
+              <thead><tr><th>Komponen</th><th class="text-right">Total</th><th class="text-right">% bruto</th></tr></thead>
+              <tbody>
+                <tr><td>Gaji pokok</td><td class="text-right font-semibold">Rp 846.200.000</td><td class="text-right">55,9%</td></tr>
+                <tr><td>Tunjangan tetap</td><td class="text-right font-semibold">Rp 438.900.000</td><td class="text-right">29,0%</td></tr>
+                <tr><td>Tunjangan kehadiran</td><td class="text-right font-semibold">Rp 142.300.000</td><td class="text-right">9,4%</td></tr>
+                <tr><td>Upah lembur</td><td class="text-right font-semibold">Rp 63.400.000</td><td class="text-right">4,2%</td></tr>
+                <tr><td>Reimbursement</td><td class="text-right font-semibold">Rp 21.600.000</td><td class="text-right">1,4%</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-head"><p class="card-title">Rekap potongan</p><span class="badge badge-danger">Potongan</span></div>
+            <table class="table">
+              <thead><tr><th>Komponen</th><th class="text-right">Total</th><th class="text-right">% bruto</th></tr></thead>
+              <tbody>
+                <tr><td>PPh 21</td><td class="text-right font-semibold">Rp 96.200.000</td><td class="text-right">6,4%</td></tr>
+                <tr><td>BPJS Kesehatan (1%)</td><td class="text-right font-semibold">Rp 8.500.000</td><td class="text-right">0,6%</td></tr>
+                <tr><td>BPJS JHT (2%)</td><td class="text-right font-semibold">Rp 16.900.000</td><td class="text-right">1,1%</td></tr>
+                <tr><td>BPJS JP (1%)</td><td class="text-right font-semibold">Rp 8.500.000</td><td class="text-right">0,6%</td></tr>
+                <tr><td>Cicilan kasbon</td><td class="text-right font-semibold">Rp 97.550.000</td><td class="text-right">6,4%</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sinkronisasi IAS -->
+        <div class="mt-4 hidden grid gap-4 xl:grid-cols-3" data-panel="ias">
+          <div class="card card-pad xl:col-span-1">
+            <div class="flex items-center gap-3">
+              <span class="stat-icon bg-success-soft text-success"><i data-icon="plug"></i></span>
+              <div><p class="text-sm font-bold">SIAK Accounting (IAS)</p><p class="text-xs text-muted">Koneksi aktif · key_id ias_hr_01</p></div>
+            </div>
+            <dl class="mt-4 space-y-3 text-sm">
+              <div class="flex justify-between"><dt class="text-muted">Jurnal payroll</dt><dd class="font-semibold">Belum dikirim</dd></div>
+              <div class="flex justify-between"><dt class="text-muted">Mapping akun</dt><dd><span class="badge badge-success">Lengkap</span></dd></div>
+              <div class="flex justify-between"><dt class="text-muted">Periode terakhir terkirim</dt><dd class="font-semibold">Nov 2026</dd></div>
+            </dl>
+            <a href="settings-ias.html" class="btn btn-outline btn-sm mt-4 w-full">Buka pengaturan IAS</a>
+          </div>
+          <div class="table-wrap xl:col-span-2">
+            <table class="table">
+              <thead><tr><th>Tanggal</th><th>Periode</th><th>Jurnal</th><th class="text-right">Nilai</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td>18 Des 2026, 16.40</td><td>November 2026</td><td>JRN-2026-11-PAY</td><td class="text-right">Rp 1.243.900.000</td><td><span class="badge badge-success">Terkirim</span></td></tr>
+                <tr><td>17 Nov 2026, 15.12</td><td>Oktober 2026</td><td>JRN-2026-10-PAY</td><td class="text-right">Rp 1.238.400.000</td><td><span class="badge badge-success">Terkirim</span></td></tr>
+                <tr><td>16 Okt 2026, 14.55</td><td>September 2026</td><td>JRN-2026-09-PAY</td><td class="text-right">Rp 1.221.750.000</td><td><span class="badge badge-success">Terkirim</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal finalisasi -->
+<div id="modal-kunci" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4" data-modal>
+  <div class="card animate-in w-full max-w-md bg-surface shadow-pop">
+    <div class="card-head">
+      <p class="card-title">Finalisasi payroll Desember 2026</p>
+      <button class="btn btn-ghost btn-icon" data-modal-close aria-label="Tutup"><i data-icon="x"></i></button>
+    </div>
+    <form class="card-pad space-y-4" data-demo-form="Payroll Desember 2026 difinalisasi (demo). Jurnal siap dikirim ke IAS.">
+      <p class="text-sm leading-relaxed text-muted">Setelah difinalisasi, periode terkunci dan komponen tidak bisa diubah. Slip gaji terbit untuk 204 karyawan dan jurnal siap dikirim ke IAS.</p>
+      <label class="flex cursor-pointer items-start gap-2 text-sm"><input type="checkbox" class="mt-0.5 size-4 accent-[#6c5ce7]" required> Saya sudah memeriksa pratinjau dan setuju memfinalisasi payroll ini.</label>
+      <div class="flex justify-end gap-2 border-t border-line pt-4">
+        <button type="button" class="btn btn-outline" data-modal-close>Batal</button>
+        <button type="submit" class="btn btn-primary"><i data-icon="lock"></i>Finalisasi sekarang</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

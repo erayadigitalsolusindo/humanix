@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Integrasi IAS — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0">
+    <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div><p class="text-sm leading-tight font-bold">Eraya HR</p><p class="text-[11px] text-muted">RS Banyumanik 2</p></div>
+    </div>
+    <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Utama</p>
+        <a href="dashboard.html" class="sidebar-link"><i data-icon="dashboard"></i>Dashboard</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Kepegawaian</p>
+        <a href="employees.html" class="sidebar-link"><i data-icon="users"></i>Karyawan</a>
+        <a href="organization.html" class="sidebar-link"><i data-icon="building"></i>Organisasi</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Absensi</p>
+        <a href="attendance.html" class="sidebar-link"><i data-icon="clock"></i>Rekap Kehadiran</a>
+        <a href="leave.html" class="sidebar-link"><i data-icon="calendar"></i>Cuti &amp; Izin</a>
+        <a href="overtime.html" class="sidebar-link"><i data-icon="timer"></i>Lembur</a>
+        <a href="face-enrollment.html" class="sidebar-link"><i data-icon="scan"></i>Wajah &amp; Perangkat</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Penggajian</p>
+        <a href="payroll.html" class="sidebar-link"><i data-icon="wallet"></i>Payroll</a>
+        <a href="payslip.html" class="sidebar-link"><i data-icon="receipt"></i>Slip Gaji</a>
+        <a href="loans.html" class="sidebar-link"><i data-icon="coins"></i>Kasbon &amp; Reimburse</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Lainnya</p>
+        <a href="approvals.html" class="sidebar-link"><i data-icon="checkSquare"></i>Persetujuan<span class="ml-auto badge badge-primary">4</span></a>
+        <a href="reports.html" class="sidebar-link"><i data-icon="chart"></i>Laporan</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Pengaturan</p>
+        <a href="settings-users.html" class="sidebar-link"><i data-icon="shield"></i>Anggota &amp; Peran</a>
+        <a href="settings-payroll.html" class="sidebar-link"><i data-icon="sliders"></i>Komponen Gaji &amp; Pajak</a>
+        <a href="settings-ias.html" class="sidebar-link active"><i data-icon="plug"></i>Integrasi IAS</a></div>
+    </nav>
+    <div class="space-y-0.5 border-t border-line p-3">
+      <a href="index.html" class="sidebar-link"><i data-icon="layers"></i>Semua Template</a>
+      <a href="login.html" class="sidebar-link"><i data-icon="logout"></i>Keluar</a>
+    </div>
+  </aside>
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/50 lg:hidden"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8">
+      <button class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Buka menu"><i data-icon="menu"></i></button>
+      <div class="relative hidden max-w-md flex-1 md:block">
+        <i data-icon="search" class="absolute top-1/2 left-3 -translate-y-1/2 text-muted"></i>
+        <input class="input py-2 pl-10" placeholder="Cari log, event...">
+      </div>
+      <div class="ml-auto flex items-center gap-1.5">
+        <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        <button class="btn btn-ghost btn-icon relative" aria-label="Notifikasi"><i data-icon="bell"></i><span class="absolute top-2 right-2 size-2 rounded-full bg-danger"></span></button>
+        <div class="mx-1 h-8 w-px bg-line"></div>
+        <div class="flex items-center gap-2.5">
+          <span class="avatar">AD</span>
+          <div class="hidden leading-tight sm:block"><p class="text-sm font-semibold">Admin HR</p><p class="text-[11px] text-muted">admin@rsbanyumanik2.id</p></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold text-muted">Pengaturan / Integrasi IAS</p>
+          <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Integrasi IAS (SIAK Accounting)</h1>
+          <p class="mt-1 text-sm text-muted">Eraya HR mengirim jurnal payroll sebagai draf ke IAS. Kredensial disimpan di server, tidak pernah di browser.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="badge badge-success">Terhubung</span>
+          <button class="btn btn-outline" data-toast="Tes koneksi dijalankan (demo)" data-toast-type="info"><i data-icon="refresh"></i>Tes koneksi</button>
+        </div>
+      </div>
+
+      <section class="mt-6" data-tabs>
+        <div class="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+          <button class="tab active" data-tab="kred">Kredensial</button>
+          <button class="tab" data-tab="mapping">Mapping akun</button>
+          <button class="tab" data-tab="tes">Tes koneksi</button>
+          <button class="tab" data-tab="log">Log integrasi</button>
+        </div>
+
+        <!-- Kredensial -->
+        <div class="mt-4 grid gap-4 xl:grid-cols-2" data-panel="kred">
+          <div class="card card-pad space-y-4">
+            <p class="card-title">Kredensial API (masked)</p>
+            <div><label class="label" for="ias-base">Base URL IAS</label><input class="input" id="ias-base" value="https://ias.rscontoh.id/api/v1" readonly></div>
+            <div><label class="label" for="ias-key">API Key</label><input class="input font-mono" id="ias-key" value="sk_••••••••••••9f2a" readonly></div>
+            <div><label class="label" for="ias-secret">API Secret</label><input class="input font-mono" id="ias-secret" type="password" value="••••••••••••••••" readonly></div>
+            <div><label class="label" for="ias-org">Organisasi IAS</label><input class="input" id="ias-org" value="RS Banyumanik 2 (org_8a12)" readonly></div>
+            <div class="flex gap-2 pt-2">
+              <button class="btn btn-outline flex-1" data-toast="Rotasi kredensial diminta (demo)" data-toast-type="info">Rotasi kredensial</button>
+              <button class="btn btn-soft flex-1" data-toast="Kredensial diperbarui (demo)">Simpan</button>
+            </div>
+            <p class="text-xs text-muted">Nilai asli hanya ada di server (.env / secret store). Halaman ini hanya menampilkan masked.</p>
+          </div>
+          <div class="card card-pad space-y-3">
+            <p class="card-title">Status koneksi</p>
+            <div class="flex items-center justify-between"><span class="text-sm text-muted">Status</span><span class="badge badge-success">Terhubung</span></div>
+            <div class="flex items-center justify-between"><span class="text-sm text-muted">Versi API IAS</span><span class="font-semibold">v1.4.2</span></div>
+            <div class="flex items-center justify-between"><span class="text-sm text-muted">Terakhir tes</span><span class="font-semibold">19 Des 2026, 08.00</span></div>
+            <div class="flex items-center justify-between"><span class="text-sm text-muted">Jurnal terakhir terkirim</span><span class="font-semibold">Payroll Nov 2026 (draf)</span></div>
+            <div class="flex items-center justify-between"><span class="text-sm text-muted">Retry queue</span><span class="font-semibold">0 pending</span></div>
+          </div>
+        </div>
+
+        <!-- Mapping akun -->
+        <div class="mt-4 hidden" data-panel="mapping">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Komponen Eraya HR</th><th>Akun beban (IAS)</th><th>Akun hutang (IAS)</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td>Gaji Pokok</td><td>5101 Beban Gaji</td><td>2101 Hutang Gaji</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+                <tr><td>Tunjangan Transport</td><td>5102 Beban Tunjangan</td><td>2101 Hutang Gaji</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+                <tr><td>Tunjangan Makan</td><td>5102 Beban Tunjangan</td><td>2101 Hutang Gaji</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+                <tr><td>Upah Lembur</td><td>5103 Beban Lembur</td><td>2101 Hutang Gaji</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+                <tr><td>Potongan PPh 21</td><td>—</td><td>2111 Hutang PPh 21</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+                <tr><td>Potongan BPJS</td><td>—</td><td>2112 Hutang BPJS</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+                <tr><td>BPJS pemberi kerja</td><td>5104 Beban BPJS Perusahaan</td><td>2112 Hutang BPJS</td><td><span class="badge badge-success">Terpetakan</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mt-4 flex justify-end">
+            <button class="btn btn-primary" data-toast="Mapping akun disimpan (demo)" data-toast-type="success">Simpan mapping</button>
+          </div>
+        </div>
+
+        <!-- Tes koneksi -->
+        <div class="mt-4 hidden" data-panel="tes">
+          <div class="grid gap-4 xl:grid-cols-2">
+            <div class="card card-pad space-y-4">
+              <p class="card-title">Tes koneksi manual</p>
+              <p class="text-sm text-muted">Mengirim permintaan <code class="kbd">GET /health</code> ke IAS dengan kredensial tersimpan.</p>
+              <button class="btn btn-primary w-full" data-toast="Tes koneksi berhasil: 200 OK (124 ms)" data-toast-type="success">Jalankan tes koneksi</button>
+              <div class="rounded-xl border border-line bg-surface-2 p-3 font-mono text-xs text-muted">
+                <p>→ GET https://ias.rscontoh.id/api/v1/health</p>
+                <p>← 200 OK (124 ms)</p>
+                <p>← { "status": "ok", "version": "1.4.2" }</p>
+              </div>
+            </div>
+            <div class="card card-pad space-y-3">
+              <p class="card-title">Webhook masuk (dari IAS)</p>
+              <p class="text-sm text-muted">IAS mengirim notifikasi status jurnal. Secret webhook disimpan di server.</p>
+              <div class="flex items-center justify-between"><span class="text-sm text-muted">Endpoint</span><code class="kbd">/api/v1/webhooks/ias</code></div>
+              <div class="flex items-center justify-between"><span class="text-sm text-muted">Secret</span><span class="font-mono text-xs">••••••••</span></div>
+              <div class="flex items-center justify-between"><span class="text-sm text-muted">Terakhir diterima</span><span class="font-semibold">19 Des 2026, 07.58</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Log integrasi -->
+        <div class="mt-4 hidden" data-panel="log">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Waktu</th><th>Event</th><th>Entitas</th><th>Status</th><th>Detail</th></tr></thead>
+              <tbody>
+                <tr><td>19 Des 2026 07:58</td><td>Jurnal draf terkirim</td><td>Payroll Nov 2026</td><td><span class="badge badge-success">201 Created</span></td><td><button class="btn btn-ghost btn-sm" data-toast="Detail log dibuka (demo)">Lihat</button></td></tr>
+                <tr><td>18 Des 2026 16.12</td><td>Tes koneksi</td><td>—</td><td><span class="badge badge-success">200 OK</span></td><td><button class="btn btn-ghost btn-sm" data-toast="Detail log dibuka (demo)">Lihat</button></td></tr>
+                <tr><td>17 Des 2026 09.45</td><td>Retry jurnal draf</td><td>Payroll Okt 2026</td><td><span class="badge badge-warning">429 → retry</span></td><td><button class="btn btn-ghost btn-sm" data-toast="Detail log dibuka (demo)">Lihat</button></td></tr>
+                <tr><td>16 Des 2026 11.30</td><td>Kredensial dirotasi</td><td>—</td><td><span class="badge badge-info">Manual</span></td><td><button class="btn btn-ghost btn-sm" data-toast="Detail log dibuka (demo)">Lihat</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

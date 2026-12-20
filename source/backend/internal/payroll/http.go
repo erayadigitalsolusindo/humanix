@@ -1,0 +1,427 @@
+package payroll
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/employee"
+	"eraya-hr/backend/internal/integration/ias"
+	"eraya-hr/backend/internal/platform/httpx"
+)
+
+type Handler struct {
+	svc  *Service
+	auth *auth.Service
+}
+
+func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
+	return &Handler{svc: svc, auth: authSvc}
+}
+
+func (h *Handler) Routes(r chi.Router) {
+	r.Group(func(r chi.Router) {
+		r.Use(h.auth.Authenticate)
+		// Komponen gaji
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-components", h.listComponents)
+		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-components", h.createComponent)
+		// Gaji karyawan
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/employees/{id}/salary", h.getSalary)
+		r.With(auth.Require("payroll", "edit")).Put("/api/v1/employees/{id}/salary", h.setSalary)
+		// Lembur
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/overtime-requests", h.listOvertime)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/overtime-requests", h.createOvertime)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/overtime-requests/{id}/approve", h.reviewOvertime(true))
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/overtime-requests/{id}/reject", h.reviewOvertime(false))
+		// Kasbon
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/cash-advances", h.listAdvances)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/cash-advances", h.createAdvance)
+		// Run payroll
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs", h.listRuns)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/payroll-runs", h.createRun)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}", h.getRun)
+		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-runs/{id}/calculate", h.calculate)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/finalize", h.finalize)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/post-to-ias", h.postToIAS)
+		r.With(auth.Require("payroll", "view")).Post("/api/v1/payroll-runs/{id}/refresh-ias", h.refreshIAS)
+		// Mapping akun IAS
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/integration/ias/mapping", h.getMapping)
+		r.With(auth.Require("payroll", "edit")).Put("/api/v1/integration/ias/mapping", h.setMapping)
+		// Slip gaji admin
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payslips/{id}", h.payslip(false))
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payslips/{id}/pdf", h.payslipPDF(false))
+		// ESS mobile: cukup login, service membatasi ke slip milik sendiri
+		r.Get("/api/mobile/v1/me/payslips", h.myPayslips)
+		r.Get("/api/mobile/v1/me/payslips/{id}", h.payslip(true))
+		r.Get("/api/mobile/v1/me/payslips/{id}/pdf", h.payslipPDF(true))
+		// Reimbursement (web)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/reimbursements", h.listReimbursements)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/reimbursements", h.createReimbursement)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/reimbursements/{id}/approve", h.reviewReimbursement(true))
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/reimbursements/{id}/reject", h.reviewReimbursement(false))
+		// Reimbursement ESS mobile: cukup login, dibatasi ke karyawan sendiri
+		r.Get("/api/mobile/v1/me/reimbursements", h.myReimbursements)
+		r.Post("/api/mobile/v1/me/reimbursements", h.createMyReimbursement)
+		// Laporan payroll + ekspor CSV
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-reports/{report}", h.report)
+		// Bukti potong 1721-A1
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-a1", h.listA1)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-a1/issue", h.issueA1)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-a1/pdf", h.a1PDF)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-a1/csv", h.a1CSV)
+	})
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	var ie *InputError
+	var apiErr *ias.APIError
+	switch {
+	case errors.As(err, &ie):
+		httpx.Error(w, http.StatusBadRequest, "HR-PAY-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
+	case errors.Is(err, ErrNotFound), errors.Is(err, employee.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "HR-PAY-002", "Data tidak ditemukan.", nil)
+	case errors.Is(err, ErrConflict):
+		httpx.Error(w, http.StatusConflict, "HR-PAY-003", "Data sudah ada.", nil)
+	case errors.Is(err, ErrInvalidState):
+		httpx.Error(w, http.StatusConflict, "HR-PAY-004", "Status data tidak mengizinkan aksi ini.", nil)
+	case errors.Is(err, ErrMapping):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-PAY-005", "Mapping akun IAS belum lengkap: "+err.Error(), nil)
+	case errors.Is(err, ErrReimbNotFound):
+		httpx.Error(w, http.StatusNotFound, "HR-PAY-006", "Reimbursement tidak ditemukan.", nil)
+	case errors.Is(err, ErrReimbNotPend):
+		httpx.Error(w, http.StatusConflict, "HR-PAY-007", "Reimbursement sudah diproses.", nil)
+	case errors.Is(err, ErrA1NotIssued):
+		httpx.Error(w, http.StatusConflict, "HR-PAY-008", "Nomor bukti potong A1 belum diterbitkan. Klik Terbitkan nomor A1 terlebih dahulu.", nil)
+	case errors.Is(err, ErrNotConfigured), errors.Is(err, ias.ErrNotConfigured):
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-001", "Kredensial IAS belum diatur di server.", nil)
+	case errors.As(err, &apiErr):
+		slog.Warn("ias journal", "status", apiErr.Status, "body", apiErr.Body)
+		httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan jurnal: "+apiErr.Body, nil)
+	default:
+		slog.Error("payroll", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+	}
+}
+
+func idParam(r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	return id, err == nil
+}
+
+func (h *Handler) listComponents(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListComponents(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createComponent(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in ComponentInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CreateComponent(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) getSalary(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	items, err := h.svc.GetSalary(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) setSalary(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in struct {
+		Items []SalaryItemInput `json:"items"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	items, err := h.svc.SetSalary(r.Context(), p.CompanyID, p.AccountID, id, in.Items)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) listOvertime(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListOvertime(r.Context(), p.CompanyID, strings.TrimSpace(r.URL.Query().Get("status")))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createOvertime(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in OvertimeInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CreateOvertime(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) reviewOvertime(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := auth.From(r.Context())
+		id, ok := idParam(r)
+		if !ok {
+			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id lembur tidak valid.", nil)
+			return
+		}
+		item, err := h.svc.ReviewOvertime(r.Context(), p.CompanyID, p.AccountID, id, approve)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, item)
+	}
+}
+
+func (h *Handler) listAdvances(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListAdvances(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createAdvance(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in CashAdvanceInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CreateAdvance(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) listRuns(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListRuns(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in RunInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CreateRun(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) getRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	d, err := h.svc.GetRun(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) calculate(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	d, err := h.svc.Calculate(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) finalize(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	d, err := h.svc.Finalize(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) postToIAS(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	run, err := h.svc.PostToIAS(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, run)
+}
+
+func (h *Handler) refreshIAS(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	run, err := h.svc.RefreshIASStatus(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, run)
+}
+
+func (h *Handler) getMapping(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	m, err := h.svc.GetMapping(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) setMapping(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in map[string]string
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	m, err := h.svc.SetMapping(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) myPayslips(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListMyPayslips(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) payslip(own bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := auth.From(r.Context())
+		id, ok := idParam(r)
+		if !ok {
+			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id slip tidak valid.", nil)
+			return
+		}
+		var it Item
+		var err error
+		if own {
+			it, err = h.svc.MyPayslip(r.Context(), p.CompanyID, p.AccountID, id)
+		} else {
+			it, err = h.svc.GetPayslip(r.Context(), p.CompanyID, id)
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, it)
+	}
+}
+
+func (h *Handler) payslipPDF(own bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := auth.From(r.Context())
+		id, ok := idParam(r)
+		if !ok {
+			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id slip tidak valid.", nil)
+			return
+		}
+		if own {
+			if _, err := h.svc.MyPayslip(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		data, name, err := h.svc.PayslipPDF(r.Context(), p.CompanyID, id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}
+}

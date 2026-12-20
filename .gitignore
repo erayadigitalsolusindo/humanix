@@ -1,0 +1,30 @@
+# Rahasia & konfigurasi lokal
+.env
+!.env.example
+*.env
+
+# Go
+/source/backend/bin/
+*.exe
+*.test
+*.out
+
+# Web (SvelteKit / Node)
+node_modules/
+.svelte-kit/
+build/
+
+# Mobile (Flutter)
+.dart_tool/
+.packages
+build/
+
+# Data lokal & log
+*.log
+data/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

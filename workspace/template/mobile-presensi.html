@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Presensi Wajah — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+  <div class="mx-auto flex min-h-screen max-w-md flex-col px-5 py-6">
+    <div class="mb-4 flex items-center justify-between">
+      <a href="mobile-ess.html" class="text-xs font-semibold text-muted hover:text-ink">← Beranda</a>
+      <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+    </div>
+
+    <div class="mb-4 flex items-center justify-between">
+      <div>
+        <p class="text-xs font-semibold text-muted">Presensi Wajah</p>
+        <h1 class="text-xl font-extrabold tracking-tight">Check-in</h1>
+      </div>
+      <div class="text-right">
+        <p class="text-xs text-muted">Jam server</p>
+        <p class="font-mono text-lg font-bold" data-clock>00:00:00</p>
+      </div>
+    </div>
+
+    <!-- Kamera -->
+    <div class="card relative overflow-hidden">
+      <div class="relative aspect-[3/4] w-full bg-gradient-to-b from-surface-2 to-bg">
+        <!-- placeholder kamera -->
+        <div class="absolute inset-0 grid place-items-center text-muted/40">
+          <i data-icon="camera" class="size-16"></i>
+        </div>
+        <!-- panduan wajah -->
+        <div data-scan-guide class="absolute inset-0 grid place-items-center">
+          <div class="relative">
+            <div class="size-52 rounded-full border-2 border-dashed border-primary/70"></div>
+            <p class="mt-4 text-center text-xs font-medium text-muted">Hadapkan wajah ke dalam oval</p>
+          </div>
+        </div>
+        <!-- garis scan -->
+        <div class="pointer-events-none absolute inset-x-10 top-1/2 h-0.5 -translate-y-1/2 bg-primary/60 animate-scan"></div>
+        <!-- status liveness -->
+        <div class="absolute bottom-4 left-4 right-4">
+          <div class="rounded-xl border border-line bg-surface/80 px-4 py-3 backdrop-blur">
+            <p class="text-xs text-muted">Status</p>
+            <p class="mt-0.5 text-sm font-semibold" data-scan-label>Siap memindai</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Info GPS -->
+    <div class="mt-4 card card-pad">
+      <div class="flex items-start gap-3">
+        <i data-icon="pin" class="mt-0.5 text-primary"></i>
+        <div class="flex-1">
+          <p class="text-sm font-semibold">Lokasi (GPS)</p>
+          <p class="mt-1 text-xs text-muted">−7.0489, 110.4391 · 32 m dari titik pusat · Dalam geofence (150 m)</p>
+        </div>
+        <span class="badge badge-success">Valid</span>
+      </div>
+    </div>
+
+    <!-- Hasil -->
+    <div data-scan-result class="mt-4 hidden card card-pad">
+      <div class="flex items-center gap-3">
+        <span class="stat-icon bg-success-soft text-success"><i data-icon="check"></i></span>
+        <div>
+          <p class="font-bold text-success">Presensi berhasil</p>
+          <p class="mt-0.5 text-xs text-muted">Check-in 07.58 · Wajah terverifikasi · Liveness lulus</p>
+        </div>
+      </div>
+      <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
+        <div class="rounded-xl bg-surface-2 p-3"><p class="text-xs text-muted">Karyawan</p><p class="mt-0.5 font-semibold">Siti Aminah, S.Kep</p></div>
+        <div class="rounded-xl bg-surface-2 p-3"><p class="text-xs text-muted">Shift</p><p class="mt-0.5 font-semibold">Pagi 07.00–14.00</p></div>
+        <div class="rounded-xl bg-surface-2 p-3"><p class="text-xs text-muted">Status</p><p class="mt-0.5 font-semibold text-success">Hadir</p></div>
+        <div class="rounded-xl bg-surface-2 p-3"><p class="text-xs text-muted">Terlambat</p><p class="mt-0.5 font-semibold">0 menit</p></div>
+      </div>
+      <a href="mobile-ess.html" class="btn btn-primary mt-4 w-full">Kembali ke beranda <i data-icon="arrowRight"></i></a>
+    </div>
+
+    <div class="mt-4 flex gap-3">
+      <button class="btn btn-primary flex-1" data-scan-start>
+        <i data-icon="scan"></i> Mulai pindai wajah
+      </button>
+      <button class="btn btn-outline" data-toast="Check-out dicatat (demo)" data-toast-type="info">
+        Check-out
+      </button>
+    </div>
+
+    <p class="mt-4 text-center text-xs text-muted">
+      Wajah diproses lokal di perangkat. Data biometrik tidak dikirim ke server (UU PDP).
+    </p>
+
+    <div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+    <script src="assets/app.js" defer></script>
+  </div>
+</body>
+</html>

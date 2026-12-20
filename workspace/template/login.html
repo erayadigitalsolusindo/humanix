@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+  <div class="grid min-h-screen lg:grid-cols-2">
+    <!-- Panel merek -->
+    <div class="relative hidden overflow-hidden bg-primary p-10 text-white lg:flex lg:flex-col lg:justify-between">
+      <div class="absolute -top-24 -right-24 size-96 rounded-full bg-white/10"></div>
+      <div class="absolute -bottom-32 -left-16 size-96 rounded-full bg-black/10"></div>
+      <div class="relative flex items-center gap-3">
+        <div class="grid size-10 place-items-center rounded-xl bg-white/15 text-lg font-black">E</div>
+        <div>
+          <p class="font-bold leading-tight">Eraya HR</p>
+          <p class="text-xs text-white/70">HRIS · Absensi · Penggajian</p>
+        </div>
+      </div>
+      <div class="relative max-w-md">
+        <p class="text-3xl leading-tight font-extrabold">Kelola karyawan, kehadiran, dan gaji dalam satu tempat.</p>
+        <p class="mt-4 text-sm leading-relaxed text-white/80">
+          Terhubung ke SIAK Accounting (IAS). Presensi wajah berjalan lokal di perangkat, data tetap di kendali rumah sakit.
+        </p>
+        <div class="mt-8 grid grid-cols-3 gap-3 text-center">
+          <div class="rounded-2xl bg-white/10 p-3">
+            <p class="text-2xl font-extrabold">204</p>
+            <p class="text-[11px] text-white/70">Karyawan aktif</p>
+          </div>
+          <div class="rounded-2xl bg-white/10 p-3">
+            <p class="text-2xl font-extrabold">91%</p>
+            <p class="text-[11px] text-white/70">Hadir hari ini</p>
+          </div>
+          <div class="rounded-2xl bg-white/10 p-3">
+            <p class="text-2xl font-extrabold">4</p>
+            <p class="text-[11px] text-white/70">Perlu persetujuan</p>
+          </div>
+        </div>
+      </div>
+      <p class="relative text-xs text-white/60">© 2026 Eraya HR · RSU Banyumanik 2</p>
+    </div>
+
+    <!-- Form login -->
+    <div class="flex items-center justify-center p-6 sm:p-10">
+      <div class="w-full max-w-sm">
+        <div class="mb-8 flex items-center justify-between lg:hidden">
+          <div class="flex items-center gap-3">
+            <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+            <p class="font-bold">Eraya HR</p>
+          </div>
+          <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <h1 class="text-2xl font-extrabold tracking-tight">Masuk ke akun Anda</h1>
+          <button class="btn btn-ghost btn-icon hidden lg:inline-flex" data-theme-toggle aria-label="Ganti tema"></button>
+        </div>
+        <p class="mt-1.5 text-sm text-muted">Gunakan akun HR atau Eraya SSO rumah sakit.</p>
+
+        <form class="mt-7 space-y-4" data-demo-form="Berhasil masuk (demo). Mengarahkan ke dasbor...">
+          <div>
+            <label class="label" for="email">Email</label>
+            <input class="input" id="email" type="email" placeholder="admin@rsbanyumanik2.id" value="admin@rsbanyumanik2.id" required>
+          </div>
+          <div>
+            <div class="flex items-center justify-between">
+              <label class="label" for="password">Kata sandi</label>
+              <a href="#" class="text-xs font-semibold text-primary hover:underline">Lupa sandi?</a>
+            </div>
+            <div class="relative">
+              <input class="input pr-11" id="password" type="password" placeholder="••••••••••" value="Rahasia123!" required>
+              <button type="button" class="btn btn-ghost btn-icon absolute top-1/2 right-1 size-8 -translate-y-1/2" aria-label="Lihat sandi" onclick="const p=document.getElementById('password');p.type=p.type==='password'?'text':'password'"><i data-icon="eye"></i></button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <label class="flex cursor-pointer items-center gap-2 text-muted">
+              <input type="checkbox" class="size-4 accent-[#6c5ce7]" checked> Ingat saya di perangkat ini
+            </label>
+          </div>
+          <button class="btn btn-primary w-full" type="submit">Masuk</button>
+        </form>
+
+        <div class="my-6 flex items-center gap-3 text-xs text-muted">
+          <span class="h-px flex-1 bg-line"></span>atau<span class="h-px flex-1 bg-line"></span>
+        </div>
+
+        <a href="#" class="btn btn-outline w-full" data-toast="Mengarahkan ke Eraya SSO (demo)" data-toast-type="info">
+          <i data-icon="shield"></i> Masuk dengan Eraya SSO
+        </a>
+
+        <p class="mt-6 text-center text-xs leading-relaxed text-muted">
+          Belum punya akun? Minta undangan ke admin HR. <br>
+          Butuh bantuan? <a href="#" class="font-semibold text-primary hover:underline">Hubungi dukungan</a>.
+        </p>
+
+        <div class="mt-8 flex items-center justify-between rounded-xl border border-line bg-surface px-4 py-3 text-xs text-muted">
+          <span>Template acuan</span>
+          <a href="index.html" class="font-semibold text-primary hover:underline">Semua halaman →</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+  <script src="assets/app.js" defer></script>
+</body>
+</html>

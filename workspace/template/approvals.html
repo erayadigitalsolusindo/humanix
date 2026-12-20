@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Persetujuan — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0">
+    <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div><p class="text-sm leading-tight font-bold">Eraya HR</p><p class="text-[11px] text-muted">RS Banyumanik 2</p></div>
+    </div>
+    <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Utama</p>
+        <a href="dashboard.html" class="sidebar-link"><i data-icon="dashboard"></i>Dashboard</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Kepegawaian</p>
+        <a href="employees.html" class="sidebar-link"><i data-icon="users"></i>Karyawan</a>
+        <a href="organization.html" class="sidebar-link"><i data-icon="building"></i>Organisasi</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Absensi</p>
+        <a href="attendance.html" class="sidebar-link"><i data-icon="clock"></i>Rekap Kehadiran</a>
+        <a href="leave.html" class="sidebar-link"><i data-icon="calendar"></i>Cuti &amp; Izin</a>
+        <a href="overtime.html" class="sidebar-link"><i data-icon="timer"></i>Lembur</a>
+        <a href="face-enrollment.html" class="sidebar-link"><i data-icon="scan"></i>Wajah &amp; Perangkat</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Penggajian</p>
+        <a href="payroll.html" class="sidebar-link"><i data-icon="wallet"></i>Payroll</a>
+        <a href="payslip.html" class="sidebar-link"><i data-icon="receipt"></i>Slip Gaji</a>
+        <a href="loans.html" class="sidebar-link"><i data-icon="coins"></i>Kasbon &amp; Reimburse</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Lainnya</p>
+        <a href="approvals.html" class="sidebar-link active"><i data-icon="checkSquare"></i>Persetujuan<span class="ml-auto badge badge-primary">4</span></a>
+        <a href="reports.html" class="sidebar-link"><i data-icon="chart"></i>Laporan</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Pengaturan</p>
+        <a href="settings-users.html" class="sidebar-link"><i data-icon="shield"></i>Anggota &amp; Peran</a>
+        <a href="settings-payroll.html" class="sidebar-link"><i data-icon="sliders"></i>Komponen Gaji &amp; Pajak</a>
+        <a href="settings-ias.html" class="sidebar-link"><i data-icon="plug"></i>Integrasi IAS</a></div>
+    </nav>
+    <div class="space-y-0.5 border-t border-line p-3">
+      <a href="index.html" class="sidebar-link"><i data-icon="layers"></i>Semua Template</a>
+      <a href="login.html" class="sidebar-link"><i data-icon="logout"></i>Keluar</a>
+    </div>
+  </aside>
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/50 lg:hidden"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8">
+      <button class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Buka menu"><i data-icon="menu"></i></button>
+      <div class="relative hidden max-w-md flex-1 md:block">
+        <i data-icon="search" class="absolute top-1/2 left-3 -translate-y-1/2 text-muted"></i>
+        <input class="input py-2 pl-10" placeholder="Cari karyawan, pengajuan, slip...">
+      </div>
+      <div class="ml-auto flex items-center gap-1.5">
+        <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        <button class="btn btn-ghost btn-icon relative" aria-label="Notifikasi"><i data-icon="bell"></i><span class="absolute top-2 right-2 size-2 rounded-full bg-danger"></span></button>
+        <div class="mx-1 h-8 w-px bg-line"></div>
+        <div class="flex items-center gap-2.5">
+          <span class="avatar">AD</span>
+          <div class="hidden leading-tight sm:block"><p class="text-sm font-semibold">Admin HR</p><p class="text-[11px] text-muted">admin@rsbanyumanik2.id</p></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <div>
+        <p class="text-xs font-semibold text-muted">Persetujuan</p>
+        <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Inbox Persetujuan</h1>
+        <p class="mt-1 text-sm text-muted">Satu tempat untuk cuti, lembur, koreksi presensi, kasbon, dan reimbursement.</p>
+      </div>
+
+      <section class="mt-6 grid gap-4 xl:grid-cols-3">
+        <!-- Antrean -->
+        <div class="space-y-4 xl:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5" data-tabs>
+              <button class="tab active" data-tab="semua">Semua <span class="badge badge-primary">4</span></button>
+              <button class="tab" data-tab="cuti">Cuti</button>
+              <button class="tab" data-tab="lembur">Lembur</button>
+              <button class="tab" data-tab="koreksi">Koreksi</button>
+              <button class="tab" data-tab="kasbon">Kasbon</button>
+            </div>
+            <span class="text-xs text-muted">Urut: terbaru</span>
+          </div>
+
+          <div class="space-y-4" data-tabs>
+            <!-- Cuti -->
+            <article class="card card-pad" data-panel="semua">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex items-center gap-3"><span class="avatar">SR</span><div><p class="font-semibold">Siti Rahmawati</p><p class="text-xs text-muted">Perawat · Keperawatan · diajukan 2 jam lalu</p></div></div>
+                <span class="badge badge-warning">Cuti tahunan</span>
+              </div>
+              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <div><dt class="text-xs text-muted">Tanggal</dt><dd class="mt-0.5 font-semibold">22–24 Des 2026</dd></div>
+                <div><dt class="text-xs text-muted">Durasi</dt><dd class="mt-0.5 font-semibold">3 hari kerja</dd></div>
+                <div><dt class="text-xs text-muted">Sisa cuti setelahnya</dt><dd class="mt-0.5 font-semibold">4 hari</dd></div>
+                <div class="sm:col-span-3"><dt class="text-xs text-muted">Alasan</dt><dd class="mt-0.5">Acara keluarga di luar kota. Sudah serah terima shift dengan rekan satu tim.</dd></div>
+              </dl>
+              <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                <p class="text-xs text-muted">Alur: <span class="font-semibold text-ink">Anda (atasan)</span> → Admin HR</p>
+                <div class="flex gap-2">
+                  <button class="btn btn-outline btn-sm" data-modal-open="#modal-tolak">Tolak</button>
+                  <button class="btn btn-success btn-sm" data-toast="Cuti Siti Rahmawati disetujui (demo)"><i data-icon="check"></i>Setujui</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Lembur -->
+            <article class="card card-pad" data-panel="lembur">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex items-center gap-3"><span class="avatar">BP</span><div><p class="font-semibold">Budi Prasetyo</p><p class="text-xs text-muted">Teknisi Listrik · Umum &amp; Logistik · 3 jam lalu</p></div></div>
+                <span class="badge badge-info">Lembur</span>
+              </div>
+              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <div><dt class="text-xs text-muted">Tanggal</dt><dd class="mt-0.5 font-semibold">18 Des 2026</dd></div>
+                <div><dt class="text-xs text-muted">Jam</dt><dd class="mt-0.5 font-semibold">18.00–20.00 (2 jam)</dd></div>
+                <div><dt class="text-xs text-muted">Estimasi upah</dt><dd class="mt-0.5 font-semibold">Rp 132.500</dd></div>
+                <div class="sm:col-span-3"><dt class="text-xs text-muted">Uraian</dt><dd class="mt-0.5">Instalasi panel listrik cadangan ruang operasi sebelum jadwal operasi pagi.</dd></div>
+              </dl>
+              <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                <p class="text-xs text-muted">Alur: <span class="font-semibold text-ink">Anda (atasan)</span> → Payroll</p>
+                <div class="flex gap-2">
+                  <button class="btn btn-outline btn-sm" data-modal-open="#modal-tolak">Tolak</button>
+                  <button class="btn btn-success btn-sm" data-toast="Lembur Budi Prasetyo disetujui (demo)"><i data-icon="check"></i>Setujui</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Koreksi -->
+            <article class="card card-pad" data-panel="koreksi">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex items-center gap-3"><span class="avatar">DN</span><div><p class="font-semibold">Dewi Nuraini</p><p class="text-xs text-muted">Bidan · Keperawatan · 5 jam lalu</p></div></div>
+                <span class="badge badge-primary">Koreksi presensi</span>
+              </div>
+              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <div><dt class="text-xs text-muted">Tanggal</dt><dd class="mt-0.5 font-semibold">17 Des 2026</dd></div>
+                <div><dt class="text-xs text-muted">Koreksi</dt><dd class="mt-0.5 font-semibold">Pulang 14.01 → tercatat</dd></div>
+                <div><dt class="text-xs text-muted">Sumber</dt><dd class="mt-0.5 font-semibold">Pengajuan ESS</dd></div>
+                <div class="sm:col-span-3"><dt class="text-xs text-muted">Alasan</dt><dd class="mt-0.5">Lupa presensi pulang karena langsung mendampingi pasien rujukan.</dd></div>
+              </dl>
+              <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                <p class="text-xs text-muted">Tercatat di audit log setelah disetujui.</p>
+                <div class="flex gap-2">
+                  <button class="btn btn-outline btn-sm" data-modal-open="#modal-tolak">Tolak</button>
+                  <button class="btn btn-success btn-sm" data-toast="Koreksi presensi Dewi Nuraini disetujui (demo)"><i data-icon="check"></i>Setujui</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Kasbon -->
+            <article class="card card-pad" data-panel="kasbon">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex items-center gap-3"><span class="avatar">AH</span><div><p class="font-semibold">Ahmad Hidayat</p><p class="text-xs text-muted">Staf Gudang · Umum &amp; Logistik · kemarin</p></div></div>
+                <span class="badge badge-danger">Kasbon</span>
+              </div>
+              <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <div><dt class="text-xs text-muted">Nominal</dt><dd class="mt-0.5 font-semibold">Rp 2.500.000</dd></div>
+                <div><dt class="text-xs text-muted">Tenor</dt><dd class="mt-0.5 font-semibold">5 bulan · Rp 500.000/bln</dd></div>
+                <div><dt class="text-xs text-muted">Kasbon aktif</dt><dd class="mt-0.5 font-semibold">Tidak ada</dd></div>
+                <div class="sm:col-span-3"><dt class="text-xs text-muted">Alasan</dt><dd class="mt-0.5">Biaya pendidikan anak semester ini.</dd></div>
+              </dl>
+              <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                <p class="text-xs text-muted">Cicilan dipotong otomatis mulai payroll Januari 2027.</p>
+                <div class="flex gap-2">
+                  <button class="btn btn-outline btn-sm" data-modal-open="#modal-tolak">Tolak</button>
+                  <button class="btn btn-success btn-sm" data-toast="Kasbon Ahmad Hidayat disetujui (demo)"><i data-icon="check"></i>Setujui</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Ringkasan & riwayat -->
+        <div class="space-y-4">
+          <div class="card">
+            <div class="card-head"><p class="card-title">Ringkasan antrean</p><span class="badge badge-primary">4 baru</span></div>
+            <div class="card-pad space-y-3 text-sm">
+              <div class="flex justify-between"><span class="text-muted">Cuti &amp; izin</span><span class="font-semibold">1</span></div>
+              <div class="flex justify-between"><span class="text-muted">Lembur</span><span class="font-semibold">1</span></div>
+              <div class="flex justify-between"><span class="text-muted">Koreksi presensi</span><span class="font-semibold">1</span></div>
+              <div class="flex justify-between"><span class="text-muted">Kasbon</span><span class="font-semibold">1</span></div>
+              <div class="flex justify-between"><span class="text-muted">Reimbursement</span><span class="font-semibold">0</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><p class="card-title">Riwayat keputusan</p><a href="#" class="text-xs font-semibold text-primary hover:underline">Semua</a></div>
+            <ul class="divide-y divide-line text-sm">
+              <li class="px-5 py-3"><div class="flex items-center justify-between gap-2"><span class="font-semibold">Cuti sakit — Dewi N.</span><span class="badge badge-success">Disetujui</span></div><p class="mt-1 text-xs text-muted">12 Des 2026 · oleh Anda</p></li>
+              <li class="px-5 py-3"><div class="flex items-center justify-between gap-2"><span class="font-semibold">Izin khusus — Rizky A.</span><span class="badge badge-danger">Ditolak</span></div><p class="mt-1 text-xs text-muted">10 Des 2026 · jadwal farmasi kurang orang</p></li>
+              <li class="px-5 py-3"><div class="flex items-center justify-between gap-2"><span class="font-semibold">Lembur — Siti R.</span><span class="badge badge-success">Disetujui</span></div><p class="mt-1 text-xs text-muted">17 Des 2026 · oleh Anda</p></li>
+              <li class="px-5 py-3"><div class="flex items-center justify-between gap-2"><span class="font-semibold">Reimburse — Siti R.</span><span class="badge badge-success">Disetujui</span></div><p class="mt-1 text-xs text-muted">18 Des 2026 · Rp 85.000</p></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal tolak -->
+<div id="modal-tolak" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4" data-modal>
+  <div class="card animate-in w-full max-w-md bg-surface shadow-pop">
+    <div class="card-head">
+      <p class="card-title">Tolak pengajuan</p>
+      <button class="btn btn-ghost btn-icon" data-modal-close aria-label="Tutup"><i data-icon="x"></i></button>
+    </div>
+    <form class="card-pad space-y-4" data-demo-form="Pengajuan ditolak. Karyawan menerima notifikasi (demo).">
+      <div><label class="label" for="t-alasan">Alasan penolakan</label><textarea id="t-alasan" class="input min-h-24" placeholder="Tuliskan alasan agar karyawan paham" required></textarea></div>
+      <div class="flex justify-end gap-2 border-t border-line pt-4">
+        <button type="button" class="btn btn-outline" data-modal-close>Batal</button>
+        <button type="submit" class="btn btn-danger">Tolak pengajuan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

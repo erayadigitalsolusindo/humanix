@@ -1,0 +1,326 @@
+package auth
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"eraya-hr/backend/internal/platform/crypto"
+	"eraya-hr/backend/internal/platform/httpx"
+)
+
+type Handler struct {
+	svc *Service
+	sso *SSOService
+}
+
+func NewHandler(svc *Service, sso *SSOService) *Handler { return &Handler{svc: svc, sso: sso} }
+
+func (h *Handler) Routes(r chi.Router) {
+	r.Route("/api/v1/auth", func(r chi.Router) {
+		r.Post("/login", h.login)
+		r.Post("/refresh", h.refresh)
+		r.Post("/logout", h.logout)
+		r.Get("/sso/start", h.ssoStart)
+		r.Get("/sso/callback", h.ssoCallback)
+		r.Group(func(r chi.Router) {
+			r.Use(h.svc.Authenticate)
+			r.Get("/me", h.me)
+			r.Post("/switch-company", h.switchCompany)
+			r.Get("/sessions", h.listSessions)
+			r.Delete("/sessions/{id}", h.revokeSession)
+		})
+	})
+}
+
+// ssoStart mengarahkan browser ke Eraya SSO (authorization code + PKCE).
+func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
+	if !h.sso.Enabled() {
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-AUTH-010", "Eraya SSO belum dikonfigurasi di server.", nil)
+		return
+	}
+	disc, err := h.sso.discover(r.Context())
+	if err != nil {
+		slog.Error("sso discovery", "err", err)
+		httpx.Error(w, http.StatusBadGateway, "HR-AUTH-011", "Gagal menghubungi Eraya SSO.", nil)
+		return
+	}
+	verifier, err := crypto.RandomToken(32)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	state, err := crypto.RandomToken(16)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	nonce, err := crypto.RandomToken(16)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	cookieVal, err := h.sso.signState(ssoState{
+		State:    state,
+		Nonce:    nonce,
+		Verifier: verifier,
+		Redirect: sanitizeRedirect(r.URL.Query().Get("redirect")),
+		Exp:      time.Now().Add(ssoStateTTL).Unix(),
+	})
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     ssoCookie,
+		Value:    cookieVal,
+		Path:     "/api/v1/auth/sso",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   len(h.sso.cfg.RedirectURI) >= 8 && h.sso.cfg.RedirectURI[:8] == "https://",
+		MaxAge:   int(ssoStateTTL.Seconds()),
+	})
+	q := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {h.sso.cfg.ClientID},
+		"redirect_uri":          {h.sso.cfg.RedirectURI},
+		"scope":                 {"openid email profile"},
+		"state":                 {state},
+		"nonce":                 {nonce},
+		"code_challenge":        {pkceChallenge(verifier)},
+		"code_challenge_method": {"S256"},
+	}
+	http.Redirect(w, r, disc.AuthorizationEndpoint+"?"+q.Encode(), http.StatusFound)
+}
+
+// ssoCallback menukar kode, memverifikasi id_token, lalu mengarahkan ke web dengan token di fragmen URL.
+func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	fail := func(code string) {
+		http.Redirect(w, r, h.sso.webBaseURL+"/login?sso_error="+url.QueryEscape(code), http.StatusFound)
+	}
+	cookie, err := r.Cookie(ssoCookie)
+	if err != nil {
+		fail("state")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: ssoCookie, Value: "", Path: "/api/v1/auth/sso", MaxAge: -1, HttpOnly: true})
+	st, err := h.sso.verifyState(cookie.Value)
+	if err != nil || r.URL.Query().Get("state") != st.State {
+		fail("state")
+		return
+	}
+	if e := r.URL.Query().Get("error"); e != "" {
+		fail("denied")
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if code == "" {
+		fail("code")
+		return
+	}
+	disc, err := h.sso.discover(r.Context())
+	if err != nil {
+		fail("discovery")
+		return
+	}
+	tr, err := h.sso.exchange(r.Context(), disc, code, st.Verifier)
+	if err != nil {
+		slog.Warn("sso exchange", "err", err)
+		fail("exchange")
+		return
+	}
+	issuer := disc.Issuer
+	if issuer == "" {
+		issuer = h.sso.cfg.Issuer
+	}
+	claims, err := h.sso.parseIDToken(tr.IDToken, issuer, st.Nonce)
+	if err != nil {
+		slog.Warn("sso id_token", "err", err)
+		fail("token")
+		return
+	}
+	pair, err := h.svc.LoginSSO(r.Context(), issuer, claims.Sub, claims.Email, claims.Name)
+	if errors.Is(err, ErrSSOEmailRequired) {
+		fail("email")
+		return
+	}
+	if errors.Is(err, ErrSSODisabled) {
+		fail("disabled")
+		return
+	}
+	if err != nil {
+		slog.Error("sso login", "err", err)
+		fail("server")
+		return
+	}
+	frag := url.Values{
+		"access_token":  {pair.AccessToken},
+		"refresh_token": {pair.RefreshToken},
+		"expires_in":    {strconv.Itoa(pair.ExpiresIn)},
+		"token_type":    {pair.TokenType},
+	}
+	http.Redirect(w, r, h.sso.webBaseURL+st.Redirect+"#"+frag.Encode(), http.StatusFound)
+}
+
+func (h *Handler) listSessions(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	items, err := h.svc.ListSessions(r.Context(), p.AccountID, p.SessionID)
+	if err != nil {
+		slog.Error("sessions", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) revokeSession(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id sesi tidak valid.", nil)
+		return
+	}
+	if err := h.svc.RevokeSession(r.Context(), p.AccountID, id); errors.Is(err, ErrInvalidSession) {
+		httpx.Error(w, http.StatusNotFound, "HR-AUTH-006", "Sesi tidak ditemukan.", nil)
+		return
+	} else if err != nil {
+		slog.Error("revoke session", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type loginInput struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	var in loginInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if in.Email == "" || in.Password == "" {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Email dan kata sandi wajib diisi.", nil)
+		return
+	}
+	pair, err := h.svc.Login(r.Context(), in.Email, in.Password)
+	if errors.Is(err, ErrBadCredentials) {
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", "Email atau kata sandi salah.", nil)
+		return
+	}
+	if err != nil {
+		slog.Error("login", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, pair)
+}
+
+type refreshInput struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
+	var in refreshInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	res, err := h.svc.Refresh(r.Context(), in.RefreshToken)
+	if errors.Is(err, ErrInvalidSession) {
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-002", "Sesi tidak valid atau kedaluwarsa. Silakan masuk lagi.", nil)
+		return
+	}
+	if err != nil {
+		slog.Error("refresh", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	var in refreshInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.Logout(r.Context(), in.RefreshToken); err != nil {
+		slog.Error("logout", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	acc, err := h.svc.AccountByID(r.Context(), p.AccountID)
+	if errors.Is(err, ErrBadCredentials) {
+		httpx.Error(w, http.StatusNotFound, "HR-AUTH-006", "Akun tidak ditemukan.", nil)
+		return
+	}
+	if err != nil {
+		slog.Error("me", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	var companyID *uuid.UUID
+	if p.CompanyID != uuid.Nil {
+		cid := p.CompanyID
+		companyID = &cid
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"account":     acc,
+		"company_id":  companyID,
+		"role":        p.Role,
+		"permissions": p.PermStrings(),
+	})
+}
+
+type switchInput struct {
+	CompanyID string `json:"company_id"`
+}
+
+func (h *Handler) switchCompany(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	var in switchInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	cid, err := uuid.Parse(in.CompanyID)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "company_id tidak valid.", nil)
+		return
+	}
+	access, err := h.svc.SwitchCompany(r.Context(), p, cid)
+	if errors.Is(err, ErrNoAccess) {
+		httpx.Error(w, http.StatusForbidden, "HR-AUTH-003", "Anda bukan anggota perusahaan ini.", nil)
+		return
+	}
+	if errors.Is(err, ErrInvalidSession) {
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-002", "Sesi tidak valid atau kedaluwarsa. Silakan masuk lagi.", nil)
+		return
+	}
+	if err != nil {
+		slog.Error("switch company", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"access_token": access,
+		"token_type":   "Bearer",
+		"expires_in":   int(h.svc.accessTTL.Seconds()),
+		"company_id":   cid,
+	})
+}

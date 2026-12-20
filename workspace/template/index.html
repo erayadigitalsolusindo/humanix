@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Template UI Eraya HR — Acuan Zenx Design System</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+  <header class="border-b border-line bg-topbar backdrop-blur">
+    <div class="mx-auto flex h-16 max-w-6xl items-center gap-3 px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div>
+        <p class="text-sm font-bold leading-tight">Eraya HR — Template UI</p>
+        <p class="text-[11px] text-muted">Acuan visual: Zenx Design System (Figma)</p>
+      </div>
+      <div class="ml-auto flex items-center gap-2">
+        <a href="login.html" class="btn btn-outline btn-sm">Login</a>
+        <a href="dashboard.html" class="btn btn-primary btn-sm">Buka dasbor <i data-icon="arrowRight"></i></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-5 py-8">
+    <section class="grid gap-4 md:grid-cols-3">
+      <div class="card card-pad md:col-span-2">
+        <h1 class="text-2xl font-extrabold tracking-tight">Semua tampilan Eraya HR dalam HTML + Tailwind</h1>
+        <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+          Satu file HTML per fungsi. Semua memakai token warna, radius, dan tipografi Zenx: tema gelap biru tua sebagai
+          bawaan, aksen ungu, serta versi terang. Klik kartu untuk membuka halaman. Data di dalamnya fiktif.
+        </p>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <span class="badge badge-primary">Tema gelap &amp; terang</span>
+          <span class="badge badge-info">Responsif</span>
+          <span class="badge badge-success">Komponen: card, btn, input, badge, table, tab, modal, toast</span>
+          <span class="badge badge-neutral">Tanpa build tool untuk melihat</span>
+        </div>
+      </div>
+      <div class="card card-pad">
+        <p class="card-title">Palet Zenx</p>
+        <div class="mt-4 grid grid-cols-4 gap-2 text-center text-[10px] font-semibold text-muted">
+          <div><div class="mx-auto size-10 rounded-xl bg-primary"></div>Primary</div>
+          <div><div class="mx-auto size-10 rounded-xl bg-info"></div>Info</div>
+          <div><div class="mx-auto size-10 rounded-xl bg-success"></div>Success</div>
+          <div><div class="mx-auto size-10 rounded-xl bg-danger"></div>Danger</div>
+          <div><div class="mx-auto size-10 rounded-xl bg-warning"></div>Warning</div>
+          <div><div class="mx-auto size-10 rounded-xl bg-cyan"></div>Cyan</div>
+          <div><div class="mx-auto size-10 rounded-xl border border-line bg-bg"></div>Bg</div>
+          <div><div class="mx-auto size-10 rounded-xl border border-line bg-surface"></div>Surface</div>
+        </div>
+        <p class="mt-4 text-xs text-muted">Ukuran huruf: H1 30 · H2 24 · H3 20 · H4 18 · H5 16 · H6 14 · Body 14 · Button 12.</p>
+      </div>
+    </section>
+
+    <section class="mt-10">
+      <h2 class="text-lg font-bold">Halaman web admin</h2>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <a href="login.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="lock"></i></span><span class="badge badge-neutral">Auth</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Login</p>
+          <p class="mt-1 text-sm text-muted">Masuk akun HR, Eraya SSO, lupa sandi.</p>
+        </a>
+        <a href="dashboard.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="dashboard"></i></span><span class="badge badge-neutral">F0/F1</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Dasbor HR</p>
+          <p class="mt-1 text-sm text-muted">Kehadiran hari ini, approval, payroll, kontrak berakhir.</p>
+        </a>
+        <a href="employees.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-info-soft text-info"><i data-icon="users"></i></span><span class="badge badge-neutral">HRIS</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Daftar Karyawan</p>
+          <p class="mt-1 text-sm text-muted">Cari, filter departemen/status, impor CSV, tambah karyawan.</p>
+        </a>
+        <a href="employee-detail.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-info-soft text-info"><i data-icon="user"></i></span><span class="badge badge-neutral">HRIS</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Detail Karyawan</p>
+          <p class="mt-1 text-sm text-muted">Tab profil, kontrak, dokumen, gaji, presensi.</p>
+        </a>
+        <a href="organization.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="building"></i></span><span class="badge badge-neutral">Organisasi</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Organisasi</p>
+          <p class="mt-1 text-sm text-muted">Bagan unit, cabang, departemen, jabatan, shift.</p>
+        </a>
+        <a href="attendance.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-success-soft text-success"><i data-icon="clock"></i></span><span class="badge badge-neutral">Absensi</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Rekap Kehadiran</p>
+          <p class="mt-1 text-sm text-muted">Rekap bulanan, status, koreksi presensi.</p>
+        </a>
+        <a href="leave.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-warning-soft text-warning"><i data-icon="calendar"></i></span><span class="badge badge-neutral">Cuti</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Cuti &amp; Izin</p>
+          <p class="mt-1 text-sm text-muted">Saldo cuti, pengajuan, form pengajuan baru.</p>
+        </a>
+        <a href="overtime.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-info-soft text-info"><i data-icon="timer"></i></span><span class="badge badge-neutral">Lembur</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Lembur</p>
+          <p class="mt-1 text-sm text-muted">Pengajuan lembur, kalkulasi upah 1,5×/2×, rekap.</p>
+        </a>
+        <a href="face-enrollment.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="scan"></i></span><span class="badge badge-neutral">Wajah</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Wajah &amp; Perangkat</p>
+          <p class="mt-1 text-sm text-muted">Status pendaftaran wajah, perangkat terikat, uji liveness.</p>
+        </a>
+        <a href="payroll.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-success-soft text-success"><i data-icon="wallet"></i></span><span class="badge badge-neutral">Payroll</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Payroll</p>
+          <p class="mt-1 text-sm text-muted">Periode, kalkulasi, finalisasi, jurnal IAS.</p>
+        </a>
+        <a href="payslip.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="receipt"></i></span><span class="badge badge-neutral">Slip</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Slip Gaji</p>
+          <p class="mt-1 text-sm text-muted">Rincian pendapatan, potongan, THP, cetak.</p>
+        </a>
+        <a href="loans.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-warning-soft text-warning"><i data-icon="coins"></i></span><span class="badge badge-neutral">Kasbon</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Kasbon &amp; Reimburse</p>
+          <p class="mt-1 text-sm text-muted">Sisa pinjaman, cicilan, klaim reimbursement.</p>
+        </a>
+        <a href="approvals.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-danger-soft text-danger"><i data-icon="checkSquare"></i></span><span class="badge badge-primary">4 baru</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Persetujuan</p>
+          <p class="mt-1 text-sm text-muted">Inbox approval cuti, lembur, koreksi, kasbon, reimburse.</p>
+        </a>
+        <a href="reports.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-info-soft text-info"><i data-icon="chart"></i></span><span class="badge badge-neutral">Laporan</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Laporan</p>
+          <p class="mt-1 text-sm text-muted">Daftar laporan, pratinjau, ekspor CSV/PDF.</p>
+        </a>
+        <a href="settings-users.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="shield"></i></span><span class="badge badge-neutral">Pengaturan</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Anggota &amp; Peran</p>
+          <p class="mt-1 text-sm text-muted">Undang anggota, peran sistem, matriks izin.</p>
+        </a>
+        <a href="settings-payroll.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-success-soft text-success"><i data-icon="sliders"></i></span><span class="badge badge-neutral">Pengaturan</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Komponen Gaji &amp; Pajak</p>
+          <p class="mt-1 text-sm text-muted">Komponen gaji, TER PPh 21, BPJS.</p>
+        </a>
+        <a href="settings-ias.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-info-soft text-info"><i data-icon="plug"></i></span><span class="badge badge-neutral">Integrasi</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Integrasi IAS</p>
+          <p class="mt-1 text-sm text-muted">Kredensial API (masked), mapping akun, tes koneksi, log.</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="mt-10">
+      <h2 class="text-lg font-bold">Halaman mobile (Flutter)</h2>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <a href="mobile-login.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-primary-soft text-primary"><i data-icon="lock"></i></span><span class="badge badge-neutral">Mobile</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Login Mobile</p>
+          <p class="mt-1 text-sm text-muted">Eraya SSO, akun HR, pendaftaran perangkat.</p>
+        </a>
+        <a href="mobile-presensi.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-success-soft text-success"><i data-icon="scan"></i></span><span class="badge badge-neutral">Mobile</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Presensi Wajah</p>
+          <p class="mt-1 text-sm text-muted">Kamera, panduan wajah, liveness, GPS, hasil verifikasi.</p>
+        </a>
+        <a href="mobile-ess.html" class="card card-pad group transition hover:border-primary/60">
+          <div class="flex items-center justify-between"><span class="stat-icon bg-info-soft text-info"><i data-icon="home"></i></span><span class="badge badge-neutral">Mobile</span></div>
+          <p class="mt-4 font-bold group-hover:text-primary">Beranda ESS</p>
+          <p class="mt-1 text-sm text-muted">Presensi hari ini, saldo cuti, slip, pengajuan, jadwal.</p>
+        </a>
+      </div>
+    </section>
+
+    <footer class="mt-12 border-t border-line pt-6 text-xs text-muted">
+      Sumber: <code class="kbd">workspace/template/</code> · gaya: <code class="kbd">assets/input.css</code> → <code class="kbd">assets/app.css</code> ·
+      interaksi: <code class="kbd">assets/app.js</code> · lihat <a class="font-semibold text-primary hover:underline" href="README.md">README.md</a>.
+    </footer>
+  </main>
+
+  <div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+  <script src="assets/app.js" defer></script>
+</body>
+</html>

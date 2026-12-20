@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login Mobile — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+  <div class="mx-auto flex min-h-screen max-w-md flex-col px-5 py-8">
+    <div class="mb-6 flex items-center justify-between">
+      <a href="index.html" class="text-xs font-semibold text-muted hover:text-ink">← Template</a>
+      <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+    </div>
+
+    <div class="flex flex-1 flex-col justify-center">
+      <div class="mb-8 text-center">
+        <div class="mx-auto grid size-14 place-items-center rounded-2xl bg-primary font-black text-2xl text-white shadow-card">E</div>
+        <p class="mt-4 text-lg font-extrabold tracking-tight">Eraya HR Mobile</p>
+        <p class="mt-1 text-sm text-muted">HRIS · Absensi · Penggajian</p>
+      </div>
+
+      <div class="card card-pad">
+        <h1 class="text-xl font-extrabold tracking-tight">Masuk</h1>
+        <p class="mt-1 text-sm text-muted">Gunakan akun HR atau Eraya SSO. Perangkat akan didaftarkan otomatis.</p>
+
+        <form class="mt-6 space-y-4" data-demo-form="Berhasil masuk (demo). Mengarahkan ke beranda ESS...">
+          <div>
+            <label class="label" for="m-email">Email</label>
+            <input class="input" id="m-email" type="email" placeholder="nama@rsbanyumanik2.id" value="perawat@rsbanyumanik2.id" required>
+          </div>
+          <div>
+            <label class="label" for="m-password">Kata sandi</label>
+            <div class="relative">
+              <input class="input pr-11" id="m-password" type="password" placeholder="••••••••••" value="Rahasia123!" required>
+              <button type="button" class="btn btn-ghost btn-icon absolute top-1/2 right-1 size-8 -translate-y-1/2" aria-label="Lihat sandi" onclick="const p=document.getElementById('m-password');p.type=p.type==='password'?'text':'password'"><i data-icon="eye"></i></button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-sm">
+            <label class="flex cursor-pointer items-center gap-2 text-muted">
+              <input type="checkbox" class="size-4 accent-[#6c5ce7]" checked> Ingat saya
+            </label>
+            <a href="#" class="text-xs font-semibold text-primary hover:underline">Lupa sandi?</a>
+          </div>
+          <button class="btn btn-primary w-full" type="submit">Masuk</button>
+        </form>
+
+        <div class="my-5 flex items-center gap-3 text-xs text-muted">
+          <span class="h-px flex-1 bg-line"></span>atau<span class="h-px flex-1 bg-line"></span>
+        </div>
+
+        <button class="btn btn-outline w-full" data-toast="Mengarahkan ke Eraya SSO (demo)" data-toast-type="info">
+          <i data-icon="shield"></i> Masuk dengan Eraya SSO
+        </button>
+      </div>
+
+      <div class="mt-6 rounded-xl border border-line bg-surface px-4 py-3 text-xs text-muted">
+        <p class="font-semibold text-ink">Pendaftaran perangkat</p>
+        <p class="mt-1 leading-relaxed">Setelah masuk, perangkat ini akan didaftarkan untuk presensi wajah. Hanya 1 perangkat aktif per karyawan.</p>
+      </div>
+
+      <p class="mt-6 text-center text-xs text-muted">
+        Belum punya akun? Minta undangan ke admin HR.
+      </p>
+    </div>
+
+    <div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+    <script src="assets/app.js" defer></script>
+  </div>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# Dev lokal Eraya HR: PostgreSQL 16 + Redis 7.
+# Pakai: docker compose -f docker-compose.dev.yml up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: eraya_hr_pg
+    environment:
+      POSTGRES_USER: eraya_hr
+      POSTGRES_PASSWORD: eraya_hr_dev
+      POSTGRES_DB: eraya_hr
+      ERAYA_HR_APP_PASSWORD: eraya_hr_app_dev
+    ports:
+      - "127.0.0.1:5441:5432"
+    volumes:
+      - eraya_hr_pg:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eraya_hr -d eraya_hr"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: eraya_hr_redis
+    ports:
+      - "127.0.0.1:6391:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  eraya_hr_pg:

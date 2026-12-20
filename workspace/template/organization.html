@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organisasi — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0">
+    <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div><p class="text-sm leading-tight font-bold">Eraya HR</p><p class="text-[11px] text-muted">RS Banyumanik 2</p></div>
+    </div>
+    <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Utama</p>
+        <a href="dashboard.html" class="sidebar-link"><i data-icon="dashboard"></i>Dashboard</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Kepegawaian</p>
+        <a href="employees.html" class="sidebar-link"><i data-icon="users"></i>Karyawan</a>
+        <a href="organization.html" class="sidebar-link active"><i data-icon="building"></i>Organisasi</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Absensi</p>
+        <a href="attendance.html" class="sidebar-link"><i data-icon="clock"></i>Rekap Kehadiran</a>
+        <a href="leave.html" class="sidebar-link"><i data-icon="calendar"></i>Cuti &amp; Izin</a>
+        <a href="overtime.html" class="sidebar-link"><i data-icon="timer"></i>Lembur</a>
+        <a href="face-enrollment.html" class="sidebar-link"><i data-icon="scan"></i>Wajah &amp; Perangkat</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Penggajian</p>
+        <a href="payroll.html" class="sidebar-link"><i data-icon="wallet"></i>Payroll</a>
+        <a href="payslip.html" class="sidebar-link"><i data-icon="receipt"></i>Slip Gaji</a>
+        <a href="loans.html" class="sidebar-link"><i data-icon="coins"></i>Kasbon &amp; Reimburse</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Lainnya</p>
+        <a href="approvals.html" class="sidebar-link"><i data-icon="checkSquare"></i>Persetujuan<span class="ml-auto badge badge-primary">4</span></a>
+        <a href="reports.html" class="sidebar-link"><i data-icon="chart"></i>Laporan</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Pengaturan</p>
+        <a href="settings-users.html" class="sidebar-link"><i data-icon="shield"></i>Anggota &amp; Peran</a>
+        <a href="settings-payroll.html" class="sidebar-link"><i data-icon="sliders"></i>Komponen Gaji &amp; Pajak</a>
+        <a href="settings-ias.html" class="sidebar-link"><i data-icon="plug"></i>Integrasi IAS</a></div>
+    </nav>
+    <div class="space-y-0.5 border-t border-line p-3">
+      <a href="index.html" class="sidebar-link"><i data-icon="layers"></i>Semua Template</a>
+      <a href="login.html" class="sidebar-link"><i data-icon="logout"></i>Keluar</a>
+    </div>
+  </aside>
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/50 lg:hidden"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8">
+      <button class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Buka menu"><i data-icon="menu"></i></button>
+      <div class="relative hidden max-w-md flex-1 md:block">
+        <i data-icon="search" class="absolute top-1/2 left-3 -translate-y-1/2 text-muted"></i>
+        <input class="input py-2 pl-10" placeholder="Cari karyawan, pengajuan, slip...">
+      </div>
+      <div class="ml-auto flex items-center gap-1.5">
+        <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        <button class="btn btn-ghost btn-icon relative" aria-label="Notifikasi"><i data-icon="bell"></i><span class="absolute top-2 right-2 size-2 rounded-full bg-danger"></span></button>
+        <div class="mx-1 h-8 w-px bg-line"></div>
+        <div class="flex items-center gap-2.5">
+          <span class="avatar">AD</span>
+          <div class="hidden leading-tight sm:block"><p class="text-sm font-semibold">Admin HR</p><p class="text-[11px] text-muted">admin@rsbanyumanik2.id</p></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold text-muted">Kepegawaian / Organisasi</p>
+          <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Struktur Organisasi</h1>
+          <p class="mt-1 text-sm text-muted">Yayasan Eraya Nusantara → RS Banyumanik 2 · 1 cabang · 6 departemen · 18 jabatan.</p>
+        </div>
+        <button class="btn btn-primary" data-toast="Form unit baru dibuka (demo)" data-toast-type="info"><i data-icon="plus"></i>Tambah unit</button>
+      </div>
+
+      <section class="mt-6" data-tabs>
+        <div class="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+          <button class="tab active" data-tab="bagan">Bagan unit</button>
+          <button class="tab" data-tab="cabang">Cabang &amp; shift</button>
+          <button class="tab" data-tab="jabatan">Departemen &amp; jabatan</button>
+        </div>
+
+        <!-- Panel: bagan -->
+        <div class="mt-4 grid gap-4 xl:grid-cols-3" data-panel="bagan">
+          <div class="card card-pad xl:col-span-2">
+            <div class="rounded-2xl bg-primary p-4 text-center text-white">
+              <p class="text-xs text-white/70">Direktur</p>
+              <p class="text-base font-bold">dr. Hendra Wijaya, MARS</p>
+              <p class="text-xs text-white/70">RS Banyumanik 2</p>
+            </div>
+            <div class="mx-auto h-6 w-px bg-line"></div>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="space-y-3">
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5">
+                  <p class="text-xs text-muted">Keperawatan</p>
+                  <p class="text-sm font-semibold">Ni Komang Ayu Lestari</p>
+                  <p class="mt-1 text-xs text-muted">Kepala ruang: Rawat Inap, IGD, VK · 86 karyawan</p>
+                </div>
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5">
+                  <p class="text-xs text-muted">Farmasi</p>
+                  <p class="text-sm font-semibold">apt. Maria Fitriani</p>
+                  <p class="mt-1 text-xs text-muted">Apoteker &amp; tenaga teknis kefarmasian · 14 karyawan</p>
+                </div>
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5">
+                  <p class="text-xs text-muted">Laboratorium</p>
+                  <p class="text-sm font-semibold">dr. Ratna Kusuma</p>
+                  <p class="mt-1 text-xs text-muted">Analis &amp; petugas sampel · 12 karyawan</p>
+                </div>
+              </div>
+              <div class="space-y-3">
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5">
+                  <p class="text-xs text-muted">Administrasi &amp; Keuangan</p>
+                  <p class="text-sm font-semibold">Yulia Puspitasari, S.E.</p>
+                  <p class="mt-1 text-xs text-muted">Humas, pendaftaran, kasir, akuntansi · 38 karyawan</p>
+                </div>
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5">
+                  <p class="text-xs text-muted">Umum &amp; Logistik</p>
+                  <p class="text-sm font-semibold">Slamet Riyadi</p>
+                  <p class="mt-1 text-xs text-muted">Teknisi, gudang, transportasi, kebersihan · 54 karyawan</p>
+                </div>
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5">
+                  <p class="text-xs text-muted">Penunjang Medis</p>
+                  <p class="text-sm font-semibold">dr. Bayu Setiawan</p>
+                  <p class="mt-1 text-xs text-muted">Radiologi, gizi, fisioterapi · 24 karyawan</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="card">
+              <div class="card-head"><p class="card-title">Ringkasan</p></div>
+              <div class="card-pad space-y-3 text-sm">
+                <div class="flex justify-between"><span class="text-muted">Organisasi</span><span class="font-semibold">Yayasan Eraya Nusantara</span></div>
+                <div class="flex justify-between"><span class="text-muted">Perusahaan aktif</span><span class="font-semibold">RS Banyumanik 2</span></div>
+                <div class="flex justify-between"><span class="text-muted">Cabang</span><span class="font-semibold">1</span></div>
+                <div class="flex justify-between"><span class="text-muted">Departemen</span><span class="font-semibold">6</span></div>
+                <div class="flex justify-between"><span class="text-muted">Jabatan</span><span class="font-semibold">18</span></div>
+                <div class="flex justify-between"><span class="text-muted">Karyawan aktif</span><span class="font-semibold">204</span></div>
+              </div>
+            </div>
+            <div class="card card-pad">
+              <p class="text-sm font-semibold">Alur persetujuan</p>
+              <p class="mt-1 text-xs text-muted">Default cuti, lembur, koreksi, kasbon, dan reimburse.</p>
+              <ol class="mt-4 space-y-3 text-sm">
+                <li class="flex items-center gap-3"><span class="grid size-7 place-items-center rounded-full bg-primary-soft text-xs font-bold text-primary">1</span>Atasan langsung</li>
+                <li class="flex items-center gap-3"><span class="grid size-7 place-items-center rounded-full bg-primary-soft text-xs font-bold text-primary">2</span>Admin HR / Payroll</li>
+              </ol>
+              <button class="btn btn-outline btn-sm mt-4 w-full" data-toast="Editor alur approval dibuka (demo)" data-toast-type="info">Atur alur bertingkat</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel: cabang & shift -->
+        <div class="mt-4 hidden grid gap-4 xl:grid-cols-2" data-panel="cabang">
+          <div class="space-y-4">
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Cabang / kantor</th><th>Alamat</th><th>Radius geofence</th><th>Status</th></tr></thead>
+                <tbody>
+                  <tr><td class="font-medium">RS Banyumanik 2</td><td>Jl. Ngesrep Timur V, Semarang</td><td>150 m</td><td><span class="badge badge-success">Aktif</span></td></tr>
+                  <tr><td class="font-medium">Klinik Eraya Tembalang</td><td>Jl. Prof. Soedarto, Semarang</td><td>100 m</td><td><span class="badge badge-neutral">Draf</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card card-pad">
+              <div class="flex items-start gap-3">
+                <i data-icon="pin" class="mt-0.5 text-primary"></i>
+                <div>
+                  <p class="text-sm font-semibold">Geofence presensi</p>
+                  <p class="mt-1 text-xs leading-relaxed text-muted">Presensi dari aplikasi mobile ditolak bila titik GPS di luar radius. Titik pusat: −7.0487, 110.4387 (halaman depan RS).</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Shift</th><th>Jam kerja</th><th>Istirahat</th><th>Toleransi</th><th>Dipakai</th></tr></thead>
+              <tbody>
+                <tr><td class="font-medium">Pagi</td><td>07.00 – 14.00</td><td>30 menit</td><td>10 menit</td><td><span class="badge badge-primary">Keperawatan</span></td></tr>
+                <tr><td class="font-medium">Siang</td><td>14.00 – 21.00</td><td>30 menit</td><td>10 menit</td><td><span class="badge badge-primary">Keperawatan</span></td></tr>
+                <tr><td class="font-medium">Malam</td><td>21.00 – 07.00</td><td>45 menit</td><td>10 menit</td><td><span class="badge badge-primary">Keperawatan</span></td></tr>
+                <tr><td class="font-medium">Kantor</td><td>08.00 – 16.00</td><td>60 menit</td><td>15 menit</td><td><span class="badge badge-neutral">Administrasi</span></td></tr>
+                <tr><td class="font-medium">Libur</td><td>—</td><td>—</td><td>—</td><td><span class="badge badge-neutral">Semua</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Panel: jabatan -->
+        <div class="mt-4 hidden grid gap-4 xl:grid-cols-2" data-panel="jabatan">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Departemen</th><th>Kepala</th><th>Jumlah karyawan</th><th>Aksi</th></tr></thead>
+              <tbody>
+                <tr><td class="font-medium">Keperawatan</td><td>Ni Komang Ayu Lestari</td><td>86</td><td><button class="btn btn-ghost btn-icon" aria-label="Ubah"><i data-icon="edit"></i></button></td></tr>
+                <tr><td class="font-medium">Umum &amp; Logistik</td><td>Slamet Riyadi</td><td>54</td><td><button class="btn btn-ghost btn-icon" aria-label="Ubah"><i data-icon="edit"></i></button></td></tr>
+                <tr><td class="font-medium">Administrasi &amp; Keuangan</td><td>Yulia Puspitasari, S.E.</td><td>38</td><td><button class="btn btn-ghost btn-icon" aria-label="Ubah"><i data-icon="edit"></i></button></td></tr>
+                <tr><td class="font-medium">Penunjang Medis</td><td>dr. Bayu Setiawan</td><td>24</td><td><button class="btn btn-ghost btn-icon" aria-label="Ubah"><i data-icon="edit"></i></button></td></tr>
+                <tr><td class="font-medium">Farmasi</td><td>apt. Maria Fitriani</td><td>14</td><td><button class="btn btn-ghost btn-icon" aria-label="Ubah"><i data-icon="edit"></i></button></td></tr>
+                <tr><td class="font-medium">Laboratorium</td><td>dr. Ratna Kusuma</td><td>12</td><td><button class="btn btn-ghost btn-icon" aria-label="Ubah"><i data-icon="edit"></i></button></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Jabatan</th><th>Departemen</th><th>Level</th></tr></thead>
+              <tbody>
+                <tr><td class="font-medium">Perawat Pelaksana</td><td>Keperawatan</td><td>Staf</td></tr>
+                <tr><td class="font-medium">Bidan Pelaksana</td><td>Keperawatan</td><td>Staf</td></tr>
+                <tr><td class="font-medium">Kepala Ruang Rawat Inap</td><td>Keperawatan</td><td>Manajer</td></tr>
+                <tr><td class="font-medium">Apoteker Pendamping</td><td>Farmasi</td><td>Staf</td></tr>
+                <tr><td class="font-medium">Analis Laboratorium</td><td>Laboratorium</td><td>Staf</td></tr>
+                <tr><td class="font-medium">Staf Administrasi</td><td>Administrasi &amp; Keuangan</td><td>Staf</td></tr>
+                <tr><td class="font-medium">Teknisi Listrik</td><td>Umum &amp; Logistik</td><td>Staf</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cuti &amp; Izin — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0">
+    <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div><p class="text-sm leading-tight font-bold">Eraya HR</p><p class="text-[11px] text-muted">RS Banyumanik 2</p></div>
+    </div>
+    <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Utama</p>
+        <a href="dashboard.html" class="sidebar-link"><i data-icon="dashboard"></i>Dashboard</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Kepegawaian</p>
+        <a href="employees.html" class="sidebar-link"><i data-icon="users"></i>Karyawan</a>
+        <a href="organization.html" class="sidebar-link"><i data-icon="building"></i>Organisasi</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Absensi</p>
+        <a href="attendance.html" class="sidebar-link"><i data-icon="clock"></i>Rekap Kehadiran</a>
+        <a href="leave.html" class="sidebar-link active"><i data-icon="calendar"></i>Cuti &amp; Izin</a>
+        <a href="overtime.html" class="sidebar-link"><i data-icon="timer"></i>Lembur</a>
+        <a href="face-enrollment.html" class="sidebar-link"><i data-icon="scan"></i>Wajah &amp; Perangkat</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Penggajian</p>
+        <a href="payroll.html" class="sidebar-link"><i data-icon="wallet"></i>Payroll</a>
+        <a href="payslip.html" class="sidebar-link"><i data-icon="receipt"></i>Slip Gaji</a>
+        <a href="loans.html" class="sidebar-link"><i data-icon="coins"></i>Kasbon &amp; Reimburse</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Lainnya</p>
+        <a href="approvals.html" class="sidebar-link"><i data-icon="checkSquare"></i>Persetujuan<span class="ml-auto badge badge-primary">4</span></a>
+        <a href="reports.html" class="sidebar-link"><i data-icon="chart"></i>Laporan</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Pengaturan</p>
+        <a href="settings-users.html" class="sidebar-link"><i data-icon="shield"></i>Anggota &amp; Peran</a>
+        <a href="settings-payroll.html" class="sidebar-link"><i data-icon="sliders"></i>Komponen Gaji &amp; Pajak</a>
+        <a href="settings-ias.html" class="sidebar-link"><i data-icon="plug"></i>Integrasi IAS</a></div>
+    </nav>
+    <div class="space-y-0.5 border-t border-line p-3">
+      <a href="index.html" class="sidebar-link"><i data-icon="layers"></i>Semua Template</a>
+      <a href="login.html" class="sidebar-link"><i data-icon="logout"></i>Keluar</a>
+    </div>
+  </aside>
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/50 lg:hidden"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8">
+      <button class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Buka menu"><i data-icon="menu"></i></button>
+      <div class="relative hidden max-w-md flex-1 md:block">
+        <i data-icon="search" class="absolute top-1/2 left-3 -translate-y-1/2 text-muted"></i>
+        <input class="input py-2 pl-10" placeholder="Cari karyawan, pengajuan, slip...">
+      </div>
+      <div class="ml-auto flex items-center gap-1.5">
+        <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        <button class="btn btn-ghost btn-icon relative" aria-label="Notifikasi"><i data-icon="bell"></i><span class="absolute top-2 right-2 size-2 rounded-full bg-danger"></span></button>
+        <div class="mx-1 h-8 w-px bg-line"></div>
+        <div class="flex items-center gap-2.5">
+          <span class="avatar">AD</span>
+          <div class="hidden leading-tight sm:block"><p class="text-sm font-semibold">Admin HR</p><p class="text-[11px] text-muted">admin@rsbanyumanik2.id</p></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold text-muted">Absensi / Cuti &amp; Izin</p>
+          <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Cuti &amp; Izin</h1>
+          <p class="mt-1 text-sm text-muted">Kuota cuti tahunan 2026 dan pengajuan karyawan.</p>
+        </div>
+        <button class="btn btn-primary" data-modal-open="#modal-cuti"><i data-icon="plus"></i>Ajukan cuti</button>
+      </div>
+
+      <!-- Saldo cuti -->
+      <section class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="card card-pad">
+          <div class="flex items-center justify-between"><p class="text-xs text-muted">Cuti tahunan (Siti R.)</p><span class="badge badge-primary">2026</span></div>
+          <p class="mt-2 text-3xl font-extrabold">7 <span class="text-base font-semibold text-muted">/ 12 hari</span></p>
+          <div class="progress mt-3"><span class="w-[58%]"></span></div>
+          <p class="mt-2 text-xs text-muted">5 hari terpakai · 7 hari tersisa</p>
+        </div>
+        <div class="card card-pad">
+          <p class="text-xs text-muted">Cuti sakit</p>
+          <p class="mt-2 text-3xl font-extrabold">2 <span class="text-base font-semibold text-muted">hari</span></p>
+          <p class="mt-3 text-xs text-muted">Wajib surat dokter untuk &gt; 1 hari.</p>
+        </div>
+        <div class="card card-pad">
+          <p class="text-xs text-muted">Cuti melahirkan / ayah</p>
+          <p class="mt-2 text-3xl font-extrabold">3 <span class="text-base font-semibold text-muted">bulan / 2 hari</span></p>
+          <p class="mt-3 text-xs text-muted">Sesuai UU Ketenagakerjaan.</p>
+        </div>
+        <div class="card card-pad">
+          <p class="text-xs text-muted">Cuti bersama 2026</p>
+          <p class="mt-2 text-3xl font-extrabold">3 <span class="text-base font-semibold text-muted">hari</span></p>
+          <p class="mt-3 text-xs text-muted">24–26 Des 2026 (kalender RS).</p>
+        </div>
+      </section>
+
+      <!-- Tabel pengajuan -->
+      <section class="mt-6" data-tabs>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+            <button class="tab active" data-tab="semua">Semua</button>
+            <button class="tab" data-tab="menunggu">Menunggu</button>
+            <button class="tab" data-tab="disetujui">Disetujui</button>
+            <button class="tab" data-tab="ditolak">Ditolak</button>
+          </div>
+          <select class="input w-auto py-2" aria-label="Filter jenis cuti"><option>Semua jenis</option><option>Cuti tahunan</option><option>Cuti sakit</option><option>Izin khusus</option><option>Cuti bersama</option></select>
+        </div>
+
+        <div class="table-wrap mt-4">
+          <table class="table">
+            <thead><tr><th>Karyawan</th><th>Jenis</th><th>Tanggal</th><th class="text-center">Durasi</th><th>Alasan</th><th>Status</th><th class="text-right">Aksi</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">SR</span><div><p class="font-semibold">Siti Rahmawati</p><p class="text-xs text-muted">Keperawatan</p></div></div></td>
+                <td>Cuti tahunan</td><td>22–24 Des 2026</td><td class="text-center">3 hari</td><td>Acara keluarga</td>
+                <td><span class="badge badge-warning">Menunggu atasan</span></td>
+                <td class="text-right"><a href="approvals.html" class="btn btn-soft btn-sm">Tinjau</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">DN</span><div><p class="font-semibold">Dewi Nuraini</p><p class="text-xs text-muted">Keperawatan</p></div></div></td>
+                <td>Cuti sakit</td><td>12 Des 2026</td><td class="text-center">1 hari</td><td>Demam, surat dokter terlampir</td>
+                <td><span class="badge badge-success">Disetujui</span></td>
+                <td class="text-right"><button class="btn btn-ghost btn-icon" aria-label="Lihat"><i data-icon="eye"></i></button></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">BP</span><div><p class="font-semibold">Budi Prasetyo</p><p class="text-xs text-muted">Umum &amp; Logistik</p></div></div></td>
+                <td>Cuti tahunan</td><td>5–6 Jan 2027</td><td class="text-center">2 hari</td><td>Keperluan keluarga</td>
+                <td><span class="badge badge-warning">Menunggu HR</span></td>
+                <td class="text-right"><a href="approvals.html" class="btn btn-soft btn-sm">Tinjau</a></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">RA</span><div><p class="font-semibold">Rizky Ananda</p><p class="text-xs text-muted">Farmasi</p></div></div></td>
+                <td>Izin khusus</td><td>10 Des 2026</td><td class="text-center">½ hari</td><td>Mengurus dokumen kependudukan</td>
+                <td><span class="badge badge-danger">Ditolak</span></td>
+                <td class="text-right"><button class="btn btn-ghost btn-icon" aria-label="Lihat"><i data-icon="eye"></i></button></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">LM</span><div><p class="font-semibold">Lestari Manurung</p><p class="text-xs text-muted">Laboratorium</p></div></div></td>
+                <td>Cuti tahunan</td><td>28–31 Des 2026</td><td class="text-center">4 hari</td><td>Akhir tahun</td>
+                <td><span class="badge badge-success">Disetujui</span></td>
+                <td class="text-right"><button class="btn btn-ghost btn-icon" aria-label="Lihat"><i data-icon="eye"></i></button></td>
+              </tr>
+              <tr>
+                <td><div class="flex items-center gap-3"><span class="avatar">AH</span><div><p class="font-semibold">Ahmad Hidayat</p><p class="text-xs text-muted">Umum &amp; Logistik</p></div></div></td>
+                <td>Cuti bersama</td><td>24–26 Des 2026</td><td class="text-center">3 hari</td><td>Cuti bersama RS</td>
+                <td><span class="badge badge-success">Disetujui</span></td>
+                <td class="text-right"><button class="btn btn-ghost btn-icon" aria-label="Lihat"><i data-icon="eye"></i></button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal ajukan cuti -->
+<div id="modal-cuti" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4" data-modal>
+  <div class="card animate-in w-full max-w-lg bg-surface shadow-pop">
+    <div class="card-head">
+      <div><p class="card-title">Ajukan cuti / izin</p><p class="mt-0.5 text-xs text-muted">Atasan langsung lalu HR akan menyetujui.</p></div>
+      <button class="btn btn-ghost btn-icon" data-modal-close aria-label="Tutup"><i data-icon="x"></i></button>
+    </div>
+    <form class="card-pad grid gap-4 sm:grid-cols-2" data-demo-form="Pengajuan cuti terkirim ke atasan (demo).">
+      <div><label class="label" for="c-karyawan">Karyawan</label><select id="c-karyawan" class="input"><option>Siti Rahmawati — K-2021-0148</option><option>Budi Prasetyo — K-2019-0072</option></select></div>
+      <div><label class="label" for="c-jenis">Jenis</label><select id="c-jenis" class="input"><option>Cuti tahunan</option><option>Cuti sakit</option><option>Izin khusus</option><option>Cuti melahirkan</option><option>Cuti duka</option></select></div>
+      <div><label class="label" for="c-mulai">Tanggal mulai</label><input id="c-mulai" type="date" class="input" value="2026-12-22"></div>
+      <div><label class="label" for="c-selesai">Tanggal selesai</label><input id="c-selesai" type="date" class="input" value="2026-12-24"></div>
+      <div class="sm:col-span-2"><label class="label" for="c-alasan">Alasan</label><textarea id="c-alasan" class="input min-h-20" placeholder="Tuliskan alasan singkat" required></textarea></div>
+      <div class="sm:col-span-2">
+        <label class="label" for="c-lampiran">Lampiran (opsional)</label>
+        <input id="c-lampiran" type="file" class="input file:mr-3 file:rounded-lg file:border-0 file:bg-primary-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary">
+        <p class="help">Surat dokter wajib untuk cuti sakit lebih dari 1 hari.</p>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
+        <button type="button" class="btn btn-outline" data-modal-close>Batal</button>
+        <button type="submit" class="btn btn-primary"><i data-icon="send"></i>Kirim pengajuan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

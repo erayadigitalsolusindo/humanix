@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anggota &amp; Peran — Eraya HR</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="min-h-screen bg-bg text-ink antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-line bg-sidebar transition-transform duration-200 lg:static lg:translate-x-0">
+    <div class="flex h-16 items-center gap-3 border-b border-line px-5">
+      <div class="grid size-9 place-items-center rounded-xl bg-primary font-black text-white">E</div>
+      <div><p class="text-sm leading-tight font-bold">Eraya HR</p><p class="text-[11px] text-muted">RS Banyumanik 2</p></div>
+    </div>
+    <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Utama</p>
+        <a href="dashboard.html" class="sidebar-link"><i data-icon="dashboard"></i>Dashboard</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Kepegawaian</p>
+        <a href="employees.html" class="sidebar-link"><i data-icon="users"></i>Karyawan</a>
+        <a href="organization.html" class="sidebar-link"><i data-icon="building"></i>Organisasi</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Absensi</p>
+        <a href="attendance.html" class="sidebar-link"><i data-icon="clock"></i>Rekap Kehadiran</a>
+        <a href="leave.html" class="sidebar-link"><i data-icon="calendar"></i>Cuti &amp; Izin</a>
+        <a href="overtime.html" class="sidebar-link"><i data-icon="timer"></i>Lembur</a>
+        <a href="face-enrollment.html" class="sidebar-link"><i data-icon="scan"></i>Wajah &amp; Perangkat</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Penggajian</p>
+        <a href="payroll.html" class="sidebar-link"><i data-icon="wallet"></i>Payroll</a>
+        <a href="payslip.html" class="sidebar-link"><i data-icon="receipt"></i>Slip Gaji</a>
+        <a href="loans.html" class="sidebar-link"><i data-icon="coins"></i>Kasbon &amp; Reimburse</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Lainnya</p>
+        <a href="approvals.html" class="sidebar-link"><i data-icon="checkSquare"></i>Persetujuan<span class="ml-auto badge badge-primary">4</span></a>
+        <a href="reports.html" class="sidebar-link"><i data-icon="chart"></i>Laporan</a></div>
+      <div><p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Pengaturan</p>
+        <a href="settings-users.html" class="sidebar-link active"><i data-icon="shield"></i>Anggota &amp; Peran</a>
+        <a href="settings-payroll.html" class="sidebar-link"><i data-icon="sliders"></i>Komponen Gaji &amp; Pajak</a>
+        <a href="settings-ias.html" class="sidebar-link"><i data-icon="plug"></i>Integrasi IAS</a></div>
+    </nav>
+    <div class="space-y-0.5 border-t border-line p-3">
+      <a href="index.html" class="sidebar-link"><i data-icon="layers"></i>Semua Template</a>
+      <a href="login.html" class="sidebar-link"><i data-icon="logout"></i>Keluar</a>
+    </div>
+  </aside>
+  <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-black/50 lg:hidden"></div>
+
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-topbar px-4 backdrop-blur lg:px-8">
+      <button class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Buka menu"><i data-icon="menu"></i></button>
+      <div class="relative hidden max-w-md flex-1 md:block">
+        <i data-icon="search" class="absolute top-1/2 left-3 -translate-y-1/2 text-muted"></i>
+        <input class="input py-2 pl-10" placeholder="Cari anggota, peran...">
+      </div>
+      <div class="ml-auto flex items-center gap-1.5">
+        <button class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Ganti tema"></button>
+        <button class="btn btn-ghost btn-icon relative" aria-label="Notifikasi"><i data-icon="bell"></i><span class="absolute top-2 right-2 size-2 rounded-full bg-danger"></span></button>
+        <div class="mx-1 h-8 w-px bg-line"></div>
+        <div class="flex items-center gap-2.5">
+          <span class="avatar">AD</span>
+          <div class="hidden leading-tight sm:block"><p class="text-sm font-semibold">Admin HR</p><p class="text-[11px] text-muted">admin@rsbanyumanik2.id</p></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-4 py-6 lg:px-8 lg:py-8">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold text-muted">Pengaturan / Anggota &amp; Peran</p>
+          <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Anggota &amp; Peran Sistem</h1>
+          <p class="mt-1 text-sm text-muted">Kelola akses pengguna ke modul Eraya HR. Peran sistem: owner, admin_hr, payroll_staff, manager, employee, auditor.</p>
+        </div>
+        <button class="btn btn-primary" data-modal-open="modal-invite"><i data-icon="plus"></i>Undang anggota</button>
+      </div>
+
+      <section class="mt-6" data-tabs>
+        <div class="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+          <button class="tab active" data-tab="anggota">Anggota</button>
+          <button class="tab" data-tab="peran">Peran &amp; Izin</button>
+          <button class="tab" data-tab="undang">Undangan tertunda</button>
+        </div>
+
+        <!-- Anggota -->
+        <div class="mt-4" data-panel="anggota">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Anggota</th><th>Email</th><th>Peran</th><th>Status</th><th>Terakhir masuk</th><th>Aksi</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="flex items-center gap-3"><span class="avatar">AD</span><div><p class="font-medium">Admin HR</p><p class="text-xs text-muted">admin@rsbanyumanik2.id</p></div></div></td>
+                  <td>admin@rsbanyumanik2.id</td><td><span class="badge badge-primary">admin_hr</span></td>
+                  <td><span class="badge badge-success">Aktif</span></td><td>19 Des 2026, 08.12</td>
+                  <td><button class="btn btn-ghost btn-icon" aria-label="Ubah peran" data-modal-open="modal-role"><i data-icon="edit"></i></button></td>
+                </tr>
+                <tr>
+                  <td><div class="flex items-center gap-3"><span class="avatar">PW</span><div><p class="font-medium">Payroll Staff</p><p class="text-xs text-muted">payroll@rsbanyumanik2.id</p></div></div></td>
+                  <td>payroll@rsbanyumanik2.id</td><td><span class="badge badge-info">payroll_staff</span></td>
+                  <td><span class="badge badge-success">Aktif</span></td><td>18 Des 2026, 16.40</td>
+                  <td><button class="btn btn-ghost btn-icon" aria-label="Ubah peran" data-modal-open="modal-role"><i data-icon="edit"></i></button></td>
+                </tr>
+                <tr>
+                  <td><div class="flex items-center gap-3"><span class="avatar">MN</span><div><p class="font-medium">Manajer Keperawatan</p><p class="text-xs text-muted">manajer@rsbanyumanik2.id</p></div></div></td>
+                  <td>manajer@rsbanyumanik2.id</td><td><span class="badge badge-neutral">manager</span></td>
+                  <td><span class="badge badge-success">Aktif</span></td><td>17 Des 2026, 09.05</td>
+                  <td><button class="btn btn-ghost btn-icon" aria-label="Ubah peran" data-modal-open="modal-role"><i data-icon="edit"></i></button></td>
+                </tr>
+                <tr>
+                  <td><div class="flex items-center gap-3"><span class="avatar">AU</span><div><p class="font-medium">Auditor</p><p class="text-xs text-muted">auditor@rsbanyumanik2.id</p></div></div></td>
+                  <td>auditor@rsbanyumanik2.id</td><td><span class="badge badge-warning">auditor</span></td>
+                  <td><span class="badge badge-success">Aktif</span></td><td>15 Des 2026, 11.22</td>
+                  <td><button class="btn btn-ghost btn-icon" aria-label="Ubah peran" data-modal-open="modal-role"><i data-icon="edit"></i></button></td>
+                </tr>
+                <tr>
+                  <td><div class="flex items-center gap-3"><span class="avatar">OW</span><div><p class="font-medium">Pemilik</p><p class="text-xs text-muted">owner@contoh.id</p></div></div></td>
+                  <td>owner@contoh.id</td><td><span class="badge badge-danger">owner</span></td>
+                  <td><span class="badge badge-success">Aktif</span></td><td>19 Des 2026, 07.55</td>
+                  <td><button class="btn btn-ghost btn-icon" aria-label="Ubah peran" disabled><i data-icon="edit"></i></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Peran & Izin -->
+        <div class="mt-4 hidden" data-panel="peran">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Modul</th><th>owner</th><th>admin_hr</th><th>payroll_staff</th><th>manager</th><th>employee</th><th>auditor</th></tr></thead>
+              <tbody>
+                <tr><td class="font-medium">Karyawan</td><td>CRUD</td><td>CRUD</td><td>R</td><td>R (tim)</td><td>R (diri)</td><td>R</td></tr>
+                <tr><td class="font-medium">Organisasi</td><td>CRUD</td><td>CRUD</td><td>R</td><td>R</td><td>—</td><td>R</td></tr>
+                <tr><td class="font-medium">Absensi</td><td>CRUD</td><td>CRUD</td><td>R</td><td>R (tim)</td><td>R (diri)</td><td>R</td></tr>
+                <tr><td class="font-medium">Cuti &amp; Izin</td><td>CRUD</td><td>CRUD</td><td>R</td><td>A (tim)</td><td>CRU (diri)</td><td>R</td></tr>
+                <tr><td class="font-medium">Lembur</td><td>CRUD</td><td>CRUD</td><td>R</td><td>A (tim)</td><td>CRU (diri)</td><td>R</td></tr>
+                <tr><td class="font-medium">Payroll</td><td>CRUD</td><td>R</td><td>CRUD</td><td>R (tim)</td><td>R (diri)</td><td>R</td></tr>
+                <tr><td class="font-medium">Kasbon &amp; Reimburse</td><td>CRUD</td><td>CRUD</td><td>R</td><td>A (tim)</td><td>CRU (diri)</td><td>R</td></tr>
+                <tr><td class="font-medium">Integrasi IAS</td><td>CRUD</td><td>R</td><td>R</td><td>—</td><td>—</td><td>R</td></tr>
+                <tr><td class="font-medium">Pengaturan</td><td>CRUD</td><td>R</td><td>—</td><td>—</td><td>—</td><td>R</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mt-3 text-xs text-muted">Keterangan: C = create, R = read, U = update, D = delete, A = approve. Izin final ditentukan di server (RBAC), tabel ini hanya acuan.</p>
+        </div>
+
+        <!-- Undangan tertunda -->
+        <div class="mt-4 hidden" data-panel="undang">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Email</th><th>Peran yang diajukan</th><th>Dikirim</th><th>Kadaluarsa</th><th>Status</th><th>Aksi</th></tr></thead>
+              <tbody>
+                <tr><td>hrd@rsbanyumanik2.id</td><td><span class="badge badge-primary">admin_hr</span></td><td>18 Des 2026</td><td>25 Des 2026</td><td><span class="badge badge-warning">Menunggu</span></td><td class="flex gap-2"><button class="btn btn-ghost btn-sm" data-toast="Undangan dikirim ulang (demo)">Kirim ulang</button><button class="btn btn-ghost btn-sm text-danger" data-toast="Undangan dibatalkan (demo)">Batal</button></td></tr>
+                <tr><td>finance@rsbanyumanik2.id</td><td><span class="badge badge-info">payroll_staff</span></td><td>17 Des 2026</td><td>24 Des 2026</td><td><span class="badge badge-warning">Menunggu</span></td><td class="flex gap-2"><button class="btn btn-ghost btn-sm" data-toast="Undangan dikirim ulang (demo)">Kirim ulang</button><button class="btn btn-ghost btn-sm text-danger" data-toast="Undangan dibatalkan (demo)">Batal</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal undang anggota -->
+<div id="modal-invite" data-modal class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4">
+  <div class="w-full max-w-md rounded-2xl border border-line bg-surface shadow-pop">
+    <div class="card-head"><p class="card-title">Undang anggota baru</p><button class="btn btn-ghost btn-icon" data-modal-close aria-label="Tutup"><i data-icon="x"></i></button></div>
+    <form class="card-pad space-y-4" data-demo-form="Undangan terkirim (demo)">
+      <div><label class="label" for="inv-email">Email</label><input class="input" id="inv-email" type="email" placeholder="nama@rsbanyumanik2.id" required></div>
+      <div><label class="label" for="inv-role">Peran</label>
+        <select class="input" id="inv-role">
+          <option>admin_hr</option><option>payroll_staff</option><option>manager</option><option>auditor</option>
+        </select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="btn btn-outline" data-modal-close>Batal</button>
+        <button type="submit" class="btn btn-primary">Kirim undangan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal ubah peran -->
+<div id="modal-role" data-modal class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4">
+  <div class="w-full max-w-sm rounded-2xl border border-line bg-surface shadow-pop">
+    <div class="card-head"><p class="card-title">Ubah peran anggota</p><button class="btn btn-ghost btn-icon" data-modal-close aria-label="Tutup"><i data-icon="x"></i></button></div>
+    <form class="card-pad space-y-4" data-demo-form="Peran diperbarui (demo)">
+      <div><label class="label" for="role-select">Peran baru</label>
+        <select class="input" id="role-select">
+          <option>admin_hr</option><option>payroll_staff</option><option>manager</option><option>employee</option><option>auditor</option>
+        </select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="btn btn-outline" data-modal-close>Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-root" class="fixed right-5 bottom-5 z-[60] flex flex-col gap-2"></div>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

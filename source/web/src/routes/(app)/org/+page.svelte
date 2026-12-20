@@ -1,0 +1,246 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { ApiError, api } from '#lib/api';
+  import { auth } from '#lib/auth.svelte';
+  import Icon from '#lib/Icon.svelte';
+
+  type Branch = { id: string; code: string; name: string; timezone: string };
+  type Department = { id: string; code: string; name: string; parent_id: string | null };
+  type Position = { id: string; code: string; name: string; department_id: string | null };
+  type Shift = { id: string; name: string; start_time: string; end_time: string; late_tolerance_minutes: number };
+  type Holiday = { id: string; date: string; name: string };
+  type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number };
+
+  type Tab = 'branches' | 'departments' | 'positions' | 'shifts' | 'holidays' | 'locations';
+
+  let tab = $state<Tab>('branches');
+  let branches = $state<Branch[]>([]);
+  let departments = $state<Department[]>([]);
+  let positions = $state<Position[]>([]);
+  let shifts = $state<Shift[]>([]);
+  let holidays = $state<Holiday[]>([]);
+  let locations = $state<Location[]>([]);
+  let error = $state('');
+  let busy = $state(false);
+  let loading = $state(true);
+
+  const canEdit = $derived(auth.can('organization', 'edit'));
+  const canView = $derived(auth.can('organization', 'view'));
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'branches', label: 'Cabang' },
+    { id: 'departments', label: 'Departemen' },
+    { id: 'positions', label: 'Jabatan' },
+    { id: 'shifts', label: 'Shift' },
+    { id: 'holidays', label: 'Hari Libur' },
+    { id: 'locations', label: 'Lokasi Presensi' }
+  ];
+
+  // Form field tunggal per tab (sederhana, muat layar).
+  let f = $state({
+    code: '', name: '', timezone: 'Asia/Jakarta', parent_id: '', department_id: '',
+    start_time: '08:00', end_time: '16:00', late_tolerance_minutes: 15,
+    date: '', latitude: '', longitude: '', radius_m: 100
+  });
+
+  async function load() {
+    loading = true;
+    error = '';
+    try {
+      const [b, d, p, s, h, l] = await Promise.all([
+        api<{ items: Branch[] }>('/api/v1/branches'),
+        api<{ items: Department[] }>('/api/v1/departments'),
+        api<{ items: Position[] }>('/api/v1/positions'),
+        api<{ items: Shift[] }>('/api/v1/shifts'),
+        api<{ items: Holiday[] }>('/api/v1/holidays'),
+        api<{ items: Location[] }>('/api/v1/attendance-locations')
+      ]);
+      branches = b.items;
+      departments = d.items;
+      positions = p.items;
+      shifts = s.items;
+      holidays = h.items;
+      locations = l.items;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal memuat data organisasi.';
+    } finally {
+      loading = false;
+    }
+  }
+
+  onMount(() => {
+    if (canView) load();
+    else loading = false;
+  });
+
+  function deptName(id: string | null): string {
+    return id ? (departments.find((d) => d.id === id)?.name ?? '—') : '—';
+  }
+
+  async function create() {
+    busy = true;
+    error = '';
+    try {
+      if (tab === 'branches') {
+        await api('/api/v1/branches', { method: 'POST', body: JSON.stringify({ code: f.code, name: f.name, timezone: f.timezone }) });
+      } else if (tab === 'departments') {
+        await api('/api/v1/departments', { method: 'POST', body: JSON.stringify({ code: f.code, name: f.name, parent_id: f.parent_id || null }) });
+      } else if (tab === 'positions') {
+        await api('/api/v1/positions', { method: 'POST', body: JSON.stringify({ code: f.code, name: f.name, department_id: f.department_id || null }) });
+      } else if (tab === 'shifts') {
+        await api('/api/v1/shifts', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: f.name,
+            start_time: f.start_time,
+            end_time: f.end_time,
+            late_tolerance_minutes: Number(f.late_tolerance_minutes) || 0
+          })
+        });
+      } else if (tab === 'holidays') {
+        await api('/api/v1/holidays', { method: 'POST', body: JSON.stringify({ date: f.date, name: f.name }) });
+      } else {
+        await api('/api/v1/attendance-locations', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: f.name,
+            latitude: Number(f.latitude),
+            longitude: Number(f.longitude),
+            radius_m: Number(f.radius_m) || 100
+          })
+        });
+      }
+      f = { ...f, code: '', name: '', date: '', latitude: '', longitude: '' };
+      await load();
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal menyimpan data.';
+      if (err instanceof ApiError && err.details?.fields) {
+        error += ' ' + Object.entries(err.details.fields as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join('; ');
+      }
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="text-xs font-semibold text-muted">Kepegawaian / Organisasi</p>
+    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Organisasi</h1>
+    <p class="mt-1 text-sm text-muted">Cabang, departemen, jabatan, shift kerja, hari libur, dan lokasi presensi (geofence).</p>
+  </div>
+</div>
+
+{#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
+
+<div class="mt-5 flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+  {#each tabs as t (t.id)}
+    <button class="tab {tab === t.id ? 'active' : ''}" onclick={() => (tab = t.id)}>{t.label}</button>
+  {/each}
+</div>
+
+
+{#if canEdit}
+  <form class="card card-pad mt-4 grid gap-3 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); create(); }}>
+    {#if tab === 'branches'}
+      <div><label class="label" for="o-code">Kode</label><input class="input" id="o-code" bind:value={f.code} required /></div>
+      <div><label class="label" for="o-name">Nama cabang</label><input class="input" id="o-name" bind:value={f.name} required /></div>
+      <div><label class="label" for="o-tz">Zona waktu</label><input class="input" id="o-tz" bind:value={f.timezone} /></div>
+      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah cabang</button></div>
+    {:else if tab === 'departments'}
+      <div><label class="label" for="o-code">Kode</label><input class="input" id="o-code" bind:value={f.code} required /></div>
+      <div><label class="label" for="o-name">Nama departemen</label><input class="input" id="o-name" bind:value={f.name} required /></div>
+      <div>
+        <label class="label" for="o-parent">Induk departemen</label>
+        <select class="input" id="o-parent" bind:value={f.parent_id}>
+          <option value="">—</option>
+          {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+        </select>
+      </div>
+      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah departemen</button></div>
+    {:else if tab === 'positions'}
+      <div><label class="label" for="o-code">Kode</label><input class="input" id="o-code" bind:value={f.code} required /></div>
+      <div><label class="label" for="o-name">Nama jabatan</label><input class="input" id="o-name" bind:value={f.name} required /></div>
+      <div>
+        <label class="label" for="o-dept">Departemen</label>
+        <select class="input" id="o-dept" bind:value={f.department_id}>
+          <option value="">—</option>
+          {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+        </select>
+      </div>
+      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah jabatan</button></div>
+    {:else if tab === 'shifts'}
+      <div><label class="label" for="o-name">Nama shift</label><input class="input" id="o-name" bind:value={f.name} placeholder="Reguler" required /></div>
+      <div><label class="label" for="o-start">Jam masuk</label><input class="input" id="o-start" type="time" bind:value={f.start_time} required /></div>
+      <div><label class="label" for="o-end">Jam pulang</label><input class="input" id="o-end" type="time" bind:value={f.end_time} required /></div>
+      <div class="flex items-end gap-2">
+        <div class="flex-1"><label class="label" for="o-tol">Toleransi (menit)</label><input class="input" id="o-tol" type="number" min="0" bind:value={f.late_tolerance_minutes} /></div>
+        <button class="btn btn-primary" disabled={busy}>Tambah</button>
+      </div>
+    {:else if tab === 'holidays'}
+      <div><label class="label" for="o-date">Tanggal</label><input class="input" id="o-date" type="date" bind:value={f.date} required /></div>
+      <div class="md:col-span-2"><label class="label" for="o-name">Nama hari libur</label><input class="input" id="o-name" bind:value={f.name} required /></div>
+      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah libur</button></div>
+    {:else}
+      <div><label class="label" for="o-name">Nama lokasi</label><input class="input" id="o-name" bind:value={f.name} placeholder="Kantor Pusat" required /></div>
+      <div><label class="label" for="o-lat">Latitude</label><input class="input" id="o-lat" type="number" step="any" bind:value={f.latitude} placeholder="-7.0051" required /></div>
+      <div><label class="label" for="o-lng">Longitude</label><input class="input" id="o-lng" type="number" step="any" bind:value={f.longitude} placeholder="110.4381" required /></div>
+      <div class="flex items-end gap-2">
+        <div class="flex-1"><label class="label" for="o-rad">Radius (m)</label><input class="input" id="o-rad" type="number" min="1" bind:value={f.radius_m} /></div>
+        <button class="btn btn-primary" disabled={busy}>Tambah</button>
+      </div>
+    {/if}
+  </form>
+{/if}
+
+{#if loading}
+  <p class="mt-6 text-sm text-muted">Memuat…</p>
+{:else if !canView}
+  <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data organisasi.</p>
+{:else}
+  <div class="table-wrap mt-4">
+    {#if tab === 'branches'}
+      <table class="table">
+        <thead><tr><th>Kode</th><th>Nama</th><th>Zona waktu</th></tr></thead>
+        <tbody>
+          {#each branches as b (b.id)}<tr><td class="font-mono text-xs">{b.code}</td><td>{b.name}</td><td>{b.timezone}</td></tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada cabang.</td></tr>{/each}
+        </tbody>
+      </table>
+    {:else if tab === 'departments'}
+      <table class="table">
+        <thead><tr><th>Kode</th><th>Nama</th><th>Induk</th></tr></thead>
+        <tbody>
+          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}</td><td>{deptName(d.parent_id)}</td></tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
+        </tbody>
+      </table>
+    {:else if tab === 'positions'}
+      <table class="table">
+        <thead><tr><th>Kode</th><th>Nama</th><th>Departemen</th></tr></thead>
+        <tbody>
+          {#each positions as p (p.id)}<tr><td class="font-mono text-xs">{p.code}</td><td>{p.name}</td><td>{deptName(p.department_id)}</td></tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada jabatan.</td></tr>{/each}
+        </tbody>
+      </table>
+    {:else if tab === 'shifts'}
+      <table class="table">
+        <thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Toleransi terlambat</th></tr></thead>
+        <tbody>
+          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td></tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
+        </tbody>
+      </table>
+    {:else if tab === 'holidays'}
+      <table class="table">
+        <thead><tr><th>Tanggal</th><th>Nama</th></tr></thead>
+        <tbody>
+          {#each holidays as h (h.id)}<tr><td>{h.date}</td><td>{h.name}</td></tr>{:else}<tr><td colspan="2" class="text-center text-muted">Belum ada hari libur.</td></tr>{/each}
+        </tbody>
+      </table>
+    {:else}
+      <table class="table">
+        <thead><tr><th>Nama</th><th>Latitude</th><th>Longitude</th><th>Radius</th></tr></thead>
+        <tbody>
+          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td></tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
+        </tbody>
+      </table>
+    {/if}
+  </div>
+{/if}

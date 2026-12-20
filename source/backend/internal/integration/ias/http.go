@@ -1,0 +1,128 @@
+package ias
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/platform/httpx"
+)
+
+type Handler struct {
+	client *Client
+	store  *Store
+	auth   *auth.Service
+}
+
+func NewHandler(client *Client, store *Store, authSvc *auth.Service) *Handler {
+	return &Handler{client: client, store: store, auth: authSvc}
+}
+
+func (h *Handler) Routes(r chi.Router) {
+	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
+		Get("/api/v1/integration/ias", h.status)
+	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).
+		Put("/api/v1/integration/ias", h.save)
+	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).
+		Delete("/api/v1/integration/ias", h.remove)
+	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
+		Get("/api/v1/integration/ias/test", h.test)
+}
+
+func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if h.store == nil {
+		httpx.JSON(w, http.StatusOK, Status{BaseURL: h.client.cfg.BaseURL, KeyID: h.client.cfg.KeyID, HasSecret: h.client.cfg.Secret != "", Configured: h.client.Configured(), EnvConfigured: h.client.Configured(), Source: sourceOf(h.client.cfg)})
+		return
+	}
+	st, err := h.store.Status(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}
+
+func sourceOf(cfg Config) string {
+	if cfg.BaseURL != "" && cfg.KeyID != "" && cfg.Secret != "" {
+		return "env"
+	}
+	return "none"
+}
+
+func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if h.store == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-006", "Penyimpanan kredensial IAS tidak tersedia.", nil)
+		return
+	}
+	var in CredentialInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	st, err := h.store.Save(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if h.store == nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-006", "Penyimpanan kredensial IAS tidak tersedia.", nil)
+		return
+	}
+	st, err := h.store.Delete(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	var ie *InputError
+	if errors.As(err, &ie) {
+		httpx.Error(w, http.StatusBadRequest, "HR-IAS-007", "Input kredensial IAS tidak valid.", map[string]any{"fields": ie.Fields})
+		return
+	}
+	slog.Error("ias settings", "err", err)
+	httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+}
+
+// test mencoba GET /api/v1/company di IAS memakai kredensial perusahaan (DB) atau environment.
+func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	client := h.client
+	if h.store != nil {
+		c, err := h.store.ClientFor(r.Context(), p.CompanyID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		client = c
+	}
+	co, err := client.GetCompany(r.Context())
+	if errors.Is(err, ErrNotConfigured) {
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-001", "Kredensial IAS belum diatur di server.", nil)
+		return
+	}
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) {
+			slog.Warn("ias test", "status", apiErr.Status, "body", apiErr.Body)
+			httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
+			return
+		}
+		slog.Warn("ias test", "err", err)
+		httpx.Error(w, http.StatusBadGateway, "HR-IAS-003", "Gagal terhubung ke IAS.", nil)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"status": "ok", "company": co})
+}
