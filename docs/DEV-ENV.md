@@ -164,6 +164,21 @@ Uji nyata lokal (2026-12-20): memakai IAS lokal `http://127.0.0.1:8083` dan peru
 
 Uji webhook IAS→HR dengan mock (2026-12-20): isi `IAS_WEBHOOK_SECRET` di `.env` (mis. `openssl rand -hex 24`), jalankan `mock-ias` dengan `-webhook-secret` bernilai sama dan `-webhook-url http://127.0.0.1:8084/api/integrations/ias/webhook`. Setelah `post-to-ias`, panggil `/_mock/journals/eraya_hr/<ref>/post` → `ias_status` menjadi `posted` + `ias_number` terisi; `.../reverse` → `reversed`. Permintaan dengan tanda tangan salah → 401 `HR-IAS-005`. Webhook IAS nyata→HR masih butuh endpoint HTTPS publik (IAS memblokir IP privat).
 
+Penerima webhook (migrasi `0012_webhook_inbox`):
+- Idempoten per `X-Siak-Delivery` (disimpan di tabel `webhook_inbox`, retensi 30 hari); delivery ganda dijawab 200 `{received:true, duplicate:true}` tanpa mengubah data. Bila header tidak ada, dipakai sidik SHA-256 body.
+- Event `ping` dijawab 200 `{received:true, event:"ping"}` tanpa menyentuh DB.
+- Inbox dan update `payroll_runs` berjalan dalam satu transaksi; bila gagal, transaksi batal dan IAS bisa mencoba ulang.
+- `webhook_inbox` hanya diakses koneksi pemilik (`DATABASE_OWNER_URL`); role aplikasi tidak punya akses (RLS tanpa policy).
+
+Checklist webhook IAS nyata (staging/produksi):
+1. Pasang API di alamat HTTPS publik, mis. `https://hr.erayadigital.co.id` (reverse proxy Caddy/Nginx → API `:8084`; TLS otomatis di Caddy). Pastikan `POST https://<domain>/api/integrations/ias/webhook` bisa diakses dari internet.
+2. Isi `IAS_WEBHOOK_SECRET` di env server (nilai dari IAS saat mendaftarkan webhook). Restart API.
+3. Jika domain staging belum ada, buat tunnel sementara: `cloudflared tunnel --url http://127.0.0.1:8084`, pakai URL `https://<acak>.trycloudflare.com/api/integrations/ias/webhook` di IAS.
+4. Di IAS: **Pengaturan → API → Webhook → Tambah**. URL: `https://<domain>/api/integrations/ias/webhook`. Event minimal: `journal.posted`, `journal.reversed`, `ping`. Simpan.
+5. Salin secret webhook IAS (`whsec_...`) ke `IAS_WEBHOOK_SECRET`, lalu restart API dan tekan **Test** di IAS. Hasil benar: log API mencatat `payroll webhook event=ping`, dan respons IAS 200.
+6. Uji nyata: kirim payroll ke IAS → posting jurnal di IAS → status run di HR berubah menjadi `posted` dengan nomor jurnal. Jika gagal, cek **Log pengiriman** di IAS.
+7. Jangan pakai tunnel sementara untuk produksi; pakai domain tetap agar URL webhook tidak berubah.
+
 Alur uji: buat run → hitung → finalisasi → "Kirim ke IAS" (`post-to-ias`), lalu simulasikan IAS memposting/membalik jurnal:
 
 ```bash

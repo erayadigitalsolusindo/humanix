@@ -415,7 +415,7 @@ paths:
   /api/v1/tasks/{id}:
     put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
   /api/integrations/ias/webhook:
-    post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run", responses: { "200": { description: "{received: true}" }, "401": { description: "Tanda tangan tidak valid" } } }
+    post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }
   # ---- end F2 ----
 components:
   securitySchemes:

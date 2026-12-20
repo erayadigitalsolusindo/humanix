@@ -4,9 +4,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 )
 
 func TestVerifyWebhookSignature(t *testing.T) {
@@ -29,6 +34,55 @@ func TestVerifyWebhookSignature(t *testing.T) {
 	}
 	if VerifyWebhookSignature(secret, sig, body, time.Unix(1700001000, 0)) {
 		t.Fatal("timestamp kedaluwarsa harus ditolak")
+	}
+}
+
+func signedWebhook(secret, body string, ts time.Time) *http.Request {
+	t := strconv.FormatInt(ts.Unix(), 10)
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(t + "."))
+	m.Write([]byte(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/integrations/ias/webhook", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Siak-Signature", "t="+t+",v1="+hex.EncodeToString(m.Sum(nil)))
+	return req
+}
+
+func TestWebhookPingAndSignature(t *testing.T) {
+	secret := "whsec_test"
+	r := chi.NewRouter()
+	NewWebhookHandler(nil, secret).Routes(r)
+	now := time.Now()
+
+	// ping bertanda tangan valid → 200 tanpa menyentuh DB.
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, signedWebhook(secret, `{"event":"ping"}`, now))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"event":"ping"`) {
+		t.Fatalf("ping: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// event sumber lain diabaikan dengan 200.
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, signedWebhook(secret, `{"event":"journal.posted","detail":{"source":"other","ref":"X"}}`, now))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ignored":true`) {
+		t.Fatalf("ignored: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// tanda tangan salah → 401.
+	req := signedWebhook("salah", `{"event":"ping"}`, now)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("signature salah: status=%d", rec.Code)
+	}
+
+	// secret kosong → 503.
+	r2 := chi.NewRouter()
+	NewWebhookHandler(nil, "").Routes(r2)
+	rec = httptest.NewRecorder()
+	r2.ServeHTTP(rec, signedWebhook(secret, `{"event":"ping"}`, now))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("secret kosong: status=%d", rec.Code)
 	}
 }
 

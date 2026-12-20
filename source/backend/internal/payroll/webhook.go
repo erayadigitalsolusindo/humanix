@@ -18,7 +18,8 @@ import (
 	"eraya-hr/backend/internal/platform/httpx"
 )
 
-// WebhookHandler menerima event dari IAS (journal.posted/journal.reversed) untuk memperbarui status payroll.
+// WebhookHandler menerima event dari IAS (journal.posted/journal.reversed/ping) untuk memperbarui status payroll.
+// Idempotensi memakai X-Siak-Delivery yang disimpan di tabel webhook_inbox.
 type WebhookHandler struct {
 	svc    *Service
 	secret string
@@ -105,6 +106,12 @@ func (h *WebhookHandler) receive(w http.ResponseWriter, r *http.Request) {
 	if event == "" {
 		event = r.Header.Get("X-Siak-Event")
 	}
+	delivery := strings.TrimSpace(r.Header.Get("X-Siak-Delivery"))
+	if event == "ping" {
+		slog.Info("payroll webhook", "event", event, "delivery", delivery)
+		httpx.JSON(w, http.StatusOK, map[string]any{"received": true, "event": "ping"})
+		return
+	}
 	if p.Detail.Source != "eraya_hr" || p.Detail.Ref == "" {
 		httpx.JSON(w, http.StatusOK, map[string]any{"received": true, "ignored": true})
 		return
@@ -119,21 +126,54 @@ func (h *WebhookHandler) receive(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"received": true, "ignored": true})
 		return
 	}
-	if err := h.svc.applyWebhook(r.Context(), status, p.Detail.Ref, p.Detail.Number); err != nil {
-		slog.Error("payroll webhook", "err", err)
+	if delivery == "" {
+		// Tetap idempoten bila header pengiriman tidak ada: pakai sidik isi body.
+		sum := sha256.Sum256(body)
+		delivery = "body:" + hex.EncodeToString(sum[:16])
+	}
+	dup, err := h.svc.processWebhook(r.Context(), delivery, event, p.Detail.Ref, p.Detail.Number, status)
+	if err != nil {
+		slog.Error("payroll webhook", "err", err, "event", event, "ref", p.Detail.Ref, "delivery", delivery)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Gagal memproses webhook.", nil)
 		return
 	}
-	slog.Info("payroll webhook", "event", event, "ref", p.Detail.Ref, "status", status, "delivery", r.Header.Get("X-Siak-Delivery"))
+	if dup {
+		slog.Info("payroll webhook duplikat diabaikan", "event", event, "ref", p.Detail.Ref, "delivery", delivery)
+		httpx.JSON(w, http.StatusOK, map[string]any{"received": true, "duplicate": true})
+		return
+	}
+	slog.Info("payroll webhook", "event", event, "ref", p.Detail.Ref, "status", status, "delivery", delivery)
 	httpx.JSON(w, http.StatusOK, map[string]any{"received": true})
 }
 
-// applyWebhook memperbarui run berdasarkan ias_ref. Memakai koneksi pemilik karena webhook lintas perusahaan (tanpa token).
-func (s *Service) applyWebhook(ctx context.Context, status, ref, number string) error {
+// processWebhook mencatat delivery di webhook_inbox lalu memperbarui run berdasarkan ias_ref dalam satu transaksi.
+// Memakai koneksi pemilik karena webhook lintas perusahaan (tanpa token). Bila pemrosesan gagal, transaksi batal
+// sehingga percobaan ulang dari IAS tetap diproses.
+func (s *Service) processWebhook(ctx context.Context, delivery, event, ref, number, status string) (duplicate bool, err error) {
 	if s.owner == nil {
-		return ErrNotConfigured
+		return false, ErrNotConfigured
 	}
-	_, err := s.owner.Exec(ctx, `UPDATE payroll_runs SET ias_status=$1, ias_number=COALESCE(NULLIF($2,''), ias_number), updated_at=now()
-		WHERE ias_ref=$3 AND ias_status IN ('draft','posted','reversed')`, status, number, ref)
-	return err
+	tx, err := s.owner.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `INSERT INTO webhook_inbox (delivery_id, event, ref, processed_at)
+		VALUES ($1,$2,$3,now()) ON CONFLICT (delivery_id) DO NOTHING`, delivery, event, ref)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return true, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE payroll_runs SET ias_status=$1, ias_number=COALESCE(NULLIF($2,''), ias_number), updated_at=now()
+		WHERE ias_ref=$3 AND ias_status IN ('draft','posted','reversed')`, status, number, ref); err != nil {
+		return false, err
+	}
+	// Simpan inbox maksimal 30 hari.
+	_, _ = tx.Exec(ctx, `DELETE FROM webhook_inbox WHERE received_at < now() - interval '30 days'`)
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return false, nil
 }
