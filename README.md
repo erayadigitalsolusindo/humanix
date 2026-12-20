@@ -1,6 +1,8 @@
-# Eraya HR
+# Humanix
 
-Aplikasi HR, absensi, dan penggajian yang terhubung ke IAS (SIAK Accounting).
+Human Management & Intelligence Experience — platform digital untuk mengelola, mengembangkan, dan mengoptimalkan sumber daya manusia dalam organisasi.
+
+Aplikasi HR, absensi, dan penggajian (kode internal: Eraya HR) yang terhubung ke IAS (SIAK Accounting).
 
 - Dokumen produk & teknis: `workspace/` (mulai dari `workspace/PRD-ERAYA-HR.md`).
 - Rencana repo & fase: `workspace/RENCANA-REPO-ERAYA-HR.md`.
