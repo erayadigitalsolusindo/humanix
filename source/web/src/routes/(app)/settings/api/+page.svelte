@@ -20,7 +20,9 @@
   const scopeLabel: Record<string, string> = {
     'auth.login': 'Login (verifikasi akun)',
     'employees.read': 'Baca data karyawan',
-    'attendance.read': 'Baca rekap kehadiran'
+    'attendance.read': 'Baca rekap kehadiran',
+    'org.read': 'Baca cabang, departemen, jabatan, shift, hari libur',
+    'leave.read': 'Baca jenis, pengajuan & saldo cuti'
   };
 
   let items = $state<Client[]>([]);
@@ -125,7 +127,7 @@
     <p class="text-xs font-semibold text-muted">Pengaturan / REST API</p>
     <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Kredensial REST API (HMAC)</h1>
     <p class="mt-1 text-sm text-muted">
-      Kunci untuk aplikasi lain (mis. SIMRS Khanza) yang memanggil <code class="kbd">/api/ext/v1</code>: login memakai akun Eraya HR, baca karyawan & kehadiran.
+      Kunci untuk aplikasi lain yang memanggil <code class="kbd">/api/ext/v1</code>: login memakai akun Eraya HR, baca karyawan, organisasi, kehadiran & cuti.
     </p>
   </div>
   <a class="btn btn-outline" href="/developers" target="_blank" rel="noopener"><Icon name="layers" /> Dokumentasi API</a>
@@ -203,7 +205,7 @@
       <p class="card-title">{editing ? `Ubah "${editing.name}"` : 'Buat kredensial baru'}</p>
       <label class="grid gap-1 text-sm">
         <span class="text-muted">Nama aplikasi</span>
-        <input class="input" bind:value={form.name} placeholder="SIMRS Khanza" required maxlength="100" />
+        <input class="input" bind:value={form.name} placeholder="Nama aplikasi Anda" required maxlength="100" />
       </label>
       <fieldset class="grid gap-1.5 text-sm">
         <legend class="mb-1 text-muted">Scope</legend>

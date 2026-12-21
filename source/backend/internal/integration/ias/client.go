@@ -286,3 +286,27 @@ func (c *Client) GetCompany(ctx context.Context) (Company, error) {
 	}
 	return co, nil
 }
+
+// Account akun COA IAS (subset kolom GET /api/v1/accounts).
+type Account struct {
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Class   string `json:"class"`
+	IsGroup bool   `json:"is_group"`
+	Active  bool   `json:"active"`
+}
+
+// GetAccounts mengambil bagan akun IAS: GET /api/v1/accounts (scope master:read).
+func (c *Client) GetAccounts(ctx context.Context) ([]Account, error) {
+	raw, err := c.do(ctx, http.MethodGet, "/api/v1/accounts", nil)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Accounts []Account `json:"accounts"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("respons IAS tidak valid: %w", err)
+	}
+	return out.Accounts, nil
+}

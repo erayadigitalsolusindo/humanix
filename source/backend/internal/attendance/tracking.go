@@ -73,6 +73,14 @@ type TrackingLiveItem struct {
 	VisitArrived *time.Time `json:"visit_arrived_at,omitempty"`
 }
 
+const visitCols = `id, employee_id, client_id, session_id, latitude, longitude, arrived_at, left_at, duration_min, COALESCE(notes,'')`
+
+func scanVisit(row pgx.Row) (ClientVisit, error) {
+	var v ClientVisit
+	err := row.Scan(&v.ID, &v.EmployeeID, &v.ClientID, &v.SessionID, &v.Latitude, &v.Longitude, &v.ArrivedAt, &v.LeftAt, &v.DurationMin, &v.Notes)
+	return v, err
+}
+
 type ClientVisit struct {
 	ID           uuid.UUID  `json:"id"`
 	EmployeeID   uuid.UUID  `json:"employee_id"`
@@ -89,11 +97,19 @@ type ClientVisit struct {
 }
 
 type VisitInput struct {
+	// ID diisi aplikasi untuk kunjungan offline (idempoten); kosong = server membuat id baru.
+	ID        *uuid.UUID `json:"id"`
 	ClientID  *uuid.UUID `json:"client_id"`
 	SessionID *uuid.UUID `json:"session_id"`
 	Latitude  *float64   `json:"latitude"`
 	Longitude *float64   `json:"longitude"`
+	ArrivedAt *time.Time `json:"arrived_at"`
 	Notes     string     `json:"notes"`
+}
+
+// VisitEndInput: left_at diisi aplikasi untuk kunjungan yang diakhiri saat offline.
+type VisitEndInput struct {
+	LeftAt *time.Time `json:"left_at"`
 }
 
 type SessionRoute struct {
@@ -437,6 +453,36 @@ func (s *Service) ListTrackingSessions(ctx context.Context, companyID uuid.UUID,
 	return out, err
 }
 
+// MyVisits: kunjungan milik karyawan yang login, opsional dibatasi ke satu sesi miliknya.
+func (s *Service) MyVisits(ctx context.Context, companyID, accountID uuid.UUID, sessionID *uuid.UUID) ([]ClientVisit, error) {
+	ref, err := s.emp.ResolveForAccount(ctx, companyID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	out := []ClientVisit{}
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT v.id, v.employee_id, e.name, v.client_id, COALESCE(c.name,''), v.session_id, v.latitude, v.longitude,
+				v.arrived_at, v.left_at, v.duration_min, COALESCE(v.notes,'')
+			FROM client_visits v JOIN employees e ON e.id=v.employee_id LEFT JOIN clients c ON c.id=v.client_id
+			WHERE v.company_id=$1 AND v.employee_id=$2 AND ($3::uuid IS NULL OR v.session_id=$3)
+			ORDER BY v.arrived_at DESC LIMIT 200`, companyID, ref.ID, sessionID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v ClientVisit
+			if err := rows.Scan(&v.ID, &v.EmployeeID, &v.EmployeeName, &v.ClientID, &v.ClientName, &v.SessionID, &v.Latitude, &v.Longitude,
+				&v.ArrivedAt, &v.LeftAt, &v.DurationMin, &v.Notes); err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // TrackingRoute: rute lengkap satu sesi (titik + kunjungan).
 func (s *Service) TrackingRoute(ctx context.Context, companyID, sessionID uuid.UUID) (SessionRoute, error) {
 	var out SessionRoute
@@ -540,17 +586,29 @@ func (s *Service) TrackingReport(ctx context.Context, companyID uuid.UUID, from,
 }
 
 // StartVisit mencatat kunjungan klien pada sesi aktif; satu kunjungan terbuka per karyawan.
+// Bila ID dari aplikasi sudah ada milik karyawan yang sama, kunjungan itu dikembalikan (idempoten untuk antrian offline).
 func (s *Service) StartVisit(ctx context.Context, companyID, accountID uuid.UUID, in VisitInput) (ClientVisit, error) {
 	in.Notes = strings.TrimSpace(in.Notes)
 	e := validate.Errors{}
 	if in.ClientID == nil || *in.ClientID == uuid.Nil {
 		e.Add("client_id", "wajib diisi")
 	}
+	if in.ID != nil && *in.ID == uuid.Nil {
+		e.Add("id", "tidak valid")
+	}
 	if in.Latitude != nil && (*in.Latitude < -90 || *in.Latitude > 90) {
 		e.Add("latitude", "harus antara -90 dan 90")
 	}
 	if in.Longitude != nil && (*in.Longitude < -180 || *in.Longitude > 180) {
 		e.Add("longitude", "harus antara -180 dan 180")
+	}
+	if in.ArrivedAt != nil {
+		now := clock.Now()
+		if in.ArrivedAt.After(now.Add(2 * time.Minute)) {
+			e.Add("arrived_at", "waktu rekam tidak boleh di masa depan")
+		} else if in.ArrivedAt.Before(now.Add(-maxOfflineAge)) {
+			e.Add("arrived_at", "kunjungan offline lebih dari 24 jam")
+		}
 	}
 	validate.MaxLen(e, "notes", in.Notes, 500)
 	if !e.OK() {
@@ -564,6 +622,20 @@ func (s *Service) StartVisit(ctx context.Context, companyID, accountID uuid.UUID
 	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		if err := s.checkDevice(ctx, tx, companyID, ref.ID, &accountID, true); err != nil {
 			return err
+		}
+		if in.ID != nil {
+			v, err := scanVisit(tx.QueryRow(ctx, `SELECT `+visitCols+` FROM client_visits WHERE company_id=$1 AND id=$2 AND employee_id=$3`, companyID, *in.ID, ref.ID))
+			if err == nil {
+				v.EmployeeName = ref.Name
+				if v.ClientID != nil {
+					_ = tx.QueryRow(ctx, `SELECT name FROM clients WHERE company_id=$1 AND id=$2`, companyID, *v.ClientID).Scan(&v.ClientName)
+				}
+				out = v
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 		}
 		var clientName string
 		err := tx.QueryRow(ctx, `SELECT name FROM clients WHERE company_id=$1 AND id=$2`, companyID, *in.ClientID).Scan(&clientName)
@@ -601,9 +673,17 @@ func (s *Service) StartVisit(ctx context.Context, companyID, accountID uuid.UUID
 		if open {
 			return ErrVisitOpen
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO client_visits (company_id, employee_id, client_id, session_id, latitude, longitude, notes)
-			VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''))
-			RETURNING id, arrived_at`, companyID, ref.ID, *in.ClientID, *sessionID, in.Latitude, in.Longitude, in.Notes).Scan(&out.ID, &out.ArrivedAt)
+		var arrivedAt *time.Time
+		if in.ArrivedAt != nil {
+			at := in.ArrivedAt.UTC()
+			arrivedAt = &at
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO client_visits (id, company_id, employee_id, client_id, session_id, latitude, longitude, arrived_at, notes)
+			VALUES (COALESCE($8, gen_random_uuid()),$1,$2,$3,$4,$5,$6,COALESCE($9, now()),NULLIF($7,''))
+			RETURNING id, arrived_at`, companyID, ref.ID, *in.ClientID, *sessionID, in.Latitude, in.Longitude, in.Notes, in.ID, arrivedAt).Scan(&out.ID, &out.ArrivedAt)
+		if isUnique(err) {
+			return ErrConflict
+		}
 		if err != nil {
 			return err
 		}
@@ -615,28 +695,50 @@ func (s *Service) StartVisit(ctx context.Context, companyID, accountID uuid.UUID
 }
 
 // EndVisit menutup kunjungan klien dan menghitung durasinya (menit).
-func (s *Service) EndVisit(ctx context.Context, companyID, accountID, visitID uuid.UUID) (ClientVisit, error) {
+func (s *Service) EndVisit(ctx context.Context, companyID, accountID uuid.UUID, visitID uuid.UUID, in VisitEndInput) (ClientVisit, error) {
+	e := validate.Errors{}
+	if in.LeftAt != nil {
+		now := clock.Now()
+		if in.LeftAt.After(now.Add(2 * time.Minute)) {
+			e.Add("left_at", "waktu rekam tidak boleh di masa depan")
+		} else if in.LeftAt.Before(now.Add(-maxOfflineAge)) {
+			e.Add("left_at", "kunjungan offline lebih dari 24 jam")
+		}
+	}
+	if !e.OK() {
+		return ClientVisit{}, &InputError{Fields: e}
+	}
 	ref, err := s.emp.ResolveForAccount(ctx, companyID, accountID)
 	if err != nil {
 		return ClientVisit{}, err
 	}
+	leftAt := clock.Now()
+	if in.LeftAt != nil {
+		leftAt = in.LeftAt.UTC()
+	}
 	var out ClientVisit
 	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `UPDATE client_visits SET left_at=now(),
-				duration_min=GREATEST(0, ROUND(EXTRACT(EPOCH FROM (now()-arrived_at))/60))::int
+		v, err := scanVisit(tx.QueryRow(ctx, `UPDATE client_visits SET left_at=$4,
+				duration_min=GREATEST(0, ROUND(EXTRACT(EPOCH FROM ($4::timestamptz-arrived_at))/60))::int
 			WHERE company_id=$1 AND id=$2 AND employee_id=$3 AND left_at IS NULL
-			RETURNING id, employee_id, client_id, session_id, latitude, longitude, arrived_at, left_at, duration_min, COALESCE(notes,'')`,
-			companyID, visitID, ref.ID).Scan(&out.ID, &out.EmployeeID, &out.ClientID, &out.SessionID, &out.Latitude, &out.Longitude,
-			&out.ArrivedAt, &out.LeftAt, &out.DurationMin, &out.Notes)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			RETURNING `+visitCols, companyID, visitID, ref.ID, leftAt))
+		alreadyClosed := errors.Is(err, pgx.ErrNoRows)
+		if alreadyClosed {
+			v, err = scanVisit(tx.QueryRow(ctx, `SELECT `+visitCols+` FROM client_visits WHERE company_id=$1 AND id=$2 AND employee_id=$3`, companyID, visitID, ref.ID))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
 		}
 		if err != nil {
 			return err
 		}
+		out = v
 		out.EmployeeName = ref.Name
 		if out.ClientID != nil {
 			_ = tx.QueryRow(ctx, `SELECT name FROM clients WHERE company_id=$1 AND id=$2`, companyID, *out.ClientID).Scan(&out.ClientName)
+		}
+		if alreadyClosed {
+			return nil
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "attendance.visit.end", "client_visit", out.ID.String(), map[string]any{})
 	})

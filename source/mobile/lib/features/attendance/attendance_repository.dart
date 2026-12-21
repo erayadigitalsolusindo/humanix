@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart' show IconData, Icons;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -29,10 +30,16 @@ class AttendanceRepository {
   static const _storage = FlutterSecureStorage();
   static const _kQueue = 'eraya_hr.att_queue';
   static const _kToday = 'eraya_hr.att_today';
+  static const _kVisitQueue = 'eraya_hr.visit_queue';
+  static const _kVisitCache = 'eraya_hr.visit_cache';
   static Future<void>? _syncing;
+  static Future<void>? _syncingVisits;
 
   /// Pesan bila presensi offline ditolak server saat dikirim (mis. di luar radius); dibaca sekali oleh UI.
   static String? syncError;
+
+  /// Pesan bila kunjungan offline ditolak server saat dikirim; dibaca sekali oleh UI.
+  static String? visitSyncError;
 
   static bool isOffline(Object e) => e is ApiException && e.status == 0;
 
@@ -133,6 +140,108 @@ class AttendanceRepository {
     return b;
   }
 
+  // Antrean kunjungan klien offline + salinan sesi/klien/kunjungan terakhir, terenkripsi.
+  // Kunci yang sama dihapus TokenStore.clear saat logout.
+  Future<List<Map<String, dynamic>>> _visitQueue() async {
+    final raw = await _storage.read(key: _kVisitQueue);
+    return raw == null ? [] : (jsonDecode(raw) as List).map(_asMap).toList();
+  }
+
+  Future<void> _saveVisitQueue(List<Map<String, dynamic>> q) =>
+      q.isEmpty ? _storage.delete(key: _kVisitQueue) : _storage.write(key: _kVisitQueue, value: jsonEncode(q));
+
+  Future<int> pendingVisitCount() async => (await _visitQueue()).length;
+
+  Future<Map<String, dynamic>> _visitCache() async {
+    final raw = await _storage.read(key: _kVisitCache);
+    return raw == null ? <String, dynamic>{} : _asMap(jsonDecode(raw));
+  }
+
+  Future<void> _saveVisitCache({
+    Map<String, dynamic>? session,
+    bool sessionSet = false,
+    List<Map<String, dynamic>>? clients,
+    List<Map<String, dynamic>>? visits,
+  }) async {
+    final c = await _visitCache();
+    if (sessionSet) c['session'] = session;
+    if (clients != null) c['clients'] = clients;
+    if (visits != null) c['visits'] = visits;
+    await _storage.write(key: _kVisitCache, value: jsonEncode(c));
+  }
+
+  /// UUID v4 untuk id kunjungan yang dimulai saat offline (idempoten di server).
+  String _uuidV4() {
+    final rnd = Random.secure();
+    final b = List<int>.generate(16, (_) => rnd.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final hex = b.map((e) => e.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  /// Kirim antrean kunjungan offline berurutan (mulai lalu akhir). Berhenti bila masih offline;
+  /// item yang ditolak server dibuang dan pesannya disimpan di [visitSyncError].
+  Future<void> syncVisits() => _syncingVisits ??= _syncVisits().whenComplete(() => _syncingVisits = null);
+
+  Future<void> _syncVisits() async {
+    final q = await _visitQueue();
+    while (q.isNotEmpty) {
+      final it = q.first;
+      try {
+        if (it['op'] == 'start') {
+          await _api.post('/api/mobile/v1/tracking/visits', body: _asMap(it['body']));
+        } else {
+          await _api.post('/api/mobile/v1/tracking/visits/${it['id']}/end', body: {'left_at': it['at']});
+        }
+      } on ApiException catch (e) {
+        if (e.status == 0) break;
+        visitSyncError =
+            'Kunjungan offline ${it['op'] == 'start' ? 'mulai' : 'selesai'} ditolak: ${e.message}';
+      }
+      q.removeAt(0);
+      await _saveVisitQueue(q);
+    }
+  }
+
+  /// Gabungkan daftar kunjungan dasar dengan antrean offline (mulai/akhir).
+  List<Map<String, dynamic>> _mergeVisits(List<Map<String, dynamic>> base, List<Map<String, dynamic>> q) {
+    final byId = <String, Map<String, dynamic>>{for (final v in base) '${v['id']}': {...v}};
+    for (final it in q) {
+      final id = '${it['id']}';
+      if (it['op'] == 'start') {
+        if (!byId.containsKey(id)) {
+          byId[id] = {
+            'id': it['id'],
+            'client_id': it['client_id'],
+            'client_name': it['client_name'] ?? '',
+            'session_id': it['session_id'],
+            'latitude': it['latitude'],
+            'longitude': it['longitude'],
+            'arrived_at': it['at'],
+            'notes': it['notes'] ?? '',
+            'pending': true,
+          };
+        }
+      } else if (it['op'] == 'end' && byId.containsKey(id)) {
+        final v = byId[id]!;
+        final start = DateTime.tryParse('${v['arrived_at']}');
+        final end = DateTime.tryParse('${it['at']}');
+        final mins = start == null || end == null ? 0 : end.difference(start).inMinutes;
+        byId[id] = {...v, 'left_at': it['at'], 'duration_min': mins < 0 ? 0 : mins, 'pending': true};
+      }
+    }
+    return byId.values.toList()..sort((a, b) => '${b['arrived_at']}'.compareTo('${a['arrived_at']}'));
+  }
+
+  Future<List<Map<String, dynamic>>> _offlineVisits(String? sessionId) async {
+    final c = await _visitCache();
+    final base = ((c['visits'] as List?) ?? const []).map(_asMap).toList();
+    final merged = _mergeVisits(base, await _visitQueue());
+    if (sessionId == null || sessionId.isEmpty) return merged;
+    return merged.where((v) => v['session_id'] == null || '${v['session_id']}' == sessionId).toList();
+  }
+
   /// Live tracking: kirim satu posisi (server menolak di luar jam kerja atau bila lokasi palsu). Gagal diabaikan.
   Future<void> postLocation(Position pos) async {
     try {
@@ -145,24 +254,52 @@ class AttendanceRepository {
     } catch (_) {}
   }
 
-  /// Sesi live tracking aktif milik sendiri (null bila belum mulai).
+  /// Sesi live tracking aktif milik sendiri (null bila belum mulai). Offline: salinan sesi terakhir.
   Future<Map<String, dynamic>?> activeTrackingSession() async {
     try {
       final data = _asMap(await _api.get('/api/mobile/v1/me/tracking/active'));
       final s = data['session'];
-      return s is Map ? _asMap(s) : null;
+      final sess = s is Map ? _asMap(s) : null;
+      await _saveVisitCache(session: sess, sessionSet: true);
+      return sess;
+    } on ApiException catch (e) {
+      if (!isOffline(e)) return null;
+      final c = await _visitCache();
+      final s = c['session'];
+      return s is Map ? {..._asMap(s), 'offline': true} : null;
     } catch (_) {
       return null;
     }
   }
 
-  /// Klien aktif perusahaan untuk kunjungan lapangan.
-  Future<List<Map<String, dynamic>>> clients() async => itemsOf(await _api.get('/api/v1/clients'));
+  /// Klien aktif perusahaan untuk kunjungan lapangan. Offline: salinan daftar klien terakhir.
+  Future<List<Map<String, dynamic>>> clients() async {
+    try {
+      final list = itemsOf(await _api.get('/api/v1/clients'));
+      await _saveVisitCache(clients: list);
+      return list;
+    } on ApiException catch (e) {
+      if (!isOffline(e)) rethrow;
+      final c = await _visitCache();
+      final list = c['clients'];
+      return list is List ? list.map(_asMap).toList() : const [];
+    }
+  }
 
-  /// Kunjungan pada satu sesi tracking (dari rute sesi).
-  Future<List<Map<String, dynamic>>> sessionVisits(String sessionId) async {
-    final data = _asMap(await _api.get('/api/v1/tracking/sessions/$sessionId/route'));
-    return ((data['visits'] as List?) ?? const []).map(_asMap).toList();
+  /// Kunjungan milik sendiri, opsional pada satu sesi tracking.
+  /// Mengirim antrean offline dulu; saat offline menggabungkan salinan terakhir + antrean.
+  Future<List<Map<String, dynamic>>> myVisits({String? sessionId}) async {
+    await syncVisits();
+    try {
+      final query = sessionId == null || sessionId.isEmpty ? '' : '?session_id=$sessionId';
+      final data = _asMap(await _api.get('/api/mobile/v1/me/tracking/visits$query'));
+      final items = ((data['items'] as List?) ?? const []).map(_asMap).toList();
+      await _saveVisitCache(visits: items);
+      return items;
+    } on ApiException catch (e) {
+      if (!isOffline(e)) rethrow;
+      return _offlineVisits(sessionId);
+    }
   }
 
   /// Live tracking F4: ambil id sesi aktif milik sendiri, atau mulai sesi baru.
@@ -214,19 +351,94 @@ class AttendanceRepository {
   }
 
   /// Mulai kunjungan klien pada sesi aktif; satu kunjungan terbuka per karyawan.
-  Future<Map<String, dynamic>> startVisit(String clientId, {double? latitude, double? longitude, String? notes}) async {
-    final data = await _api.post('/api/mobile/v1/tracking/visits', body: {
-      'client_id': clientId,
-      'latitude': ?latitude,
-      'longitude': ?longitude,
-      if (notes != null && notes.isNotEmpty) 'notes': notes,
-    });
-    return _asMap(data);
+  /// Tanpa koneksi: disimpan di antrean dengan id + waktu rekam perangkat, hasil berisi `queued: true`.
+  Future<Map<String, dynamic>> startVisit(
+    String clientId, {
+    String? clientName,
+    double? latitude,
+    double? longitude,
+    String? notes,
+  }) async {
+    final trimmedNotes = notes?.trim() ?? '';
+    try {
+      final data = await _api.post('/api/mobile/v1/tracking/visits', body: {
+        'client_id': clientId,
+        'latitude': ?latitude,
+        'longitude': ?longitude,
+        if (trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
+      });
+      return _asMap(data);
+    } on ApiException catch (e) {
+      if (!isOffline(e)) rethrow;
+      final q = await _visitQueue();
+      final c = await _visitCache();
+      final cachedVisits = ((c['visits'] as List?) ?? const []).map(_asMap);
+      final hasOpen = cachedVisits.any(
+        (v) => v['left_at'] == null && !q.any((x) => x['op'] == 'end' && '${x['id']}' == '${v['id']}'),
+      );
+      final hasQueuedOpen = q.any(
+        (x) => x['op'] == 'start' && !q.any((y) => y['op'] == 'end' && '${y['id']}' == '${x['id']}'),
+      );
+      if (hasOpen || hasQueuedOpen) {
+        throw ApiException(409, 'HR-ATT-016', 'Masih ada kunjungan klien yang belum diakhiri.');
+      }
+      final now = DateTime.now().toUtc().toIso8601String();
+      final id = _uuidV4();
+      final sess = c['session'];
+      final sessionId = sess is Map ? '${_asMap(sess)['id']}' : null;
+      q.add({
+        'op': 'start',
+        'id': id,
+        'at': now,
+        'client_id': clientId,
+        'client_name': clientName ?? '',
+        'session_id': sessionId,
+        'latitude': latitude,
+        'longitude': longitude,
+        'notes': trimmedNotes,
+        'body': {
+          'id': id,
+          'client_id': clientId,
+          'arrived_at': now,
+          'latitude': ?latitude,
+          'longitude': ?longitude,
+          if (trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
+        },
+      });
+      await _saveVisitQueue(q);
+      unawaited(syncVisits());
+      return {
+        'id': id,
+        'client_id': clientId,
+        'client_name': clientName ?? '',
+        'session_id': sessionId,
+        'latitude': latitude,
+        'longitude': longitude,
+        'arrived_at': now,
+        'notes': trimmedNotes,
+        'queued': true,
+        'pending': true,
+      };
+    }
   }
 
   /// Akhiri kunjungan klien (server menghitung durasi menit).
-  Future<Map<String, dynamic>> endVisit(String visitId) async =>
-      _asMap(await _api.post('/api/mobile/v1/tracking/visits/$visitId/end'));
+  /// Tanpa koneksi: disimpan di antrean dengan left_at perangkat, hasil berisi `queued: true`.
+  Future<Map<String, dynamic>> endVisit(String visitId) async {
+    try {
+      return _asMap(await _api.post('/api/mobile/v1/tracking/visits/$visitId/end'));
+    } on ApiException catch (e) {
+      if (!isOffline(e)) rethrow;
+      final q = await _visitQueue();
+      final now = DateTime.now().toUtc().toIso8601String();
+      if (!q.any((x) => x['op'] == 'end' && '${x['id']}' == visitId)) {
+        q.add({'op': 'end', 'id': visitId, 'at': now});
+        await _saveVisitQueue(q);
+      }
+      unawaited(syncVisits());
+      return {'id': visitId, 'left_at': now, 'queued': true, 'pending': true};
+    }
+  }
 
   /// Status pendaftaran wajah milik sendiri; disimpan di [Session.faceEnrolled] untuk dipakai saat offline.
   Future<bool> faceEnrolled() async {

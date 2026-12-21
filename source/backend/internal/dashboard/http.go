@@ -10,6 +10,7 @@ import (
 
 	"eraya-hr/backend/internal/attendance"
 	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/leave"
 	"eraya-hr/backend/internal/platform/httpx"
 )
@@ -17,11 +18,12 @@ import (
 type Handler struct {
 	att  *attendance.Service
 	lv   *leave.Service
+	emp  *employee.Service
 	auth *auth.Service
 }
 
-func NewHandler(att *attendance.Service, lv *leave.Service, authSvc *auth.Service) *Handler {
-	return &Handler{att: att, lv: lv, auth: authSvc}
+func NewHandler(att *attendance.Service, lv *leave.Service, emp *employee.Service, authSvc *auth.Service) *Handler {
+	return &Handler{att: att, lv: lv, emp: emp, auth: authSvc}
 }
 
 type summaryResponse struct {
@@ -29,6 +31,8 @@ type summaryResponse struct {
 	PendingLeaveRequests int `json:"pending_leave_requests"`
 	PendingCorrections   int `json:"pending_attendance_corrections"`
 	PendingTotal         int `json:"pending_total"`
+	// ExpiringContracts: kontrak berakhir ≤ 30 hari (hanya bila punya employees:view, selain itu kosong).
+	ExpiringContracts []employee.ExpiringContract `json:"expiring_contracts"`
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -55,7 +59,16 @@ func (h *Handler) summary(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
 	}
+	expiring := []employee.ExpiringContract{}
+	if p.Can("employees", "view") {
+		if expiring, err = h.emp.ExpiringContracts(r.Context(), p.CompanyID, employee.ContractReminderDays); err != nil {
+			slog.Error("dashboard expiring contracts", "err", err)
+			httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+			return
+		}
+	}
 	httpx.JSON(w, http.StatusOK, summaryResponse{
+		ExpiringContracts:    expiring,
 		Summary:              attSum,
 		PendingLeaveRequests: leaveCount,
 		PendingCorrections:   corrCount,

@@ -21,6 +21,8 @@ import (
 	"eraya-hr/backend/internal/attendance"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/employee"
+	"eraya-hr/backend/internal/leave"
+	"eraya-hr/backend/internal/org"
 	"eraya-hr/backend/internal/platform/clock"
 	"eraya-hr/backend/internal/platform/httpx"
 )
@@ -35,16 +37,18 @@ const (
 var nonceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
 
 type Handler struct {
-	svc  *Service
-	rdb  *redis.Client
-	auth *auth.Service
-	emp  *employee.Service
-	att  *attendance.Service
-	now  func() time.Time
+	svc   *Service
+	rdb   *redis.Client
+	auth  *auth.Service
+	emp   *employee.Service
+	att   *attendance.Service
+	org   *org.Service
+	leave *leave.Service
+	now   func() time.Time
 }
 
-func NewHandler(svc *Service, rdb *redis.Client, authSvc *auth.Service, emp *employee.Service, att *attendance.Service) *Handler {
-	return &Handler{svc: svc, rdb: rdb, auth: authSvc, emp: emp, att: att, now: time.Now}
+func NewHandler(svc *Service, rdb *redis.Client, authSvc *auth.Service, emp *employee.Service, att *attendance.Service, orgSvc *org.Service, leaveSvc *leave.Service) *Handler {
+	return &Handler{svc: svc, rdb: rdb, auth: authSvc, emp: emp, att: att, org: orgSvc, leave: leaveSvc, now: time.Now}
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -61,6 +65,14 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(scope("employees.read")).Get("/employees", h.employees)
 		r.With(scope("employees.read")).Get("/employees/{id}", h.employee)
 		r.With(scope("attendance.read")).Get("/attendance", h.attendance)
+		r.With(scope("org.read")).Get("/branches", h.branches)
+		r.With(scope("org.read")).Get("/departments", h.departments)
+		r.With(scope("org.read")).Get("/positions", h.positions)
+		r.With(scope("org.read")).Get("/shifts", h.shifts)
+		r.With(scope("org.read")).Get("/holidays", h.holidays)
+		r.With(scope("leave.read")).Get("/leave-types", h.leaveTypes)
+		r.With(scope("leave.read")).Get("/leave-requests", h.leaveRequests)
+		r.With(scope("leave.read")).Get("/employees/{id}/leave-balances", h.leaveBalances)
 	})
 }
 
@@ -319,6 +331,7 @@ func toExt(e employee.Employee) ExtEmployee {
 type loginInput struct {
 	Username string `json:"username"` // email atau nomor induk karyawan
 	Password string `json:"password"`
+	TOTP     string `json:"totp"` // kode autentikator 6 digit, wajib bila MFA akun aktif
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -353,9 +366,17 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	m, err := auth.Member{}, auth.ErrBadCredentials
 	if email != "" {
-		m, err = h.auth.VerifyMember(ctx, c.CompanyID, email, in.Password)
+		m, err = h.auth.VerifyMember(ctx, c.CompanyID, email, in.Password, in.TOTP)
 	}
-	if errors.Is(err, auth.ErrBadCredentials) || errors.Is(err, auth.ErrNoAccess) {
+	if errors.Is(err, auth.ErrMFARequired) {
+		httpx.Error(w, http.StatusUnauthorized, "HR-EXT-023", "Akun memakai MFA: sertakan totp (kode 6 digit aplikasi autentikator).", map[string]any{"mfa_required": true})
+		return
+	}
+	if errors.Is(err, auth.ErrMFALocked) {
+		httpx.Error(w, http.StatusTooManyRequests, "HR-EXT-022", "Terlalu banyak percobaan login gagal. Coba lagi nanti.", nil)
+		return
+	}
+	if errors.Is(err, auth.ErrBadCredentials) || errors.Is(err, auth.ErrNoAccess) || errors.Is(err, auth.ErrMFAInvalid) {
 		n, _ := h.rdb.Incr(ctx, failKey).Result()
 		if n == 1 {
 			h.rdb.Expire(ctx, failKey, loginWindow)
@@ -369,6 +390,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, auth.ErrNoAccess) {
 			httpx.Error(w, http.StatusForbidden, "HR-EXT-021", "Akun ini bukan anggota perusahaan pemilik kredensial.", nil)
+			return
+		}
+		if errors.Is(err, auth.ErrMFAInvalid) {
+			httpx.Error(w, http.StatusUnauthorized, "HR-EXT-024", "Kode autentikator salah atau sudah dipakai.", nil)
 			return
 		}
 		httpx.Error(w, http.StatusUnauthorized, "HR-EXT-020", "Username atau kata sandi salah.", nil)
@@ -465,35 +490,12 @@ type ExtAttendance struct {
 func (h *Handler) attendance(w http.ResponseWriter, r *http.Request) {
 	c := clientFrom(r.Context())
 	q := r.URL.Query()
-	from, to := q.Get("from"), q.Get("to")
 	fields := map[string]string{}
-	df, errF := time.Parse(time.DateOnly, from)
-	dt, errT := time.Parse(time.DateOnly, to)
-	if errF != nil {
-		fields["from"] = "format YYYY-MM-DD"
-	}
-	if errT != nil {
-		fields["to"] = "format YYYY-MM-DD"
-	}
-	if errF == nil && errT == nil && (dt.Before(df) || dt.Sub(df) > 30*24*time.Hour) {
-		fields["to"] = "rentang 0–31 hari dari from"
-	}
-	page, _ := strconv.Atoi(q.Get("page"))
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	page = max(page, 1)
-	if limit < 1 || limit > 500 {
-		limit = 200
-	}
-	f := attendance.RecapFilter{From: from, To: to, Limit: limit, Offset: (page - 1) * limit}
-	if e := q.Get("employee_id"); e != "" {
-		id, err := uuid.Parse(e)
-		if err != nil {
-			fields["employee_id"] = "harus UUID"
-		}
-		f.EmployeeID = &id
-	}
+	from, to := dateRange(q, fields, 31)
+	page, limit := paging(q, 200, 500)
+	f := attendance.RecapFilter{From: from, To: to, Limit: limit, Offset: (page - 1) * limit, EmployeeID: optUUID(q, "employee_id", fields)}
 	if len(fields) > 0 {
-		httpx.Error(w, http.StatusBadRequest, "HR-EXT-013", "Input tidak valid.", map[string]any{"fields": fields})
+		badFields(w, fields)
 		return
 	}
 	recs, err := h.att.Recap(r.Context(), c.CompanyID, f)

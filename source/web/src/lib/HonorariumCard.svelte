@@ -1,0 +1,89 @@
+<script lang="ts">
+  import { ApiError, api } from '#lib/api';
+  import MoneyInput from '#lib/MoneyInput.svelte';
+  import { API_BASE, getAccessToken } from '#lib/tokens';
+
+  // HR-PR-05: honorarium bukan pegawai, PPh 21 = Pasal 17 × 50% bruto (kumulatif per NIK setahun).
+  type Honor = { id: string; payee_name: string; payee_nik: string; payment_date: string; description: string; gross: number; dpp: number; pph21: number; net: number };
+  let { canCreate, canEdit }: { canCreate: boolean; canEdit: boolean } = $props();
+  let year = $state(String(new Date().getFullYear()));
+  let items = $state<Honor[]>([]);
+  let f = $state({ payee_name: '', payee_nik: '', payee_npwp: '', payment_date: new Date().toISOString().slice(0, 10), description: '', gross: 0 });
+  let busy = $state(false);
+  let error = $state('');
+  const rp = (n: number) => 'Rp ' + n.toLocaleString('id-ID');
+
+  async function load() {
+    items = (await api<{ items: Honor[] }>(`/api/v1/honorarium?year=${year}`)).items;
+  }
+  $effect(() => {
+    void year;
+    load().catch((err) => (error = err instanceof ApiError ? err.message : 'Gagal memuat.'));
+  });
+
+  async function run(fn: () => Promise<unknown>) {
+    busy = true;
+    error = '';
+    try {
+      await fn();
+      await load();
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal menghubungi server.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function exportFile(format: 'csv' | 'xlsx') {
+    const res = await fetch(`${API_BASE}/api/v1/honorarium?year=${year}&format=${format}`, { headers: { Authorization: `Bearer ${getAccessToken() ?? ''}` } });
+    if (!res.ok) return (error = 'Gagal mengekspor.');
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `honorarium-${year}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+</script>
+
+<div class="card card-pad mt-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="card-title">Honorarium bukan pegawai</p>
+    <span class="flex items-center gap-2">
+      <input class="input max-w-24 py-1" type="number" min="2000" max="2100" aria-label="Tahun" bind:value={year} />
+      <button class="btn btn-ghost" onclick={() => exportFile('csv')}>CSV</button>
+      <button class="btn btn-ghost" onclick={() => exportFile('xlsx')}>Excel</button>
+    </span>
+  </div>
+  <p class="mt-1 text-xs text-muted">PPh 21 = tarif Pasal 17 × 50% bruto, dihitung kumulatif per NIK dalam setahun. Catat pembayaran berurutan sesuai tanggal.</p>
+  {#if error}<p class="mt-2 text-sm text-danger">{error}</p>{/if}
+  {#if canCreate}
+    <form class="mt-4 grid gap-3 md:grid-cols-6" onsubmit={(e) => { e.preventDefault(); run(async () => { await api('/api/v1/honorarium', { method: 'POST', body: JSON.stringify(f) }); f.description = ''; f.gross = 0; }); }}>
+      <div class="md:col-span-2"><label class="label" for="hn-name">Nama penerima</label><input class="input" id="hn-name" maxlength="200" bind:value={f.payee_name} required /></div>
+      <div><label class="label" for="hn-nik">NIK</label><input class="input" id="hn-nik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" bind:value={f.payee_nik} required /></div>
+      <div><label class="label" for="hn-npwp">NPWP</label><input class="input" id="hn-npwp" maxlength="30" bind:value={f.payee_npwp} /></div>
+      <div><label class="label" for="hn-date">Tanggal bayar</label><input class="input" id="hn-date" type="date" bind:value={f.payment_date} required /></div>
+      <div><label class="label" for="hn-gross">Bruto</label><MoneyInput class="input" id="hn-gross" bind:value={f.gross} /></div>
+      <div class="md:col-span-5"><label class="label" for="hn-desc">Keterangan</label><input class="input" id="hn-desc" maxlength="300" bind:value={f.description} required /></div>
+      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}>Catat</button></div>
+    </form>
+  {/if}
+  <div class="table-wrap mt-4">
+    <table class="table">
+      <thead><tr><th>Tanggal</th><th>Penerima</th><th>Keterangan</th><th>Bruto</th><th>DPP</th><th>PPh 21</th><th>Dibayar</th><th></th></tr></thead>
+      <tbody>
+        {#each items as h (h.id)}
+          <tr>
+            <td class="whitespace-nowrap">{h.payment_date}</td>
+            <td><p class="font-medium">{h.payee_name}</p><p class="font-mono text-xs text-muted">{h.payee_nik}</p></td>
+            <td>{h.description}</td>
+            <td>{rp(h.gross)}</td><td>{rp(h.dpp)}</td><td>{rp(h.pph21)}</td><td class="font-semibold">{rp(h.net)}</td>
+            <td>{#if canEdit}<button class="btn btn-ghost btn-sm text-danger" onclick={() => confirm('Hapus pembayaran ini?') && run(() => api(`/api/v1/honorarium/${h.id}`, { method: 'DELETE' }))} disabled={busy}>Hapus</button>{/if}</td>
+          </tr>
+        {:else}
+          <tr><td colspan="8" class="text-center text-muted">Belum ada honorarium di tahun ini.</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+</div>

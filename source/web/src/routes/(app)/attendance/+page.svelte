@@ -4,6 +4,7 @@
   import { auth } from '#lib/auth.svelte';
   import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
+  import MoneyInput from '#lib/MoneyInput.svelte';
 
   type RecordItem = {
     id: string;
@@ -15,6 +16,7 @@
     check_in_at?: string;
     check_out_at?: string;
     check_out_status?: string;
+    check_out_auto?: boolean;
     check_in_status?: string;
     late_minutes: number;
     early_leave_minutes: number;
@@ -25,7 +27,15 @@
     check_in_face_score?: number | null;
     check_out_face_score?: number | null;
   };
-  type Settings = { face_required: boolean; face_threshold: number };
+  type Settings = {
+    face_required: boolean;
+    face_threshold: number;
+    late_fine_per_event: number;
+    late_fine_per_minute: number;
+    auto_checkout: boolean;
+    auto_checkout_grace_minutes: number;
+    max_work_hours: number;
+  };
   type Correction = {
     id: string;
     employee_id: string;
@@ -48,7 +58,15 @@
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
-  let settings = $state<Settings>({ face_required: false, face_threshold: 0.363 });
+  let settings = $state<Settings>({
+    face_required: false,
+    face_threshold: 0.363,
+    late_fine_per_event: 0,
+    late_fine_per_minute: 0,
+    auto_checkout: false,
+    auto_checkout_grace_minutes: 60,
+    max_work_hours: 12
+  });
   let savingSettings = $state(false);
 
   let corr = $state({ employee_id: '', date: new Date().toISOString().slice(0, 10), check_in: '08:00', check_out: '16:00', reason: '' });
@@ -104,7 +122,14 @@
     try {
       settings = await api<Settings>('/api/v1/attendance-settings', {
         method: 'PUT',
-        body: JSON.stringify({ face_required: settings.face_required, face_threshold: Number(settings.face_threshold) })
+        body: JSON.stringify({
+          ...settings,
+          face_threshold: Number(settings.face_threshold),
+          late_fine_per_event: Number(settings.late_fine_per_event) || 0,
+          late_fine_per_minute: Number(settings.late_fine_per_minute) || 0,
+          auto_checkout_grace_minutes: Number(settings.auto_checkout_grace_minutes) || 0,
+          max_work_hours: Number(settings.max_work_hours) || 12
+        })
       });
       message = 'Pengaturan presensi disimpan.';
     } catch (err) {
@@ -188,7 +213,7 @@
 
 {#if canEdit}
   <div class="card card-pad mt-5">
-    <p class="card-title">Pengaturan presensi wajah</p>
+    <p class="card-title">Pengaturan presensi</p>
     <form class="mt-4 grid items-end gap-4 md:grid-cols-6" onsubmit={(e) => { e.preventDefault(); saveSettings(); }}>
       <label class="flex items-start gap-2 text-sm md:col-span-3">
         <input type="checkbox" class="mt-1" bind:checked={settings.face_required} />
@@ -201,6 +226,30 @@
         <label class="label" for="s-thr">Ambang kecocokan wajah (0,20–0,90)</label>
         <input class="input" id="s-thr" type="number" min="0.2" max="0.9" step="0.01" bind:value={settings.face_threshold} required />
         <p class="mt-1 text-xs text-muted">Naikkan bila wajah orang lain lolos; turunkan bila pemilik wajah sering ditolak. Awal: 0,363.</p>
+      </div>
+      <div class="md:col-span-2">
+        <label class="label" for="s-fine-ev">Denda telat per kejadian</label>
+        <MoneyInput class="input" id="s-fine-ev" bind:value={settings.late_fine_per_event} />
+      </div>
+      <div class="md:col-span-2">
+        <label class="label" for="s-fine-min">Denda telat per menit</label>
+        <MoneyInput class="input" id="s-fine-min" bind:value={settings.late_fine_per_minute} />
+      </div>
+      <p class="text-xs text-muted md:col-span-2">Dipotong di payroll bulanan (TELAT). Isi 0 bila tanpa denda. Toleransi telat diatur per shift di Organisasi.</p>
+      <label class="flex items-start gap-2 text-sm md:col-span-2">
+        <input type="checkbox" class="mt-1" bind:checked={settings.auto_checkout} />
+        <span>
+          <span class="font-semibold">Presensi pulang otomatis</span>
+          <span class="block text-xs text-muted">Presensi yang lupa pulang ditutup pada jam akhir shift.</span>
+        </span>
+      </label>
+      <div>
+        <label class="label" for="s-grace">Tunggu setelah shift (menit)</label>
+        <input class="input" id="s-grace" type="number" min="0" max="720" bind:value={settings.auto_checkout_grace_minutes} />
+      </div>
+      <div>
+        <label class="label" for="s-max">Batas jam kerja (jam)</label>
+        <input class="input" id="s-max" type="number" min="1" max="24" bind:value={settings.max_work_hours} />
       </div>
       <div><button class="btn btn-primary w-full" disabled={savingSettings}>Simpan</button></div>
     </form>
@@ -246,6 +295,7 @@
             </td>
             <td>
               {fmtTime(r.check_out_at)}
+              {#if r.check_out_auto}<span class="badge badge-neutral ml-1" title="Ditutup otomatis: karyawan lupa absen pulang">Otomatis</span>{/if}
               {#if r.check_out_status === 'early_leave'}<span class="badge badge-warning ml-1">Pulang cepat</span>{/if}
             </td>
             <td>{r.late_minutes ? `${r.late_minutes} mnt` : '—'}</td>

@@ -9,9 +9,10 @@ class AuthRepository {
 
   Map<String, dynamic> _asMap(dynamic v) => (v as Map).cast<String, dynamic>();
 
-  Future<Map<String, dynamic>> login(String email, String password) async {
+  /// [totp] kode autentikator 6 digit; wajib bila MFA akun aktif (server menjawab HR-AUTH-015).
+  Future<Map<String, dynamic>> login(String email, String password, {String totp = ''}) async {
     final data = _asMap(
-      await _api.post('/api/v1/auth/login', body: {'email': email, 'password': password}, auth: false),
+      await _api.post('/api/v1/auth/login', body: {'email': email, 'password': password, 'totp': totp}, auth: false),
     );
     await TokenStore.saveTokens(data['access_token'] as String?, data['refresh_token'] as String?);
     return loadMe();

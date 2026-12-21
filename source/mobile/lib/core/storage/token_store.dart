@@ -89,7 +89,17 @@ class TokenStore {
     role = null;
     // Hapus kunci sesi saja; pilihan tema tetap tersimpan.
     // Antrian presensi offline (berisi selfie) ikut dihapus agar tidak terkirim atas nama akun lain.
-    for (final k in [_kAccess, _kRefresh, _kName, _kEmail, _kRole, 'eraya_hr.att_queue', 'eraya_hr.att_today']) {
+    for (final k in [
+      _kAccess,
+      _kRefresh,
+      _kName,
+      _kEmail,
+      _kRole,
+      'eraya_hr.att_queue',
+      'eraya_hr.att_today',
+      'eraya_hr.visit_queue',
+      'eraya_hr.visit_cache',
+    ]) {
       await _storage.delete(key: k);
     }
   }

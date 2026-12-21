@@ -1,6 +1,9 @@
 package extapi
 
-import "testing"
+import (
+	"net/url"
+	"testing"
+)
 
 // Vektor uji yang sama dengan dokumentasi ARUS API: implementasi kita harus identik.
 func TestSignArusVector(t *testing.T) {
@@ -24,7 +27,7 @@ func TestCanonicalQueryOrder(t *testing.T) {
 }
 
 func TestIPAllowlist(t *testing.T) {
-	in := ClientInput{Name: "Khanza", Scopes: []string{"auth.login"}, AllowedIPs: []string{"10.0.0.0/24", " 192.168.1.5 ", ""}}
+	in := ClientInput{Name: "Aplikasi Uji", Scopes: []string{"auth.login"}, AllowedIPs: []string{"10.0.0.0/24", " 192.168.1.5 ", ""}}
 	if err := in.normalize(); err != nil {
 		t.Fatal(err)
 	}
@@ -42,5 +45,26 @@ func TestIPAllowlist(t *testing.T) {
 	ie, ok := err.(*InputError)
 	if !ok || len(ie.Fields) != 4 {
 		t.Fatalf("validasi = %v", err)
+	}
+}
+
+func TestDateRange(t *testing.T) {
+	cases := []struct {
+		from, to string
+		max      int
+		bad      bool
+	}{
+		{"2026-12-01", "2026-12-31", 31, false},
+		{"2026-12-01", "2027-01-01", 31, true},
+		{"2026-12-02", "2026-12-01", 31, true},
+		{"2026-01-01", "2026-04-02", 92, false},
+		{"x", "2026-01-01", 92, true},
+	}
+	for _, c := range cases {
+		f := map[string]string{}
+		dateRange(url.Values{"from": {c.from}, "to": {c.to}}, f, c.max)
+		if (len(f) > 0) != c.bad {
+			t.Errorf("%s..%s max %d: fields=%v", c.from, c.to, c.max, f)
+		}
 	}
 }

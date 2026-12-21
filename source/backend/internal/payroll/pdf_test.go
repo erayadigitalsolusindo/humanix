@@ -2,6 +2,10 @@ package payroll
 
 import (
 	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 	"testing"
 )
@@ -34,7 +38,7 @@ func samplePayslip() Item {
 
 func TestRenderPayslipPDF(t *testing.T) {
 	it := samplePayslip()
-	data, err := renderPayslipPDF("RS Contoh", it)
+	data, err := renderPayslipPDF("RS Contoh", it, PayslipLayout{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,5 +83,32 @@ func TestPayslipFilenameSafe(t *testing.T) {
 	empty := Item{Period: "2026-11"}
 	if got := payslipFilename(empty); got != "slip-gaji-2026-11.pdf" {
 		t.Fatalf("nama file tanpa slip = %q", got)
+	}
+}
+
+// HR-PR-08: slip dengan logo, kop, kaki, dan tanda tangan tetap terbentuk; gambar rusak diabaikan.
+func TestRenderPayslipPDFLayout(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	img.Set(1, 1, color.RGBA{R: 200, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	pngURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	it := samplePayslip()
+	it.PPhDTP = it.PPh21
+	plain, err := renderPayslipPDF("RS Contoh", it, PayslipLayout{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := renderPayslipPDF("RS Contoh", it, PayslipLayout{Logo: pngURL, HeaderText: "Jl. Contoh No. 1, Semarang", FooterText: "Rahasia", SignerName: "Dewi", SignerTitle: "Manajer SDM", Signature: pngURL})
+	if err != nil || !bytes.HasPrefix(full, []byte("%PDF")) || len(full) <= len(plain) {
+		t.Fatalf("slip berlayout: len=%d (polos %d) err=%v", len(full), len(plain), err)
+	}
+	if _, err := renderPayslipPDF("RS Contoh", it, PayslipLayout{Logo: "data:image/png;base64,AAAA"}); err != nil {
+		t.Fatalf("logo rusak tidak boleh menggagalkan slip: %v", err)
+	}
+	if e := map[string]string{}; func() bool { validImage(e, "logo", "data:image/gif;base64,R0lG"); return e["logo"] == "" }() {
+		t.Fatal("GIF harus ditolak")
 	}
 }

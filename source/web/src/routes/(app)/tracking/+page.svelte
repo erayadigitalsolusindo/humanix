@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
+  import MoneyInput from '#lib/MoneyInput.svelte';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
@@ -175,6 +176,7 @@
   }
 
   async function openRoute(id: string) {
+    if (!canApprove) return;
     busy = true;
     error = '';
     try {
@@ -351,7 +353,13 @@
               <td>{s.point_count}</td>
               <td>{s.visit_count}</td>
               <td><span class="badge {s.status === 'active' ? 'badge-success' : 'badge-neutral'}">{s.status === 'active' ? 'Aktif' : 'Selesai'}</span></td>
-              <td><button class="btn btn-ghost" onclick={() => openRoute(s.id)} disabled={busy}>Rute</button></td>
+              <td>
+                {#if canApprove}
+                  <button class="btn btn-ghost" onclick={() => openRoute(s.id)} disabled={busy}>Rute</button>
+                {:else}
+                  <span class="text-xs text-muted">Butuh izin persetujuan</span>
+                {/if}
+              </td>
             </tr>
           {:else}
             <tr><td colspan="8" class="text-center text-muted">Belum ada sesi live tracking pada rentang ini.</td></tr>
@@ -455,11 +463,11 @@
     <form class="mt-4 grid items-end gap-3 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); saveSettings(); }}>
       <div>
         <label class="label" for="ts-km">Insentif per km (Rp)</label>
-        <input class="input" id="ts-km" type="number" min="0" step="100" bind:value={settings.incentive_per_km} disabled={!canEdit} />
+        <MoneyInput class="input" id="ts-km" bind:value={settings.incentive_per_km} disabled={!canEdit} />
       </div>
       <div>
         <label class="label" for="ts-visit">Insentif per kunjungan (Rp)</label>
-        <input class="input" id="ts-visit" type="number" min="0" step="1000" bind:value={settings.incentive_per_visit} disabled={!canEdit} />
+        <MoneyInput class="input" id="ts-visit" bind:value={settings.incentive_per_visit} disabled={!canEdit} />
       </div>
       <div class="text-sm text-muted md:col-span-2">
         Contoh: 10 km × {rp(settings.incentive_per_km)} + 3 kunjungan × {rp(settings.incentive_per_visit)} = <b>{rp(10 * (Number(settings.incentive_per_km) || 0) + 3 * (Number(settings.incentive_per_visit) || 0))}</b>

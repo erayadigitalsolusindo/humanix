@@ -279,12 +279,17 @@ func (s *Service) LoginSSO(ctx context.Context, issuer, sub, email, name string)
 		if email == "" {
 			return TokenPair{}, ErrSSOEmailRequired
 		}
-		err = s.pool.QueryRow(ctx, `SELECT id FROM accounts WHERE lower(email) = $1`, email).Scan(&accountID)
+		// Penautan ke akun lokal hanya bila emailnya terverifikasi (HR-ORG-02); akun khusus SSO selalu boleh.
+		var linkable bool
+		err = s.pool.QueryRow(ctx, `SELECT id, (email_verified_at IS NOT NULL OR password_hash IS NULL) FROM accounts WHERE lower(email) = $1`, email).Scan(&accountID, &linkable)
+		if err == nil && !linkable {
+			return TokenPair{}, ErrEmailUnverified
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			if name == "" {
 				name = email
 			}
-			err = s.pool.QueryRow(ctx, `INSERT INTO accounts (email, name, password_hash) VALUES ($1, $2, NULL) RETURNING id`, email, name).Scan(&accountID)
+			err = s.pool.QueryRow(ctx, `INSERT INTO accounts (email, name, password_hash, email_verified_at) VALUES ($1, $2, NULL, now()) RETURNING id`, email, name).Scan(&accountID)
 			if err != nil {
 				// Balapan dua login bersamaan: coba baca akun yang baru dibuat.
 				if sel := s.pool.QueryRow(ctx, `SELECT id FROM accounts WHERE lower(email) = $1`, email).Scan(&accountID); sel != nil {

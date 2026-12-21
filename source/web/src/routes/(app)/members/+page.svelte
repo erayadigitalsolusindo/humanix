@@ -3,6 +3,7 @@
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
+  import InviteCard from '#lib/InviteCard.svelte';
 
   type Member = {
     account_id: string;
@@ -127,6 +128,7 @@
 {:else if !auth.can('members', 'view')}
   <!-- pesan izin sudah tampil di atas -->
 {:else if tab === 'anggota'}
+  <InviteCard {roles} canCreate={auth.can('members', 'create')} />
   {#if auth.can('members', 'create')}
     <form class="card card-pad mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); addMember(); }}>
       <div><label class="label" for="m-email">Email</label><input class="input" id="m-email" type="email" bind:value={f.email} required /></div>

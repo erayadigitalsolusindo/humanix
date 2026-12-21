@@ -3,8 +3,17 @@
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import ApprovalSteps from '#lib/ApprovalSteps.svelte';
+  import LeaveBalanceAdmin from '#lib/LeaveBalanceAdmin.svelte';
 
-  type LeaveType = { id: string; code: string; name: string; annual_quota_days: number; requires_attachment: boolean };
+  type LeaveType = {
+    id: string;
+    code: string;
+    name: string;
+    annual_quota_days: number;
+    requires_attachment: boolean;
+    carry_over_max_days: number;
+    carry_over_expiry_months: number;
+  };
   type RequestItem = {
     id: string;
     employee_id: string;
@@ -33,6 +42,7 @@
 
   const canApprove = $derived(auth.can('leave', 'approve'));
   const canCreate = $derived(auth.can('leave', 'create'));
+  const canEdit = $derived(auth.can('leave', 'edit'));
 
   async function load() {
     loading = true;
@@ -55,7 +65,7 @@
 
   onMount(async () => {
     await load();
-    if (canApprove) {
+    if (canApprove || canEdit) {
       try {
         const res = await api<{ items: Employee[] }>('/api/v1/employees?limit=200');
         employees = res.items;
@@ -150,6 +160,10 @@
       <div class="flex items-end md:col-span-2"><button class="btn btn-primary w-full" disabled={busy}>Kirim pengajuan</button></div>
     </form>
   </div>
+{/if}
+
+{#if canEdit}
+  <LeaveBalanceAdmin {types} {employees} onchange={load} />
 {/if}
 
 <div class="mt-6 flex items-center justify-between gap-3">

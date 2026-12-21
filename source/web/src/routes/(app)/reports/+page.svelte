@@ -1,17 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
+  import MoneyInput from '#lib/MoneyInput.svelte';
   import { auth } from '#lib/auth.svelte';
   import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
   type Employee = { id: string; name: string; employee_no: string };
-  type SummaryRow = { period: string; run_type: string; run_no: string; ias_status: string; items: number; gross: number; deduction: number; pph: number; net: number };
-  type DeptRow = { department: string; employees: number; gross: number; pph: number; net: number };
-  type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number };
+  type SummaryRow = { period: string; run_type: string; run_no: string; ias_status: string; items: number; gross: number; deduction: number; pph: number; pph26: number; net: number };
+  type DeptRow = { department: string; employees: number; gross: number; pph: number; pph26: number; net: number };
+  type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number; tax_type: string; pph_dtp: number };
   type OvertimeRow = { employee_name: string; requests: number; hours: number; amount: number };
-  type CostRow = { period: string; items: number; gross: number; pph: number; net: number; bpjs_company: number };
+  type CostRow = { period: string; items: number; gross: number; pph: number; pph26: number; net: number; bpjs_company: number };
   type BPJSRow = { period: string; employee_name: string; wage: number; kes_employee: number; kes_company: number; jht_employee: number; jht_company: number; jkk: number; jkm: number; jp_employee: number; jp_company: number; kes_family: number; total_employee: number; total_company: number; jkp_eligible: boolean };
   type A1Row = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; number: string; months: number; gross: number; biaya_jabatan: number; net: number; pkp: number; pph_terutang: number; pph_withheld: number; net_pay: number };
   type Reimb = { id: string; employee_id: string; employee_name: string; category: string; expense_date: string; amount: number; note?: string; status: string; review_note?: string; attachment_count?: number };
@@ -200,7 +201,7 @@
         <thead><tr><th>Periode</th><th>Jenis</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th><th>IAS</th></tr></thead>
         <tbody>
           {#each summary as r (`${r.period}-${r.run_type}-${r.run_no}`)}
-            <tr><td class="font-mono text-xs">{r.period}</td><td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td><td>{r.items}</td><td>{rp(r.gross)}</td><td>{rp(r.deduction)}</td><td>{rp(r.pph)}</td><td class="font-semibold">{rp(r.net)}</td><td>{r.ias_status}</td></tr>
+            <tr><td class="font-mono text-xs">{r.period}</td><td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td><td>{r.items}</td><td>{rp(r.gross)}</td><td>{rp(r.deduction)}</td><td>{rp(r.pph)}{#if r.pph26}<span class="block text-xs text-muted">PPh 26 {rp(r.pph26)}</span>{/if}</td><td class="font-semibold">{rp(r.net)}</td><td>{r.ias_status}</td></tr>
           {:else}
             <tr><td colspan="8" class="text-center text-muted">Belum ada payroll final di tahun ini.</td></tr>
           {/each}
@@ -217,7 +218,7 @@
           <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th><th>BPJS perusahaan</th></tr></thead>
           <tbody>
             {#each cost as c (c.period)}
-              <tr><td class="font-mono text-xs">{c.period}</td><td>{c.items}</td><td>{rp(c.gross)}</td><td>{rp(c.pph)}</td><td>{rp(c.net)}</td><td>{rp(c.bpjs_company)}</td></tr>
+              <tr><td class="font-mono text-xs">{c.period}</td><td>{c.items}</td><td>{rp(c.gross)}</td><td>{rp(c.pph)}{#if c.pph26}<span class="block text-xs text-muted">PPh 26 {rp(c.pph26)}</span>{/if}</td><td>{rp(c.net)}</td><td>{rp(c.bpjs_company)}</td></tr>
             {:else}
               <tr><td colspan="6" class="text-center text-muted">Belum ada data.</td></tr>
             {/each}
@@ -233,7 +234,7 @@
           <thead><tr><th>Departemen</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th></tr></thead>
           <tbody>
             {#each departments as d (d.department)}
-              <tr><td>{d.department}</td><td>{d.employees}</td><td>{rp(d.gross)}</td><td>{rp(d.pph)}</td><td>{rp(d.net)}</td></tr>
+              <tr><td>{d.department}</td><td>{d.employees}</td><td>{rp(d.gross)}</td><td>{rp(d.pph)}{#if d.pph26}<span class="block text-xs text-muted">PPh 26 {rp(d.pph26)}</span>{/if}</td><td>{rp(d.net)}</td></tr>
             {:else}
               <tr><td colspan="5" class="text-center text-muted">Belum ada data.</td></tr>
             {/each}
@@ -246,12 +247,15 @@
       <div class="card-head"><p class="card-title">Rekap PPh 21 per karyawan</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=csv`, `rekap-pph21-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=xlsx`, `rekap-pph21-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=pdf`, `rekap-pph21-${year}.pdf`)}>PDF</button></span></div>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Bruto</th><th>PPh 21</th></tr></thead>
+          <thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Bruto</th><th>PPh</th><th>DTP</th></tr></thead>
           <tbody>
-            {#each pph as p (p.employee_id)}
-              <tr><td>{p.employee_name}</td><td class="font-mono text-xs">{p.npwp || '—'}</td><td>{p.ptkp_status}</td><td>{rp(p.gross)}</td><td>{rp(p.pph)}</td></tr>
+            {#each pph as p (p.employee_id + p.tax_type)}
+              <tr>
+                <td>{p.employee_name}{#if p.tax_type === 'pph26'} <span class="badge badge-info">PPh 26</span>{/if}</td>
+                <td class="font-mono text-xs">{p.npwp || '—'}</td><td>{p.ptkp_status}</td><td>{rp(p.gross)}</td><td>{rp(p.pph)}</td><td>{p.pph_dtp ? rp(p.pph_dtp) : '—'}</td>
+              </tr>
             {:else}
-              <tr><td colspan="5" class="text-center text-muted">Belum ada data.</td></tr>
+              <tr><td colspan="6" class="text-center text-muted">Belum ada data.</td></tr>
             {/each}
           </tbody>
         </table>
@@ -356,7 +360,7 @@
         </div>
         <div><label class="label" for="rb-cat">Kategori</label><input class="input" id="rb-cat" bind:value={reimbForm.category} placeholder="Transport" required /></div>
         <div><label class="label" for="rb-date">Tanggal</label><input class="input" id="rb-date" type="date" bind:value={reimbForm.expense_date} required /></div>
-        <div><label class="label" for="rb-amt">Nominal (Rp)</label><input class="input" id="rb-amt" type="number" min="1" bind:value={reimbForm.amount} required /></div>
+        <div><label class="label" for="rb-amt">Nominal (Rp)</label><MoneyInput class="input" id="rb-amt" bind:value={reimbForm.amount} required /></div>
         <div><label class="label" for="rb-note">Catatan</label><input class="input" id="rb-note" bind:value={reimbForm.note} /></div>
         <div class="md:col-span-6"><button class="btn btn-primary" disabled={busy}><Icon name="plus" /> Catat reimbursement</button></div>
       </form>

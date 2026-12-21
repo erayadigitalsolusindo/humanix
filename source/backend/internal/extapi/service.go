@@ -19,7 +19,7 @@ import (
 )
 
 // Scopes yang bisa diberikan ke kredensial.
-var Scopes = []string{"auth.login", "employees.read", "attendance.read"}
+var Scopes = []string{"auth.login", "employees.read", "attendance.read", "org.read", "leave.read"}
 
 var ErrNotFound = errors.New("kredensial API tidak ditemukan")
 

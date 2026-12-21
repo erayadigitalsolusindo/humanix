@@ -19,6 +19,7 @@ import '../auth/login_page.dart';
 import '../devices/devices_page.dart';
 import '../payslip/payslip_page.dart';
 import '../requests/requests_page.dart';
+import 'account_settings_page.dart';
 import 'documents_page.dart';
 import 'permissions_page.dart';
 import 'photo_crop_page.dart';
@@ -66,15 +67,16 @@ class _AccountPageState extends State<AccountPage> {
     // Coba kirim antrian offline dulu; bila masih ada, minta konfirmasi karena logout menghapusnya.
     final repo = AttendanceRepository();
     await repo.sync();
-    final pending = await repo.pendingCount();
+    await repo.syncVisits();
+    final pending = await repo.pendingCount() + await repo.pendingVisitCount();
     if (pending > 0 && mounted) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.cloud_off_rounded),
-          title: const Text('Presensi belum terkirim'),
+          title: const Text('Data offline belum terkirim'),
           content: Text(
-            'Ada $pending presensi offline yang belum terkirim ke server. Jika keluar sekarang, data itu akan '
+            'Ada $pending data offline (presensi/kunjungan) yang belum terkirim ke server. Jika keluar sekarang, data itu akan '
             'hilang. Sambungkan internet dulu agar terkirim otomatis.',
           ),
           actions: [
@@ -265,6 +267,16 @@ class _AccountPageState extends State<AccountPage> {
         ),
         const SizedBox(height: 12),
         _menu(context, [
+          (
+            Icons.manage_accounts_outlined,
+            'Profil akun',
+            'Nama, email, sandi',
+            // Muat ulang kartu atas agar nama/email baru langsung tampil.
+            () =>
+                Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const AccountSettingsPage()))
+                    .then((_) => mounted ? setState(() {}) : null),
+          ),
           (Icons.badge_outlined, 'Data pribadi', null, () => _push(const ProfilePage())),
           (Icons.storefront_outlined, 'Kunjungan klien', null, () => _push(const VisitsPage())),
           (Icons.folder_open_outlined, 'Dokumen & 1721-A1', null, () => _push(const DocumentsPage())),

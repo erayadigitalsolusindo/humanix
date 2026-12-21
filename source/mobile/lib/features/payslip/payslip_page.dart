@@ -242,14 +242,21 @@ class _PayslipPageState extends State<PayslipPage> {
     final breakdown = ((p['breakdown'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     final earnings = breakdown.where((b) => _earningKinds.contains(b['kind'])).toList();
     final deductions = breakdown
-        .where((b) => !_earningKinds.contains(b['kind']) && b['kind'] != 'bpjs_company')
+        .where((b) => !_earningKinds.contains(b['kind']) && b['kind'] != 'bpjs_company' && b['kind'] != 'tax_dtp')
         .toList();
     // Iuran BPJS porsi perusahaan: informasi saja, tidak memotong gaji.
     final bpjsCompany = breakdown
         .where((b) => b['kind'] == 'bpjs_company')
         .fold<num>(0, (s, b) => s + (b['amount'] as num? ?? 0));
     final gross = (p['earnings_total'] as num? ?? earnings.fold<num>(0, (s, b) => s + (b['amount'] as num? ?? 0)));
-    final pph = (p['pph21'] as num? ?? 0);
+    // PPh 21 DTP (ditanggung pemerintah) tidak memotong gaji; PPh 26 untuk WNA non-residen.
+    final dtp = (p['pph_dtp'] as num? ?? 0);
+    final pph = (p['pph21'] as num? ?? 0) - dtp;
+    final pphLabel = p['tax_type'] == 'pph26'
+        ? 'PPh 26'
+        : dtp > 0
+            ? 'PPh 21 (DTP ${_num(dtp)})'
+            : 'PPh 21${p['ter_category'] != null ? ' (TER ${p['ter_category']})' : ''}';
     final ded = (p['deductions_total'] as num? ?? 0);
     String label(Map b) => '${b['note'] ?? ''}'.isEmpty ? '${b['name'] ?? ''}' : '${b['name']} (${b['note']})';
 
@@ -289,7 +296,7 @@ class _PayslipPageState extends State<PayslipPage> {
               for (final b in earnings) LineRow(label(b), _num(b['amount'] as num?)),
               for (final b in deductions) LineRow(label(b), '−${_num(b['amount'] as num?)}', valueColor: t.bad),
               LineRow(
-                'PPh 21${p['ter_category'] != null ? ' (TER ${p['ter_category']})' : ''}',
+                pphLabel,
                 '−${_num(pph)}',
                 valueColor: t.bad,
               ),

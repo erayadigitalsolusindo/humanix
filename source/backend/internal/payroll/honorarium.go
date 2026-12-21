@@ -1,0 +1,160 @@
+package payroll
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"eraya-hr/backend/internal/activity"
+	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/platform/validate"
+)
+
+// Honorarium: pembayaran kepada bukan pegawai beserta PPh 21 yang dipotong (HR-PR-05).
+type Honorarium struct {
+	ID          uuid.UUID `json:"id"`
+	PayeeName   string    `json:"payee_name"`
+	PayeeNIK    string    `json:"payee_nik"`
+	PayeeNPWP   string    `json:"payee_npwp"`
+	PaymentDate string    `json:"payment_date"`
+	Description string    `json:"description"`
+	Gross       int64     `json:"gross"`
+	DPP         int64     `json:"dpp"`
+	PPh21       int64     `json:"pph21"`
+	Net         int64     `json:"net"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type HonorariumInput struct {
+	PayeeName   string `json:"payee_name"`
+	PayeeNIK    string `json:"payee_nik"`
+	PayeeNPWP   string `json:"payee_npwp"`
+	PaymentDate string `json:"payment_date"`
+	Description string `json:"description"`
+	Gross       int64  `json:"gross"`
+}
+
+var nikRe = regexp.MustCompile(`^[0-9]{16}$`)
+
+// honorariumTax: DPP = 50% bruto; PPh = Pasal 17 atas DPP kumulatif tahun berjalan dikurangi PPh atas DPP sebelumnya,
+// sehingga pembayaran berkesinambungan ke penerima yang sama naik ke lapisan tarif berikutnya.
+func honorariumTax(gross, priorDPP int64) (dpp, tax int64) {
+	dpp = gross / 2
+	return dpp, Pasal17Annual(priorDPP+dpp) - Pasal17Annual(priorDPP)
+}
+
+func (s *Service) CreateHonorarium(ctx context.Context, companyID, accountID uuid.UUID, in HonorariumInput) (Honorarium, error) {
+	in.PayeeName, in.PayeeNIK = strings.TrimSpace(in.PayeeName), strings.TrimSpace(in.PayeeNIK)
+	in.PayeeNPWP, in.Description = strings.TrimSpace(in.PayeeNPWP), strings.TrimSpace(in.Description)
+	e := validate.Errors{}
+	validate.Required(e, "payee_name", in.PayeeName)
+	validate.MaxLen(e, "payee_name", in.PayeeName, 200)
+	if !nikRe.MatchString(in.PayeeNIK) {
+		e.Add("payee_nik", "NIK 16 digit")
+	}
+	validate.MaxLen(e, "payee_npwp", in.PayeeNPWP, 30)
+	validate.Required(e, "description", in.Description)
+	validate.MaxLen(e, "description", in.Description, 300)
+	pd, err := time.Parse("2006-01-02", in.PaymentDate)
+	if err != nil {
+		e.Add("payment_date", "format YYYY-MM-DD")
+	}
+	if in.Gross <= 0 {
+		e.Add("gross", "harus lebih dari 0")
+	}
+	if !e.OK() {
+		return Honorarium{}, &InputError{Fields: e}
+	}
+	var h Honorarium
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		// Kunci per penerima agar dua pembayaran serentak tidak memakai DPP kumulatif yang sama.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text || $2, 0))`, companyID, in.PayeeNIK); err != nil {
+			return err
+		}
+		// Pembayaran mundur sebelum pembayaran lain penerima yang sama akan membuat PPh berikutnya salah: tolak.
+		var later bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM honorarium_payments WHERE company_id=$1 AND payee_nik=$2
+			AND date_trunc('year', payment_date)=date_trunc('year', $3::date) AND payment_date > $3::date)`, companyID, in.PayeeNIK, in.PaymentDate).Scan(&later); err != nil {
+			return err
+		}
+		if later {
+			return ErrInvalidState
+		}
+		var prior int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(dpp),0) FROM honorarium_payments
+			WHERE company_id=$1 AND payee_nik=$2 AND date_trunc('year', payment_date)=date_trunc('year', $3::date) AND payment_date <= $3::date`,
+			companyID, in.PayeeNIK, in.PaymentDate).Scan(&prior); err != nil {
+			return err
+		}
+		dpp, tax := honorariumTax(in.Gross, prior)
+		if err := tx.QueryRow(ctx, `INSERT INTO honorarium_payments (company_id, payee_name, payee_nik, payee_npwp, payment_date, description, gross, dpp, pph21, net, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+honorCols,
+			companyID, in.PayeeName, in.PayeeNIK, in.PayeeNPWP, pd, in.Description, in.Gross, dpp, tax, in.Gross-tax, accountID).Scan(honorDest(&h)...); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "payroll.honorarium.create", "honorarium_payment", h.ID.String(),
+			map[string]any{"payee_name": h.PayeeName, "gross": h.Gross, "pph21": h.PPh21})
+	})
+	return h, err
+}
+
+const honorCols = `id, payee_name, payee_nik, payee_npwp, to_char(payment_date,'YYYY-MM-DD'), description, gross, dpp, pph21, net, created_at`
+
+func honorDest(h *Honorarium) []any {
+	return []any{&h.ID, &h.PayeeName, &h.PayeeNIK, &h.PayeeNPWP, &h.PaymentDate, &h.Description, &h.Gross, &h.DPP, &h.PPh21, &h.Net, &h.CreatedAt}
+}
+
+// ListHonorarium: pembayaran honorarium per tahun (urut tanggal).
+func (s *Service) ListHonorarium(ctx context.Context, companyID uuid.UUID, year string) ([]Honorarium, error) {
+	out := []Honorarium{}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+honorCols+` FROM honorarium_payments WHERE company_id=$1 AND to_char(payment_date,'YYYY')=$2
+			ORDER BY payment_date DESC, created_at DESC`, companyID, year)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var h Honorarium
+			if err := rows.Scan(honorDest(&h)...); err != nil {
+				return err
+			}
+			out = append(out, h)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// DeleteHonorarium hanya untuk pembayaran terakhir penerima di tahun itu, agar PPh pembayaran sesudahnya tidak jadi salah.
+func (s *Service) DeleteHonorarium(ctx context.Context, companyID, accountID, id uuid.UUID) error {
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var h Honorarium
+		err := tx.QueryRow(ctx, `SELECT `+honorCols+` FROM honorarium_payments WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, id).Scan(honorDest(&h)...)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var later bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM honorarium_payments WHERE company_id=$1 AND payee_nik=$2 AND id<>$3
+			AND date_trunc('year', payment_date)=date_trunc('year', $4::date) AND (payment_date > $4::date OR (payment_date = $4::date AND created_at > $5)))`,
+			companyID, h.PayeeNIK, id, h.PaymentDate, h.CreatedAt).Scan(&later); err != nil {
+			return err
+		}
+		if later {
+			return ErrInvalidState
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM honorarium_payments WHERE company_id=$1 AND id=$2`, companyID, id); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "payroll.honorarium.delete", "honorarium_payment", id.String(),
+			map[string]any{"payee_name": h.PayeeName, "gross": h.Gross, "pph21": h.PPh21})
+	})
+}

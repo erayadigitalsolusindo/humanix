@@ -30,7 +30,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("members", "view")).Get("/api/v1/members", h.listMembers)
 		r.With(auth.Require("members", "create")).Post("/api/v1/members", h.createMember)
 		r.With(auth.Require("members", "edit")).Put("/api/v1/members/{account_id}/role", h.updateMemberRole)
+		r.With(auth.Require("members", "view")).Get("/api/v1/members/invitations", h.listInvitations)
+		r.With(auth.Require("members", "create")).Post("/api/v1/members/invitations", h.invite)
+		r.With(auth.Require("members", "create")).Delete("/api/v1/members/invitations/{id}", h.revokeInvitation)
 	})
+	r.Post("/api/v1/invitations/lookup", h.invitationInfo)
+	r.Post("/api/v1/invitations/accept", h.acceptInvitation)
 }
 
 func (h *Handler) listCompanies(w http.ResponseWriter, r *http.Request) {
@@ -128,10 +133,85 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-004", "Anda tidak boleh mengubah peran sendiri.", nil)
 	case errors.Is(err, ErrMemberNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-DIR-005", "Anggota tidak ditemukan.", nil)
+	case errors.Is(err, ErrInviteInvalid):
+		httpx.Error(w, http.StatusNotFound, "HR-DIR-007", "Undangan tidak valid, sudah dipakai, atau kedaluwarsa.", nil)
+	case errors.Is(err, ErrMailOff):
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-DIR-008", "Pengiriman email belum dikonfigurasi di server; tambahkan anggota langsung dengan kata sandi.", nil)
+	case errors.Is(err, ErrWrongPassword):
+		httpx.Error(w, http.StatusUnauthorized, "HR-DIR-009", "Email ini sudah punya akun; masukkan kata sandi akun tersebut.", nil)
 	case errors.Is(err, ErrAlreadyMember):
 		httpx.Error(w, http.StatusConflict, "HR-DIR-006", "Akun dengan email ini sudah menjadi anggota perusahaan.", nil)
 	default:
 		slog.Error("directory", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 	}
+}
+
+func (h *Handler) listInvitations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListInvitations(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) invite(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in InviteInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	inv, err := h.svc.Invite(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, inv)
+}
+
+func (h *Handler) revokeInvitation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id undangan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.RevokeInvitation(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// invitationInfo & acceptInvitation tanpa login: token dikirim di body (bukan URL) agar tidak tercatat di log akses.
+func (h *Handler) invitationInfo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	info, err := h.svc.InvitationInfo(r.Context(), in.Token)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, info)
+}
+
+func (h *Handler) acceptInvitation(w http.ResponseWriter, r *http.Request) {
+	var in AcceptInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.AcceptInvitation(r.Context(), in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "accepted"})
 }

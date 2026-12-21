@@ -28,3 +28,25 @@ func TestYearPortionDays(t *testing.T) {
 		t.Fatalf("porsi 2028 = %d, ingin 0", got)
 	}
 }
+
+func TestCarryOverRules(t *testing.T) {
+	if got := carryDays(8, 5); got != 5 {
+		t.Fatalf("carry dibatasi maks: %v", got)
+	}
+	if got := carryDays(3, 5); got != 3 {
+		t.Fatalf("carry = sisa: %v", got)
+	}
+	if got := carryDays(-1, 5); got != 0 {
+		t.Fatalf("sisa minus tidak dibawa: %v", got)
+	}
+	exp := time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)
+	if got := effectiveCarry(5, 0, &exp, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)); got != 5 {
+		t.Fatalf("hari terakhir masih berlaku: %v", got)
+	}
+	if got := effectiveCarry(5, 2, &exp, time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)); got != 2 {
+		t.Fatalf("setelah hangus tinggal yang terpakai: %v", got)
+	}
+	if got := effectiveCarry(5, 0, nil, time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)); got != 5 {
+		t.Fatalf("tanpa kedaluwarsa: %v", got)
+	}
+}

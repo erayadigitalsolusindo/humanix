@@ -61,7 +61,7 @@ export const groups: Group[] = [
           status: 'ok',
           server_time: '2026-12-21T03:14:25Z',
           company: { id: 'df426439-7017-4eb8-ab6f-5c3198590cc4', name: 'RS Contoh' },
-          client: { name: 'SIMRS Khanza', key_id: 'hk_YpYhUG9VGizTIfMc', scopes: ['auth.login', 'employees.read'], rate_limit: 120 }
+          client: { name: 'Aplikasi Anda', key_id: 'hk_YpYhUG9VGizTIfMc', scopes: ['auth.login', 'employees.read'], rate_limit: 120 }
         },
         errors: sigErrors
       }
@@ -82,7 +82,8 @@ export const groups: Group[] = [
         scope: 'auth.login',
         params: [
           { name: 'username', in: 'body', type: 'string', required: true, desc: 'Email akun, atau nomor induk karyawan (employee_no / NIP) yang tertaut ke akun.' },
-          { name: 'password', in: 'body', type: 'string', required: true, desc: 'Kata sandi akun Eraya HR (akun lokal; akun yang hanya memakai Eraya SSO tidak bisa).' }
+          { name: 'password', in: 'body', type: 'string', required: true, desc: 'Kata sandi akun Eraya HR (akun lokal; akun yang hanya memakai Eraya SSO tidak bisa).' },
+          { name: 'totp', in: 'body', type: 'string', required: false, desc: 'Kode 6 digit aplikasi autentikator. Wajib bila akun mengaktifkan MFA.' }
         ],
         example: { body: { username: 'PGW001', password: 'RahasiaPegawai1!' } },
         status: 200,
@@ -94,12 +95,13 @@ export const groups: Group[] = [
           employee: employeeExample,
           login_at: '2026-12-21T03:15:02Z'
         },
-        errors: ['HR-EXT-013', 'HR-EXT-020', 'HR-EXT-021', 'HR-EXT-022'],
+        errors: ['HR-EXT-013', 'HR-EXT-020', 'HR-EXT-021', 'HR-EXT-022', 'HR-EXT-023', 'HR-EXT-024'],
         notes: [
           'Username/kata sandi salah dan username tak dikenal sama-sama dijawab 401 HR-EXT-020 (tidak membocorkan akun mana yang ada).',
           '5 kali gagal untuk username yang sama dalam 15 menit → 429 HR-EXT-022 dengan header Retry-After. Login berhasil mengosongkan hitungan.',
           'Setiap percobaan (berhasil/gagal) dicatat di log aktivitas Eraya HR beserta IP pemanggil.',
-          'employee bernilai null bila akun belum tertaut ke data karyawan.'
+          'employee bernilai null bila akun belum tertaut ke data karyawan.',
+          'Akun ber-MFA tanpa totp → 401 HR-EXT-023 (details.mfa_required); minta kode ke pengguna lalu kirim ulang dengan totp. Satu kode hanya berlaku sekali.'
         ]
       }
     ]
@@ -107,7 +109,7 @@ export const groups: Group[] = [
   {
     id: 'employees',
     title: 'Karyawan',
-    desc: 'Master karyawan untuk sinkronisasi (mis. tabel pegawai di SIMRS). Data sensitif (NPWP, rekening, BPJS, alamat) tidak pernah dikirim.',
+    desc: 'Master karyawan untuk sinkronisasi ke aplikasi Anda. Data sensitif (NPWP, rekening, BPJS, alamat) tidak pernah dikirim.',
     endpoints: [
       {
         id: 'employees-list',
@@ -142,6 +144,112 @@ export const groups: Group[] = [
         status: 200,
         response: { data: employeeExample },
         errors: ['HR-EXT-011', 'HR-EXT-014']
+      }
+    ]
+  },
+  {
+    id: 'org',
+    title: 'Organisasi',
+    desc: 'Master struktur organisasi untuk dipetakan ke aplikasi Anda: cabang, departemen, jabatan, shift, dan hari libur.',
+    endpoints: [
+      {
+        id: 'branches',
+        method: 'GET',
+        path: '/api/ext/v1/branches',
+        title: 'Daftar cabang',
+        desc: 'Semua cabang perusahaan, urut nama. Koordinat & radius geofence ikut bila diisi.',
+        auth: 'HMAC',
+        scope: 'org.read',
+        params: [],
+        example: {},
+        status: 200,
+        response: {
+          data: [
+            { id: '0b8f2a51-2f8e-4d6c-9a43-3f2c1d7e9a10', code: 'PST', name: 'RS Contoh Pusat', address: 'Jl. Contoh No. 1', timezone: 'Asia/Jakarta', is_active: true, created_at: '2026-01-02T01:00:00Z' }
+          ]
+        },
+        errors: ['HR-EXT-011']
+      },
+      {
+        id: 'departments',
+        method: 'GET',
+        path: '/api/ext/v1/departments',
+        title: 'Daftar departemen',
+        desc: 'Semua departemen. parent_id menunjuk departemen induk (null = puncak) untuk membentuk hierarki.',
+        auth: 'HMAC',
+        scope: 'org.read',
+        params: [],
+        example: {},
+        status: 200,
+        response: {
+          data: [
+            { id: '5d1c7b0e-7a0f-4f53-8f0e-2b6a4c9d1e22', parent_id: null, code: 'RJ', name: 'Instalasi Rawat Jalan', is_active: true, work_anywhere: false, created_at: '2026-01-02T01:00:00Z' }
+          ]
+        },
+        errors: ['HR-EXT-011'],
+        notes: ['Pakai id departemen sebagai department_id pada GET /employees.']
+      },
+      {
+        id: 'positions',
+        method: 'GET',
+        path: '/api/ext/v1/positions',
+        title: 'Daftar jabatan',
+        desc: 'Semua jabatan; department_id bila jabatan melekat pada satu departemen.',
+        auth: 'HMAC',
+        scope: 'org.read',
+        params: [],
+        example: {},
+        status: 200,
+        response: {
+          data: [
+            { id: 'a7e3c2d1-4b5f-4e6a-8c9d-0e1f2a3b4c5d', department_id: '5d1c7b0e-7a0f-4f53-8f0e-2b6a4c9d1e22', code: 'PRW', name: 'Perawat', is_active: true, created_at: '2026-01-02T01:00:00Z' }
+          ]
+        },
+        errors: ['HR-EXT-011']
+      },
+      {
+        id: 'shifts',
+        method: 'GET',
+        path: '/api/ext/v1/shifts',
+        title: 'Daftar shift',
+        desc: 'Jadwal kerja: jam masuk/pulang (HH:MM, WIB), istirahat, toleransi telat, dan hari kerja.',
+        auth: 'HMAC',
+        scope: 'org.read',
+        params: [],
+        example: {},
+        status: 200,
+        response: {
+          data: [
+            {
+              id: 'c4d5e6f7-1a2b-4c3d-9e8f-7a6b5c4d3e2f',
+              name: 'Pagi',
+              start_time: '07:00',
+              end_time: '14:00',
+              break_minutes: 30,
+              late_tolerance_minutes: 5,
+              crosses_midnight: false,
+              work_days: [1, 2, 3, 4, 5, 6],
+              is_active: true,
+              created_at: '2026-01-02T01:00:00Z'
+            }
+          ]
+        },
+        errors: ['HR-EXT-011'],
+        notes: ['work_days memakai hari ISO: 1 = Senin … 7 = Minggu.', 'crosses_midnight = true bila jam pulang melewati tengah malam (shift malam).']
+      },
+      {
+        id: 'holidays',
+        method: 'GET',
+        path: '/api/ext/v1/holidays',
+        title: 'Hari libur',
+        desc: 'Hari libur perusahaan (nasional/cuti bersama yang dicatat HR), urut tanggal.',
+        auth: 'HMAC',
+        scope: 'org.read',
+        params: [{ name: 'year', in: 'query', type: 'integer', desc: 'Tahun 2000–2100; kosong = semua tahun.' }],
+        example: { query: { year: '2026' } },
+        status: 200,
+        response: { data: [{ id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', date: '2026-12-25', name: 'Hari Raya Natal' }] },
+        errors: ['HR-EXT-011', 'HR-EXT-013']
       }
     ]
   },
@@ -198,6 +306,92 @@ export const groups: Group[] = [
     ]
   },
   {
+    id: 'leave',
+    title: 'Cuti & Izin',
+    desc: 'Jenis cuti, pengajuan cuti/izin per rentang tanggal, dan saldo cuti karyawan.',
+    endpoints: [
+      {
+        id: 'leave-types',
+        method: 'GET',
+        path: '/api/ext/v1/leave-types',
+        title: 'Jenis cuti',
+        desc: 'Jenis cuti/izin beserta jatah hari per tahun.',
+        auth: 'HMAC',
+        scope: 'leave.read',
+        params: [],
+        example: {},
+        status: 200,
+        response: {
+          data: [
+            { id: 'f0e1d2c3-b4a5-4968-8776-655443322110', code: 'CT', name: 'Cuti Tahunan', annual_quota_days: 12, requires_attachment: false, is_active: true }
+          ]
+        },
+        errors: ['HR-EXT-011']
+      },
+      {
+        id: 'leave-requests',
+        method: 'GET',
+        path: '/api/ext/v1/leave-requests',
+        title: 'Pengajuan cuti & izin',
+        desc: 'Pengajuan yang tanggalnya beririsan dengan rentang from–to, urut tanggal mulai terbaru.',
+        auth: 'HMAC',
+        scope: 'leave.read',
+        params: [
+          { name: 'from', in: 'query', type: 'date', required: true, desc: 'Tanggal awal YYYY-MM-DD.' },
+          { name: 'to', in: 'query', type: 'date', required: true, desc: 'Tanggal akhir YYYY-MM-DD, maks 92 hari dari from.' },
+          { name: 'status', in: 'query', type: 'string', desc: 'pending | approved | rejected | cancelled; kosong = semua.' },
+          { name: 'employee_id', in: 'query', type: 'uuid', desc: 'Saring satu karyawan.' },
+          { name: 'page', in: 'query', type: 'integer', desc: 'Halaman, mulai 1.' },
+          { name: 'limit', in: 'query', type: 'integer', desc: 'Baris per halaman, 1–500 (bawaan 200).' }
+        ],
+        example: { query: { from: '2026-12-01', to: '2026-12-31', status: 'approved' } },
+        status: 200,
+        response: {
+          data: [
+            {
+              id: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+              employee_id: '1fcb7342-c5df-449e-8cc6-f1734a0f8ef5',
+              employee_name: 'Budi Santoso',
+              leave_type_id: 'f0e1d2c3-b4a5-4968-8776-655443322110',
+              leave_type_name: 'Cuti Tahunan',
+              start_date: '2026-12-24',
+              end_date: '2026-12-26',
+              days: 3,
+              reason: 'Acara keluarga',
+              status: 'approved',
+              created_at: '2026-12-10T02:00:00Z'
+            }
+          ],
+          page: 1,
+          limit: 200,
+          has_more: false
+        },
+        errors: ['HR-EXT-011', 'HR-EXT-013'],
+        notes: ['days = jumlah hari kalender dari start_date sampai end_date (inklusif).', 'review_note ikut bila penyetuju memberi catatan.']
+      },
+      {
+        id: 'leave-balances',
+        method: 'GET',
+        path: '/api/ext/v1/employees/{id}/leave-balances',
+        title: 'Saldo cuti karyawan',
+        desc: 'Jatah, terpakai (pengajuan disetujui), dan sisa per jenis cuti untuk satu tahun.',
+        auth: 'HMAC',
+        scope: 'leave.read',
+        params: [
+          { name: 'id', in: 'path', type: 'uuid', required: true, desc: 'id karyawan.' },
+          { name: 'year', in: 'query', type: 'integer', desc: 'Tahun; bawaan tahun berjalan (WIB).' }
+        ],
+        example: { query: { year: '2026' } },
+        status: 200,
+        response: {
+          employee_id: '1fcb7342-c5df-449e-8cc6-f1734a0f8ef5',
+          data: [{ leave_type_id: 'f0e1d2c3-b4a5-4968-8776-655443322110', code: 'CT', name: 'Cuti Tahunan', year: 2026, entitlement_days: 12, used_days: 5, remaining_days: 7 }]
+        },
+        errors: ['HR-EXT-011', 'HR-EXT-013', 'HR-EXT-014']
+      }
+    ]
+  },
+  {
     id: 'credentials',
     title: 'Kelola Kredensial',
     desc: 'Dipakai halaman admin Pengaturan → REST API (sesi login HR, bukan HMAC). Butuh izin settings:view / settings:edit.',
@@ -217,7 +411,7 @@ export const groups: Group[] = [
           items: [
             {
               id: '7c1e…',
-              name: 'SIMRS Khanza',
+              name: 'Aplikasi Anda',
               key_id: 'hk_YpYhUG9VGizTIfMc',
               scopes: ['auth.login'],
               allowed_ips: ['203.0.113.10/32'],
@@ -227,7 +421,7 @@ export const groups: Group[] = [
               revoked_at: null
             }
           ],
-          scopes: ['auth.login', 'employees.read', 'attendance.read']
+          scopes: ['auth.login', 'employees.read', 'attendance.read', 'org.read', 'leave.read']
         }
       },
       {
@@ -240,13 +434,13 @@ export const groups: Group[] = [
         scope: 'settings:edit',
         params: [
           { name: 'name', in: 'body', type: 'string', required: true, desc: 'Nama aplikasi, maks 100 karakter.' },
-          { name: 'scopes', in: 'body', type: 'string[]', required: true, desc: 'auth.login, employees.read, attendance.read.' },
+          { name: 'scopes', in: 'body', type: 'string[]', required: true, desc: 'auth.login, employees.read, attendance.read, org.read, leave.read.' },
           { name: 'allowed_ips', in: 'body', type: 'string[]', desc: 'IP atau CIDR; kosong = semua IP.' },
           { name: 'rate_limit', in: 'body', type: 'integer', desc: 'Permintaan per menit, 1–10000 (bawaan 120).' }
         ],
-        example: { body: { name: 'SIMRS Khanza', scopes: ['auth.login'], allowed_ips: ['203.0.113.10'], rate_limit: 120 } },
+        example: { body: { name: 'Aplikasi Anda', scopes: ['auth.login'], allowed_ips: ['203.0.113.10'], rate_limit: 120 } },
         status: 201,
-        response: { client: { id: '7c1e…', key_id: 'hk_YpYhUG9VGizTIfMc', name: 'SIMRS Khanza' }, secret: 'hs_…' }
+        response: { client: { id: '7c1e…', key_id: 'hk_YpYhUG9VGizTIfMc', name: 'Aplikasi Anda' }, secret: 'hs_…' }
       },
       {
         id: 'clients-update',
@@ -257,9 +451,9 @@ export const groups: Group[] = [
         auth: 'Bearer',
         scope: 'settings:edit',
         params: [{ name: 'id', in: 'path', type: 'uuid', required: true, desc: 'id kredensial.' }],
-        example: { body: { name: 'SIMRS Khanza', scopes: ['auth.login', 'employees.read'], allowed_ips: [], rate_limit: 300 } },
+        example: { body: { name: 'Aplikasi Anda', scopes: ['auth.login', 'employees.read'], allowed_ips: [], rate_limit: 300 } },
         status: 200,
-        response: { id: '7c1e…', name: 'SIMRS Khanza', scopes: ['auth.login', 'employees.read'] }
+        response: { id: '7c1e…', name: 'Aplikasi Anda', scopes: ['auth.login', 'employees.read'] }
       },
       {
         id: 'clients-rotate',
@@ -308,7 +502,9 @@ export const errorCodes: [number, string, string][] = [
   [404, 'HR-EXT-014', 'Data tidak ditemukan.'],
   [401, 'HR-EXT-020', 'Login gagal: username atau kata sandi salah.'],
   [403, 'HR-EXT-021', 'Login gagal: akun bukan anggota perusahaan pemilik kredensial.'],
-  [429, 'HR-EXT-022', 'Login dikunci sementara: 5 kali gagal dalam 15 menit untuk username yang sama.'],
+  [429, 'HR-EXT-022', 'Login dikunci sementara: 5 kali gagal dalam 15 menit untuk username yang sama (atau 5 kode MFA salah).'],
+  [401, 'HR-EXT-023', 'Akun memakai MFA: sertakan totp (kode 6 digit aplikasi autentikator).'],
+  [401, 'HR-EXT-024', 'Kode autentikator (totp) salah atau sudah dipakai.'],
   [400, 'HR-REQ-001', 'Body bukan satu objek JSON yang valid, atau berisi field tak dikenal.'],
   [500, 'HR-INT-001', 'Galat server. Ulangi; bila berlanjut hubungi admin Eraya HR.']
 ];
@@ -610,7 +806,7 @@ func main() {
 	fmt.Println(status, string(body))
 }`;
     case 'Java':
-      return `// Java 8+ tanpa pustaka tambahan — cocok untuk SIMRS Khanza (Java desktop).
+      return `// Java 8+ tanpa pustaka tambahan (cocok juga untuk aplikasi desktop).
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;

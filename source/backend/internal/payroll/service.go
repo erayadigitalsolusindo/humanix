@@ -489,12 +489,14 @@ func (s *Service) ReviewAdvance(ctx context.Context, companyID, id uuid.UUID, a 
 // ---- Payroll run ----
 
 const runCols = `r.id, r.period, r.run_type, r.run_no, r.status, r.gross_total, r.deduction_total, r.pph_total, r.net_total,
-	r.ias_status, r.ias_ref, r.ias_journal_id, r.ias_number, r.ias_error, r.ias_posted_at, r.calculated_at, r.finalized_at, r.created_at`
+	r.ias_status, r.ias_ref, r.ias_journal_id, r.ias_number, r.ias_error, r.ias_posted_at, r.calculated_at, r.finalized_at, r.created_at,
+	r.cancelled_at, COALESCE(r.cancel_reason,''), r.corrects_run_id, r.reversal_ias_status, r.reversal_ias_ref, r.reversal_ias_error`
 
 func scanRun(row pgx.Row) (Run, error) {
 	var r Run
 	err := row.Scan(&r.ID, &r.Period, &r.RunType, &r.RunNo, &r.Status, &r.GrossTotal, &r.DeductionTotal, &r.PPhTotal, &r.NetTotal,
-		&r.IASStatus, &r.IASRef, &r.IASJournalID, &r.IASNumber, &r.IASEror, &r.IASPostedAt, &r.CalculatedAt, &r.FinalizedAt, &r.CreatedAt)
+		&r.IASStatus, &r.IASRef, &r.IASJournalID, &r.IASNumber, &r.IASEror, &r.IASPostedAt, &r.CalculatedAt, &r.FinalizedAt, &r.CreatedAt,
+		&r.CancelledAt, &r.CancelReason, &r.CorrectsRunID, &r.ReversalIASStatus, &r.ReversalIASRef, &r.ReversalIASError)
 	return r, err
 }
 
@@ -510,7 +512,8 @@ func (s *Service) ListRuns(ctx context.Context, companyID uuid.UUID) ([]Run, err
 		for rows.Next() {
 			var r Run
 			if err := rows.Scan(&r.ID, &r.Period, &r.RunType, &r.RunNo, &r.Status, &r.GrossTotal, &r.DeductionTotal, &r.PPhTotal, &r.NetTotal,
-				&r.IASStatus, &r.IASRef, &r.IASJournalID, &r.IASNumber, &r.IASEror, &r.IASPostedAt, &r.CalculatedAt, &r.FinalizedAt, &r.CreatedAt, &r.ItemCount); err != nil {
+				&r.IASStatus, &r.IASRef, &r.IASJournalID, &r.IASNumber, &r.IASEror, &r.IASPostedAt, &r.CalculatedAt, &r.FinalizedAt, &r.CreatedAt,
+				&r.CancelledAt, &r.CancelReason, &r.CorrectsRunID, &r.ReversalIASStatus, &r.ReversalIASRef, &r.ReversalIASError, &r.ItemCount); err != nil {
 				return err
 			}
 			out = append(out, r)
@@ -549,12 +552,12 @@ func (s *Service) GetRun(ctx context.Context, companyID, runID uuid.UUID) (RunDe
 	return d, err
 }
 
-const itemCols = `id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, COALESCE(ptkp_status,''), COALESCE(ter_category,''), ter_rate::float8, breakdown, slip_no`
+const itemCols = `id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, COALESCE(ptkp_status,''), COALESCE(ter_category,''), ter_rate::float8, breakdown, slip_no, tax_type, pph_dtp`
 
 func scanItem(row pgx.Row) (Item, error) {
 	var it Item
 	var raw []byte
-	err := row.Scan(&it.ID, &it.RunID, &it.EmployeeID, &it.EmployeeName, &it.PositionName, &it.DepartmentName, &it.BaseSalary, &it.EarningsTotal, &it.DeductionsTotal, &it.PPh21, &it.NetPay, &it.PTKPStatus, &it.TERCategory, &it.TERRate, &raw, &it.SlipNo)
+	err := row.Scan(&it.ID, &it.RunID, &it.EmployeeID, &it.EmployeeName, &it.PositionName, &it.DepartmentName, &it.BaseSalary, &it.EarningsTotal, &it.DeductionsTotal, &it.PPh21, &it.NetPay, &it.PTKPStatus, &it.TERCategory, &it.TERRate, &raw, &it.SlipNo, &it.TaxType, &it.PPhDTP)
 	if err == nil {
 		it.Breakdown = []BreakdownItem{}
 		_ = json.Unmarshal(raw, &it.Breakdown)
@@ -590,15 +593,13 @@ func (s *Service) CreateRun(ctx context.Context, companyID, accountID uuid.UUID,
 			prefix = "THR"
 		}
 		runNo := fmt.Sprintf("%s-%03d", prefix, n+1)
-		err := tx.QueryRow(ctx, `INSERT INTO payroll_runs (company_id, period, run_type, run_no, created_by) VALUES ($1,$2,$3,$4,$5)
-			RETURNING id, period, run_type, run_no, status, gross_total, deduction_total, pph_total, net_total, ias_status, ias_ref, ias_journal_id, ias_number, ias_error, ias_posted_at, calculated_at, finalized_at, created_at`,
-			companyID, in.Period, in.RunType, runNo, accountID).Scan(
-			&run.ID, &run.Period, &run.RunType, &run.RunNo, &run.Status, &run.GrossTotal, &run.DeductionTotal, &run.PPhTotal, &run.NetTotal,
-			&run.IASStatus, &run.IASRef, &run.IASJournalID, &run.IASNumber, &run.IASEror, &run.IASPostedAt, &run.CalculatedAt, &run.FinalizedAt, &run.CreatedAt)
+		var err error
+		run, err = scanRun(tx.QueryRow(ctx, `INSERT INTO payroll_runs AS r (company_id, period, run_type, run_no, created_by, corrects_run_id) VALUES ($1,$2,$3,$4,$5,$6)
+			RETURNING `+runCols, companyID, in.Period, in.RunType, runNo, accountID, in.correctsRunID))
 		if err != nil {
 			return err
 		}
-		return activity.Log(ctx, tx, companyID, &accountID, "payroll.run.create", "payroll_run", run.ID.String(), map[string]any{"period": in.Period, "type": in.RunType})
+		return activity.Log(ctx, tx, companyID, &accountID, "payroll.run.create", "payroll_run", run.ID.String(), map[string]any{"period": in.Period, "type": in.RunType, "corrects_run_id": in.correctsRunID})
 	})
 	if isUnique(err) {
 		return Run{}, ErrConflict
@@ -682,16 +683,24 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			kes, tk    bool
 			birth      *time.Time
 			family     int
+			nonRes     bool
+			pph26Rate  float64
+			dtp        bool
 		}
 		bpjs := DefaultBPJSSettings
 		if err := loadBPJSSettings(ctx, tx, companyID, &bpjs); err != nil {
+			return err
+		}
+		// Denda keterlambatan (HR-ATT-07); tanpa baris pengaturan = 0.
+		var finePerEvent, finePerMinute int64
+		if err := tx.QueryRow(ctx, `SELECT late_fine_per_event, late_fine_per_minute FROM attendance_settings WHERE company_id=$1`, companyID).Scan(&finePerEvent, &finePerMinute); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		var emps []empRow
 		// Kepesertaan BPJS ditandai dengan nomor kartu yang terisi di data karyawan.
 		erows, err := tx.Query(ctx, `SELECT e.id, e.name, COALESCE(e.ptkp_status,''), e.join_date,
 				COALESCE(btrim(e.bpjs_kesehatan),'') <> '', COALESCE(btrim(e.bpjs_ketenagakerjaan),'') <> '',
-				e.birth_date, e.bpjs_family_extra
+				e.birth_date, e.bpjs_family_extra, e.tax_residency='non_resident', e.pph26_rate::float8, e.pph21_dtp
 			FROM employees e
 			WHERE e.company_id=$1 AND e.status='active' AND e.join_date <= $2::date
 			ORDER BY e.name`, companyID, dateStr(end))
@@ -700,7 +709,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 		}
 		for erows.Next() {
 			var er empRow
-			if err := erows.Scan(&er.id, &er.name, &er.ptkp, &er.joinDate, &er.kes, &er.tk, &er.birth, &er.family); err != nil {
+			if err := erows.Scan(&er.id, &er.name, &er.ptkp, &er.joinDate, &er.kes, &er.tk, &er.birth, &er.family, &er.nonRes, &er.pph26Rate, &er.dtp); err != nil {
 				erows.Close()
 				return err
 			}
@@ -766,7 +775,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			ptkp := NormalizePTKP(em.ptkp)
 			var res MonthlyResult
 			if runType == "thr" {
-				res = CalcTHR(period, monthlyWage, em.joinDate, end, ptkp)
+				res = calcTHR(monthlyWage, em.joinDate, end, ptkp, em.nonRes, em.pph26Rate, em.dtp)
 				if res.EarningsTotal <= 0 {
 					continue
 				}
@@ -828,6 +837,18 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				alpa := empElapsedWorkdays - present - leaveDays
 				if alpa < 0 {
 					alpa = 0
+				}
+				if finePerEvent > 0 || finePerMinute > 0 {
+					var lateCount, lateMinutes int64
+					if err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(SUM(late_minutes),0) FROM attendance_records
+						WHERE company_id=$1 AND employee_id=$2 AND date BETWEEN $3::date AND $4::date AND late_minutes > 0`,
+						companyID, em.id, dateStr(start), dateStr(end)).Scan(&lateCount, &lateMinutes); err != nil {
+						return err
+					}
+					if fine := lateCount*finePerEvent + lateMinutes*finePerMinute; fine > 0 {
+						deductions = append(deductions, CalcDeduction{Code: "TELAT", Name: "Denda keterlambatan", Kind: "late", Amount: fine,
+							Note: fmt.Sprintf("%d kali, %d menit", lateCount, lateMinutes)})
+					}
 				}
 				// Kasbon aktif: cicilan bulan ini.
 				var kasbon []CalcDeduction
@@ -917,6 +938,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 					Deductions: deductions, Kasbon: kasbon, Reimbursements: reimbs, AlpaDays: alpa, Workdays: empElapsedWorkdays,
 					PTKP: ptkp, YTDGross: ytdGross, YTDPPh: ytdPPh, YTDPension: ytdPension,
 					BPJSKes: em.kes, BPJSTK: em.tk, BPJS: bpjs, BPJSFamily: em.family, BirthDate: em.birth,
+					NonResident: em.nonRes, PPh26Rate: em.pph26Rate, DTP: em.dtp,
 				})
 			}
 
@@ -925,16 +947,16 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT name FROM positions WHERE id=e.position_id),''), COALESCE((SELECT name FROM departments WHERE id=e.department_id),'')
 				FROM employees e WHERE e.id=$1`, em.id).Scan(&posName, &deptName)
 			bd, _ := json.Marshal(res.Breakdown)
-			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction, tax_type, pph_dtp)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 				companyID, runID, em.id, em.name, posName, deptName, res.BaseSalary, res.EarningsTotal, res.DeductionsTotal, res.PPh21, res.NetPay, ptkp, res.TERCategory, res.TERRate, bd,
-				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction); err != nil {
+				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction, res.TaxType, res.PPhDTP); err != nil {
 				return err
 			}
 			inserted++
 			grossTotal += res.EarningsTotal
 			dedTotal += res.DeductionsTotal
-			pphTotal += res.PPh21
+			pphTotal += res.PPh21 - res.PPhDTP // PPh yang benar-benar dipotong & disetor (DTP tidak)
 			netTotal += res.NetPay
 		}
 		_ = workdays
@@ -1089,7 +1111,7 @@ func buildJournalLines(run Run, items []Item, mapping map[string]string) ([]ias.
 			switch b.Kind {
 			case "kasbon":
 				kasbon += b.Amount
-			case "alpa", "deduction":
+			case "alpa", "deduction", "late":
 				otherDed += b.Amount
 			case "bpjs":
 				bpjsEmp += b.Amount
@@ -1297,7 +1319,7 @@ func (s *Service) ListMyPayslips(ctx context.Context, companyID, accountID uuid.
 	out := []Item{}
 	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT i.id, i.run_id, i.employee_id, i.employee_name, i.position_name, i.department_name, i.base_salary, i.earnings_total, i.deductions_total, i.pph21, i.net_pay,
-			COALESCE(i.ptkp_status,''), COALESCE(i.ter_category,''), i.ter_rate::float8, i.breakdown, i.slip_no, r.period, r.run_type
+			COALESCE(i.ptkp_status,''), COALESCE(i.ter_category,''), i.ter_rate::float8, i.breakdown, i.slip_no, r.period, r.run_type, i.tax_type, i.pph_dtp
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 			WHERE i.company_id=$1 AND i.employee_id=$2 AND r.status='finalized' ORDER BY r.period DESC, i.created_at DESC`, companyID, ref.ID)
 		if err != nil {
@@ -1322,7 +1344,7 @@ func (s *Service) GetPayslip(ctx context.Context, companyID, itemID uuid.UUID) (
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var err error
 		it, err = scanPayslip(tx.QueryRow(ctx, `SELECT i.id, i.run_id, i.employee_id, i.employee_name, i.position_name, i.department_name, i.base_salary, i.earnings_total, i.deductions_total, i.pph21, i.net_pay,
-			COALESCE(i.ptkp_status,''), COALESCE(i.ter_category,''), i.ter_rate::float8, i.breakdown, i.slip_no, r.period, r.run_type
+			COALESCE(i.ptkp_status,''), COALESCE(i.ter_category,''), i.ter_rate::float8, i.breakdown, i.slip_no, r.period, r.run_type, i.tax_type, i.pph_dtp
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 			WHERE i.company_id=$1 AND i.id=$2 AND r.status='finalized'`, companyID, itemID))
 		return err
@@ -1337,7 +1359,7 @@ func scanPayslip(row pgx.Row) (Item, error) {
 	var it Item
 	var raw []byte
 	err := row.Scan(&it.ID, &it.RunID, &it.EmployeeID, &it.EmployeeName, &it.PositionName, &it.DepartmentName, &it.BaseSalary, &it.EarningsTotal, &it.DeductionsTotal, &it.PPh21, &it.NetPay,
-		&it.PTKPStatus, &it.TERCategory, &it.TERRate, &raw, &it.SlipNo, &it.Period, &it.RunType)
+		&it.PTKPStatus, &it.TERCategory, &it.TERRate, &raw, &it.SlipNo, &it.Period, &it.RunType, &it.TaxType, &it.PPhDTP)
 	if err == nil {
 		it.Breakdown = []BreakdownItem{}
 		_ = json.Unmarshal(raw, &it.Breakdown)

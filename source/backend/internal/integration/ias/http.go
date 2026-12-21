@@ -30,6 +30,8 @@ func (h *Handler) Routes(r chi.Router) {
 		Delete("/api/v1/integration/ias", h.remove)
 	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
 		Get("/api/v1/integration/ias/test", h.test)
+	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
+		Get("/api/v1/integration/ias/accounts", h.accounts)
 }
 
 func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
@@ -96,33 +98,65 @@ func writeErr(w http.ResponseWriter, err error) {
 	httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 }
 
-// test mencoba GET /api/v1/company di IAS memakai kredensial perusahaan (DB) atau environment.
-func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.From(r.Context())
-	client := h.client
-	if h.store != nil {
-		c, err := h.store.ClientFor(r.Context(), p.CompanyID)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		client = c
+// clientFor memakai kredensial perusahaan (DB) atau environment.
+func (h *Handler) clientFor(w http.ResponseWriter, r *http.Request) (*Client, bool) {
+	if h.store == nil {
+		return h.client, true
 	}
-	co, err := client.GetCompany(r.Context())
+	p, _ := auth.From(r.Context())
+	c, err := h.store.ClientFor(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return nil, false
+	}
+	return c, true
+}
+
+func writeRemoteErr(w http.ResponseWriter, op string, err error) {
 	if errors.Is(err, ErrNotConfigured) {
 		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-001", "Kredensial IAS belum diatur di server.", nil)
 		return
 	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		slog.Warn(op, "status", apiErr.Status, "body", apiErr.Body)
+		httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
+		return
+	}
+	slog.Warn(op, "err", err)
+	httpx.Error(w, http.StatusBadGateway, "HR-IAS-003", "Gagal terhubung ke IAS.", nil)
+}
+
+// test mencoba GET /api/v1/company di IAS.
+func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
+	client, ok := h.clientFor(w, r)
+	if !ok {
+		return
+	}
+	co, err := client.GetCompany(r.Context())
 	if err != nil {
-		var apiErr *APIError
-		if errors.As(err, &apiErr) {
-			slog.Warn("ias test", "status", apiErr.Status, "body", apiErr.Body)
-			httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
-			return
-		}
-		slog.Warn("ias test", "err", err)
-		httpx.Error(w, http.StatusBadGateway, "HR-IAS-003", "Gagal terhubung ke IAS.", nil)
+		writeRemoteErr(w, "ias test", err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "ok", "company": co})
+}
+
+// accounts mengembalikan akun aktif non-grup IAS untuk pilihan mapping jurnal payroll.
+func (h *Handler) accounts(w http.ResponseWriter, r *http.Request) {
+	client, ok := h.clientFor(w, r)
+	if !ok {
+		return
+	}
+	all, err := client.GetAccounts(r.Context())
+	if err != nil {
+		writeRemoteErr(w, "ias accounts", err)
+		return
+	}
+	items := make([]Account, 0, len(all))
+	for _, a := range all {
+		if a.Active && !a.IsGroup {
+			items = append(items, a)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
 }

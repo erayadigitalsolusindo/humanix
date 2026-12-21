@@ -22,8 +22,7 @@
     { slug: 'playground', title: 'Signature Playground' },
     { slug: 'errors', title: 'Kode Galat' },
     { slug: 'limits', title: 'Batas & Keamanan' },
-    { slug: 'conventions', title: 'Konvensi Data' },
-    { slug: 'khanza', title: 'Integrasi SIMRS Khanza' }
+    { slug: 'conventions', title: 'Konvensi Data' }
   ];
 
   let slug = $derived(page.params.slug ?? '');
@@ -276,12 +275,12 @@
         <p class="eyebrow"><span class="dot"></span> REST API · JSON · HMAC-SHA256</p>
         <h1 class="hero">Eraya HR API<br /><span class="grad">Hubungkan aplikasi Anda dengan data SDM yang aman.</span></h1>
         <p class="lead">
-          Satu API untuk aplikasi lain — SIMRS Khanza, ERP, portal internal — memakai akun Eraya HR untuk login, membaca master karyawan, dan rekap kehadiran.
+          Satu API untuk aplikasi lain memakai akun Eraya HR untuk login, membaca master karyawan & organisasi, rekap kehadiran, serta cuti.
         </p>
         <div class="row">
           <button class="btn-primary" onclick={() => go('quickstart')}>Mulai Cepat</button>
           <button class="btn-outline" onclick={() => go('auth')}>Autentikasi HMAC</button>
-          <button class="btn-outline" onclick={() => go('khanza')}>Integrasi Khanza</button>
+          <button class="btn-outline" onclick={() => go('api/employees')}>Referensi API</button>
         </div>
         <div class="stats">
           <div><b>{total}</b><span>Endpoint</span></div>
@@ -419,68 +418,6 @@
           <li>Field kosong dikirim sebagai string kosong atau <code>null</code>, tidak dihilangkan.</li>
           <li>Galat: <code>{'{ "error": { "code": "...", "message": "...", "details": { "fields": { } } } }'}</code>.</li>
           <li>Data sensitif (NPWP, rekening bank, BPJS, alamat, koordinat GPS, data wajah) tidak tersedia lewat API eksternal.</li>
-        </ul>
-      {:else if slug === 'khanza'}
-        <h1>Integrasi SIMRS Khanza</h1>
-        <p class="lead">Pengguna Khanza login memakai username & kata sandi Eraya HR. Form login Khanza meneruskan isian ke Eraya HR; bila sah, Khanza membuka aplikasinya seperti biasa. Satu akun, satu kata sandi untuk HR dan SIMRS.</p>
-        <h2>Alur</h2>
-        {@render code('kz-flow', 'alur', `Pengguna ──(username + password)──▶ Form login Khanza
-Khanza ──POST /api/ext/v1/auth/login (HMAC)──▶ Eraya HR
-Eraya HR ──200 {account, role, employee}──▶ Khanza → buka menu utama
-Eraya HR ──401/403/429 {error.message}──▶ Khanza → tampilkan pesan`)}
-        <ol class="steps">
-          <li><b>Buat kredensial</b> di Eraya HR: <em>Pengaturan → REST API</em>, nama "SIMRS Khanza", scope <code>auth.login</code> (tambah <code>employees.read</code> bila ingin sinkron data pegawai), isi IP publik jaringan RS.</li>
-          <li><b>Simpan Key ID, Secret, dan Base URL</b> di berkas konfigurasi Khanza (di samping konfigurasi database), bukan di kode sumber.</li>
-          <li><b>Tambahkan kelas</b> <code>ErayaHrClient</code> (tab Java pada contoh di bawah, Java 8, tanpa pustaka tambahan) ke proyek Khanza.</li>
-          <li><b>Di tombol login</b>, panggil <code>/api/ext/v1/auth/login</code>. Status 200 → pengguna sah; cocokkan <code>employee.employee_no</code> (NIP) dengan kode pegawai/user di Khanza untuk menentukan hak akses, lalu lanjutkan proses login Khanza. Status lain → tampilkan <code>error.message</code>.</li>
-          <li><b>Samakan NIP</b>: isi kolom <em>No. Induk</em> karyawan di Eraya HR sama dengan kode pegawai di Khanza, dan tautkan akun HR ke karyawan (email sama) agar <code>employee</code> tidak null.</li>
-        </ol>
-        <h2>Contoh di form login Khanza (Java 8)</h2>
-        {@render code('kz-java', 'Java', `// Dipanggil dari aksi tombol "Login" form login Khanza.
-// HR_BASE_URL, HR_KEY_ID, HR_SECRET dibaca dari berkas konfigurasi Khanza.
-private boolean loginErayaHr(String username, String password) {
-    try {
-        ErayaHrClient hr = new ErayaHrClient(HR_BASE_URL, HR_KEY_ID, HR_SECRET);
-        String body = "{\\"username\\":" + jsonString(username) + ",\\"password\\":" + jsonString(password) + "}";
-        String[] res = hr.request("POST", "/api/ext/v1/auth/login", null, body);
-        if ("200".equals(res[0])) {
-            // res[1] berisi {"authenticated":true,"account":{...},"role":"...","employee":{"employee_no":"PGW001",...}}
-            // Ambil employee.employee_no dengan pustaka JSON yang sudah ada di proyek,
-            // lalu cari user Khanza dengan kode yang sama untuk hak aksesnya.
-            return true;
-        }
-        // 401 = username/kata sandi salah, 403 = bukan anggota perusahaan, 429 = terkunci sementara
-        javax.swing.JOptionPane.showMessageDialog(null, pesanGalat(res[1]));
-    } catch (Exception e) {
-        javax.swing.JOptionPane.showMessageDialog(null, "Server Eraya HR tidak dapat dihubungi: " + e.getMessage());
-    }
-    return false;
-}
-
-// Escape minimal string JSON (kutip, backslash, karakter kontrol).
-static String jsonString(String s) {
-    StringBuilder sb = new StringBuilder("\\"");
-    for (char ch : s.toCharArray()) {
-        if (ch == '"' || ch == '\\\\') sb.append('\\\\').append(ch);
-        else if (ch < 0x20) sb.append(String.format("\\\\u%04x", (int) ch));
-        else sb.append(ch);
-    }
-    return sb.append('"').toString();
-}
-
-// Ambil error.message dari body galat tanpa pustaka JSON.
-static String pesanGalat(String json) {
-    java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\"message\\"\\\\s*:\\\\s*\\"([^\\"]*)\\"").matcher(json);
-    return m.find() ? m.group(1) : "Login gagal.";
-}`)}
-        <h2>Kelas klien & endpoint login</h2>
-        {@render langCode('kz-login', { method: 'POST', path: '/api/ext/v1/auth/login', body: { username: 'PGW001', password: 'RahasiaPegawai1!' } })}
-        <h2>Catatan keamanan</h2>
-        <ul class="list">
-          <li>Khanza berjalan di banyak PC, sehingga secret ikut tersimpan di tiap PC. Batasi risikonya: scope hanya <code>auth.login</code>, isi IP allowlist dengan IP publik RS, dan ganti secret bila ada PC yang hilang/keluar.</li>
-          <li>Wajib HTTPS: kata sandi pengguna dikirim di body.</li>
-          <li>Tentukan perilaku saat Eraya HR tidak bisa dihubungi: tolak login (paling aman) atau sementara jatuh ke login lokal Khanza.</li>
-          <li>Endpoint ini memverifikasi kredensial, bukan berbagi sesi: login di aplikasi web Eraya HR tidak otomatis membuka sesi di Khanza desktop. Pengguna cukup memakai username & kata sandi yang sama.</li>
         </ul>
       {:else}
         <h1>Halaman tidak ditemukan</h1>

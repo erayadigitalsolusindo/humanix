@@ -102,7 +102,7 @@ func ageAt(birth, at time.Time) int {
 // isDeductionKind: kind breakdown yang memotong take home pay.
 func isDeductionKind(kind string) bool {
 	switch kind {
-	case "earning", "overtime", "reimbursement", "bpjs_company":
+	case "earning", "overtime", "reimbursement", "bpjs_company", "tax_dtp":
 		return false
 	}
 	return true

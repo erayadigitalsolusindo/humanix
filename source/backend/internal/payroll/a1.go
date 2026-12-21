@@ -36,7 +36,8 @@ type A1Slip struct {
 	Net          int64     `json:"net"`
 	PKP          int64     `json:"pkp"`
 	PPhTerutang  int64     `json:"pph_terutang"`
-	PPhWithheld  int64     `json:"pph_withheld"`
+	PPhWithheld  int64     `json:"pph_withheld"` // termasuk PPh 21 DTP
+	PPhDTP       int64     `json:"pph_dtp"`      // PPh 21 ditanggung pemerintah`
 	NetPay       int64     `json:"net_pay"`
 }
 
@@ -69,7 +70,7 @@ func (s *Service) ensureA1Numbers(ctx context.Context, companyID, accountID uuid
 		// Karyawan dengan payroll final tahun ini.
 		rows, err := tx.Query(ctx, `SELECT DISTINCT i.employee_id, e.name
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id JOIN employees e ON e.id=i.employee_id
-			WHERE i.company_id=$1 AND r.status='finalized' AND substr(r.period,1,4)=$2::text
+			WHERE i.company_id=$1 AND r.status='finalized' AND i.tax_type='pph21' AND substr(r.period,1,4)=$2::text
 			  AND NOT EXISTS (SELECT 1 FROM payroll_a1_slips s WHERE s.company_id=$1 AND s.tax_year=$2::int AND s.employee_id=i.employee_id)
 			ORDER BY e.name`, companyID, year)
 		if err != nil {
@@ -127,11 +128,11 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 		rows, err := tx.Query(ctx, `SELECT i.employee_id, COALESCE(MAX(e.name), MAX(i.employee_name)), COALESCE(MAX(e.nik),''), COALESCE(MAX(e.npwp),''), COALESCE(MAX(i.ptkp_status),''),
 				COALESCE(SUM(CASE WHEN r.run_type='monthly' THEN 1 ELSE 0 END),0),
 				COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.bpjs_premium),0), COALESCE(SUM(i.pension_deduction),0),
-				COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0), COALESCE(MAX(s.number),'')
+				COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0), COALESCE(MAX(s.number),''), COALESCE(SUM(i.pph_dtp),0)
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 			LEFT JOIN employees e ON e.id=i.employee_id
 			LEFT JOIN payroll_a1_slips s ON s.company_id=i.company_id AND s.employee_id=i.employee_id AND s.tax_year=$2::int
-			WHERE i.company_id=$1 AND r.status='finalized' AND substr(r.period,1,4)=$2::text
+			WHERE i.company_id=$1 AND r.status='finalized' AND i.tax_type='pph21' AND substr(r.period,1,4)=$2::text
 			GROUP BY i.employee_id ORDER BY 2`, companyID, year)
 		if err != nil {
 			return err
@@ -140,14 +141,15 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 		for rows.Next() {
 			var slip A1Slip
 			var name, nik, npwp, ptkp, number string
-			var gross, premium, pension, withheld, netPay int64
+			var gross, premium, pension, withheld, netPay, dtp int64
 			var months int
 			var empID uuid.UUID
-			if err := rows.Scan(&empID, &name, &nik, &npwp, &ptkp, &months, &gross, &premium, &pension, &withheld, &netPay, &number); err != nil {
+			if err := rows.Scan(&empID, &name, &nik, &npwp, &ptkp, &months, &gross, &premium, &pension, &withheld, &netPay, &number, &dtp); err != nil {
 				return err
 			}
 			slip = a1FromTotals(empID, name, nik, npwp, ptkp, months, gross, premium, pension, withheld, netPay)
 			slip.Number = number
+			slip.PPhDTP = dtp
 			out = append(out, slip)
 		}
 		return rows.Err()
@@ -239,7 +241,12 @@ func renderA1PDF(companyName, companyNPWP, year string, s A1Slip) ([]byte, error
 	row("Penghasilan tidak kena pajak (PTKP)", money.Format(PTKPAnnual(s.PTKPStatus)))
 	row("Penghasilan kena pajak (dibulatkan ribuan)", money.Format(s.PKP))
 	row("PPh Pasal 21 terutang setahun", money.Format(s.PPhTerutang))
-	row("PPh Pasal 21 dipotong (sudah dipotong)", money.Format(s.PPhWithheld))
+	if s.PPhDTP > 0 {
+		row("PPh Pasal 21 dipotong (sudah dipotong)", money.Format(s.PPhWithheld-s.PPhDTP))
+		row("PPh Pasal 21 ditanggung pemerintah (DTP)", money.Format(s.PPhDTP))
+	} else {
+		row("PPh Pasal 21 dipotong (sudah dipotong)", money.Format(s.PPhWithheld))
+	}
 	row("Selisih PPh 21 ("+selisihLabel(s.PPhTerutang-s.PPhWithheld)+")", money.Format(s.PPhTerutang-s.PPhWithheld))
 	pdf.Ln(4)
 	pdf.SetFont("Helvetica", "B", 10)

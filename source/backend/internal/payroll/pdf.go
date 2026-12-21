@@ -29,20 +29,30 @@ func (s *Service) PayslipPDF(ctx context.Context, companyID, itemID uuid.UUID) (
 		}
 		return err
 	})
-	data, err := renderPayslipPDF(companyName, it)
+	layout, err := s.GetPayslipLayout(ctx, companyID)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := renderPayslipPDF(companyName, it, layout)
 	if err != nil {
 		return nil, "", err
 	}
 	return data, payslipFilename(it), nil
 }
 
-// payslipTotalDeductions menjumlahkan potongan di kolom kanan slip (potongan lain + PPh 21).
+// payslipTotalDeductions menjumlahkan potongan di kolom kanan slip (potongan lain + PPh yang dipotong; DTP tidak).
 func payslipTotalDeductions(it Item) int64 {
-	return it.DeductionsTotal + it.PPh21
+	return it.DeductionsTotal + it.PPh21 - it.PPhDTP
 }
 
-// payslipPPhLabel memberi label tarif PPh 21 yang dipakai pada slip.
+// payslipPPhLabel memberi label tarif PPh yang dipakai pada slip.
 func payslipPPhLabel(it Item) string {
+	if it.TaxType == "pph26" {
+		return fmt.Sprintf("PPh 26 (%.2f%%)", it.TERRate)
+	}
+	if it.PPhDTP > 0 {
+		return "PPh 21 (DTP)"
+	}
 	if it.TERRate > 0 {
 		return fmt.Sprintf("PPh 21 (TER %.2f%%)", it.TERRate)
 	}
@@ -105,19 +115,40 @@ func fitText(pdf *fpdf.Fpdf, s string, width float64) string {
 	return strings.TrimSpace(s) + ellipsis
 }
 
-func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
+func renderPayslipPDF(companyName string, it Item, layout PayslipLayout) ([]byte, error) {
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(18, 18, 18)
 	pdf.SetTitle("Slip Gaji "+it.Period+" "+it.EmployeeName, true)
 	pdf.SetCreator("Eraya HR", true)
 	pdf.AddPage()
+	// Kop: logo (tinggi 16 mm) di kiri, nama perusahaan + teks kop di kanannya.
+	x := 18.0
+	if layout.Logo != "" {
+		if w, ok := pdfImage(pdf, "logo", layout.Logo, 18, 18, 16); ok {
+			x = 18 + w + 4
+		}
+	}
+	textW := 174 - (x - 18)
+	pdf.SetXY(x, 18)
 	pdf.SetFont("Helvetica", "B", 16)
-	pdf.Cell(0, 8, fitText(pdf, companyName, 174))
+	pdf.Cell(textW, 8, fitText(pdf, companyName, textW))
 	pdf.Ln(8)
-	pdf.SetFont("Helvetica", "", 10)
 	pdf.SetTextColor(90, 90, 90)
-	pdf.Cell(0, 6, "Slip Gaji Karyawan")
+	if layout.HeaderText != "" {
+		pdf.SetX(x)
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.MultiCell(textW, 4.5, pdfText(layout.HeaderText), "", "L", false)
+	}
+	pdf.SetX(x)
+	pdf.SetFont("Helvetica", "", 10)
+	pdf.Cell(textW, 6, "Slip Gaji Karyawan")
 	pdf.Ln(10)
+	if y := pdf.GetY(); y < 38 {
+		pdf.SetY(38)
+	}
+	pdf.SetDrawColor(200, 200, 200)
+	pdf.Line(18, pdf.GetY()-3, 192, pdf.GetY()-3)
+	pdf.SetDrawColor(0, 0, 0)
 
 	pdf.SetTextColor(0, 0, 0)
 	pdf.SetFont("Helvetica", "B", 11)
@@ -138,6 +169,9 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 		{"Jabatan", it.PositionName},
 		{"Departemen", it.DepartmentName},
 		{"Status PTKP", strings.TrimSpace(it.PTKPStatus + " (TER " + it.TERCategory + ")")},
+	}
+	if it.TaxType == "pph26" {
+		rows[4] = [2]string{"Status pajak", "WNA non-residen (PPh 26)"}
 	}
 	for _, r := range rows {
 		pdf.CellFormat(40, 6, r[0], "", 0, "", false, 0, "")
@@ -173,6 +207,9 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 			bpjsCompany += b.Amount
 			continue
 		}
+		if b.Kind == "tax_dtp" {
+			continue // ditampilkan sebagai catatan di bawah take home pay
+		}
 		label := b.Name
 		if b.Note != "" {
 			label += " (" + b.Note + ")"
@@ -185,7 +222,7 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 			deds = append(deds, l)
 		}
 	}
-	deds = append(deds, line{payslipPPhLabel(it), money.Format(it.PPh21)})
+	deds = append(deds, line{payslipPPhLabel(it), money.Format(it.PPh21 - it.PPhDTP)})
 	n := len(earns)
 	if len(deds) > n {
 		n = len(deds)
@@ -222,9 +259,33 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 		pdf.SetFont("Helvetica", "", 9)
 		pdf.CellFormat(0, 6, "Iuran BPJS ditanggung perusahaan (tidak memotong gaji): "+money.Format(bpjsCompany), "", 1, "L", false, 0, "")
 	}
+	if it.PPhDTP > 0 {
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.CellFormat(0, 6, "PPh 21 ditanggung pemerintah (DTP, tidak memotong gaji): "+money.Format(it.PPhDTP), "", 1, "L", false, 0, "")
+	}
+	if layout.SignerName != "" || layout.Signature != "" {
+		// Blok tanda tangan di kanan bawah.
+		pdf.Ln(8)
+		pdf.SetFont("Helvetica", "", 10)
+		pdf.SetX(122)
+		pdf.Cell(70, 5, fitText(pdf, orDefault(layout.SignerTitle, "Mengetahui,"), 70))
+		pdf.Ln(6)
+		y := pdf.GetY()
+		if layout.Signature != "" {
+			pdfImage(pdf, "signature", layout.Signature, 122, y, 18)
+		}
+		pdf.SetXY(122, y+20)
+		pdf.SetFont("Helvetica", "B", 10)
+		pdf.Cell(70, 5, fitText(pdf, layout.SignerName, 70))
+		pdf.Ln(5)
+	}
 	pdf.Ln(8)
 	pdf.SetFont("Helvetica", "", 8)
 	pdf.SetTextColor(110, 110, 110)
+	if layout.FooterText != "" {
+		pdf.MultiCell(0, 4, pdfText(layout.FooterText), "", "L", false)
+		pdf.Ln(1)
+	}
 	pdf.MultiCell(0, 4, footerText, "", "L", false)
 
 	var buf bytes.Buffer
@@ -232,4 +293,11 @@ func renderPayslipPDF(companyName string, it Item) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func orDefault(s, def string) string {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	return s
 }

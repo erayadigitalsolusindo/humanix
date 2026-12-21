@@ -8,6 +8,8 @@
 
   let email = $state('');
   let password = $state('');
+  let totp = $state('');
+  let needTotp = $state(false);
   let showPass = $state(false);
   let error = $state('');
   let busy = $state(false);
@@ -20,6 +22,7 @@
     token: 'Identitas dari Eraya SSO tidak valid.',
     email: 'Akun Eraya Anda tidak memiliki email.',
     disabled: 'Akun Anda dinonaktifkan. Hubungi admin HR.',
+    unverified: 'Email akun HR Anda belum diverifikasi. Masuk dengan email + sandi, lalu verifikasi email di Profil sebelum memakai Eraya SSO.',
     server: 'Terjadi kesalahan saat masuk dengan Eraya SSO.'
   };
 
@@ -40,9 +43,12 @@
     error = '';
     busy = true;
     try {
-      await auth.login(email, password);
+      await auth.login(email, password, totp);
       await goto('/', { replaceState: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'HR-AUTH-015') {
+        needTotp = true; // akun ber-MFA: minta kode autentikator lalu kirim ulang
+      }
       error = err instanceof ApiError ? err.message : 'Gagal masuk. Coba lagi.';
     } finally {
       busy = false;
@@ -117,6 +123,12 @@
           </div>
         </div>
 
+        {#if needTotp}
+          <div>
+            <label class="label" for="totp">Kode autentikator (6 digit)</label>
+            <input class="input tracking-[0.3em]" id="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" bind:value={totp} required />
+          </div>
+        {/if}
         {#if error}
           <p class="rounded-xl border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-sm text-danger">{error}</p>
         {/if}
@@ -135,7 +147,7 @@
       </a>
 
       <p class="mt-6 text-center text-xs leading-relaxed text-muted">
-        Belum punya akun? Minta undangan ke admin HR.
+        Belum punya akun? Minta undangan email ke admin HR.
       </p>
     </div>
   </div>

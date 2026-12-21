@@ -1,5 +1,5 @@
-// Command worker menjalankan job latar Eraya HR (ekspor async, hitung payroll, retry webhook, pengingat).
-// F0: hanya kerangka + heartbeat; job nyata ditambahkan per modul.
+// Command worker menjalankan job latar Eraya HR per perusahaan: presensi pulang otomatis (tiap 5 menit)
+// pengingat kontrak berakhir lewat email dan carry-over sisa cuti (sepanjang Januari) sekali per hari WIB.
 package main
 
 import (
@@ -10,7 +10,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"eraya-hr/backend/internal/attendance"
 	"eraya-hr/backend/internal/config"
+	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/employee"
+	"eraya-hr/backend/internal/leave"
+	"eraya-hr/backend/internal/notify"
+	"eraya-hr/backend/internal/org"
+	"eraya-hr/backend/internal/platform/clock"
 )
 
 func main() {
@@ -26,16 +36,93 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		slog.Error("worker db", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+	w := newWorker(pool)
+
 	slog.Info("worker started")
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
+		w.tick(ctx, clock.Now())
 		select {
 		case <-ctx.Done():
 			slog.Info("worker stopped")
 			return
 		case <-t.C:
-			slog.Debug("worker heartbeat")
+		}
+	}
+}
+
+type worker struct {
+	pool    *pgxpool.Pool
+	att     *attendance.Service
+	emp     *employee.Service
+	leave   *leave.Service
+	mailer  *notify.Mailer
+	lastDay string // tanggal WIB job harian terakhir dijalankan
+}
+
+func newWorker(pool *pgxpool.Pool) *worker {
+	emp := employee.New(pool)
+	return &worker{pool: pool, att: attendance.New(pool, org.New(pool), emp), emp: emp, leave: leave.New(pool, emp), mailer: notify.NewMailer()}
+}
+
+// companies: tabel direktori (tanpa RLS), dibaca untuk menjalankan job per tenant.
+func (w *worker) companies(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := w.pool.Query(ctx, `SELECT id FROM companies ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// tick menjalankan semua job untuk semua perusahaan; galat satu perusahaan tidak menghentikan yang lain.
+func (w *worker) tick(ctx context.Context, now time.Time) {
+	ids, err := w.companies(ctx)
+	if err != nil {
+		slog.Error("worker companies", "err", err)
+		return
+	}
+	day := now.In(clock.Jakarta()).Format("2006-01-02")
+	daily := day != w.lastDay
+	w.lastDay = day
+	for _, id := range ids {
+		if n, err := w.att.AutoCheckout(ctx, id, now); err != nil {
+			slog.Error("auto checkout", "company_id", id, "err", err)
+		} else if n > 0 {
+			slog.Info("auto checkout", "company_id", id, "closed", n)
+		}
+		if !daily {
+			continue
+		}
+		// Carry-over dihitung ulang tiap hari di Januari agar koreksi cuti tahun lalu yang terlambat ikut terbawa.
+		if local := now.In(clock.Jakarta()); local.Month() == time.January {
+			if n, err := w.leave.ProcessCarryOver(ctx, id, nil, local.Year()-1); err != nil {
+				slog.Error("leave carry over", "company_id", id, "err", err)
+			} else if n > 0 {
+				slog.Info("leave carry over", "company_id", id, "rows", n)
+			}
+		}
+		if w.mailer.Enabled() {
+			if n, err := w.emp.SendContractReminders(ctx, id, now, w.mailer.Send); err != nil {
+				slog.Error("contract reminders", "company_id", id, "err", err)
+			} else if n > 0 {
+				slog.Info("contract reminders", "company_id", id, "contracts", n)
+			}
 		}
 	}
 }

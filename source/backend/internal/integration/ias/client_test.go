@@ -117,3 +117,17 @@ func TestGetCompanyErrors(t *testing.T) {
 		t.Fatalf("harus APIError 401, dapat %v", err)
 	}
 }
+
+func TestGetAccounts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() != "/api/v1/accounts" {
+			t.Errorf("uri = %s", r.URL.RequestURI())
+		}
+		_, _ = w.Write([]byte(`{"accounts":[{"code":"6101","name":"Beban Gaji","class":"expense","is_group":false,"active":true,"currency":"IDR"}]}`))
+	}))
+	defer srv.Close()
+	got, err := New(Config{BaseURL: srv.URL, KeyID: "k", Secret: "s"}).GetAccounts(context.Background())
+	if err != nil || len(got) != 1 || got[0].Code != "6101" || !got[0].Active || got[0].IsGroup {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+}

@@ -18,6 +18,7 @@ import (
 
 	"eraya-hr/backend/internal/announcement"
 	"eraya-hr/backend/internal/approval"
+	"eraya-hr/backend/internal/asset"
 	"eraya-hr/backend/internal/attendance"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/config"
@@ -27,11 +28,13 @@ import (
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/extapi"
 	"eraya-hr/backend/internal/integration/ias"
+	"eraya-hr/backend/internal/kpi"
 	"eraya-hr/backend/internal/leave"
 	"eraya-hr/backend/internal/notify"
 	"eraya-hr/backend/internal/org"
 	"eraya-hr/backend/internal/payroll"
 	"eraya-hr/backend/internal/platform/httpx"
+	"eraya-hr/backend/internal/recruitment"
 	"eraya-hr/backend/internal/tracker"
 )
 
@@ -80,6 +83,8 @@ func run() error {
 	}, cfg.WebBaseURL)
 	authH := auth.NewHandler(authSvc, ssoSvc)
 	dirSvc := directory.New(pool)
+	mailer := notify.NewMailer()
+	dirSvc.SetInviteMailer(mailer.Send, mailer.Enabled(), cfg.WebBaseURL)
 	dirH := directory.NewHandler(dirSvc, authSvc)
 	iasEnv := ias.Config{
 		BaseURL: os.Getenv("IAS_BASE_URL"),
@@ -96,7 +101,8 @@ func run() error {
 	attSvc := attendance.New(pool, orgSvc, empSvc)
 	attSvc.SetFaceKey(cfg.SecretKey)
 	attH := attendance.NewHandler(attSvc, authSvc)
-	mailer := notify.NewMailer()
+	authSvc.SetEmailVerifier(rdb, mailer)
+	authSvc.SetWebBaseURL(cfg.WebBaseURL)
 	leaveSvc := leave.New(pool, empSvc)
 	leaveSvc.SetMailer(mailer)
 	leaveH := leave.NewHandler(leaveSvc, authSvc)
@@ -104,8 +110,11 @@ func run() error {
 	trackerH := tracker.NewHandler(trackerSvc, authSvc)
 	approvalH := approval.NewHandler(approval.New(pool), authSvc)
 	announcementH := announcement.NewHandler(announcement.New(pool), authSvc)
-	extH := extapi.NewHandler(extapi.New(pool, cfg.SecretKey), rdb, authSvc, empSvc, attSvc)
-	dashH := dashboard.NewHandler(attSvc, leaveSvc, authSvc)
+	assetH := asset.NewHandler(asset.New(pool), authSvc)
+	kpiH := kpi.NewHandler(kpi.New(pool), authSvc)
+	recruitmentH := recruitment.NewHandler(recruitment.New(pool, empSvc), authSvc)
+	extH := extapi.NewHandler(extapi.New(pool, cfg.SecretKey), rdb, authSvc, empSvc, attSvc, orgSvc, leaveSvc)
+	dashH := dashboard.NewHandler(attSvc, leaveSvc, empSvc, authSvc)
 	// Koneksi pemilik hanya untuk webhook IAS (tanpa token/tenant); gagal tidak menghentikan API.
 	var ownerPool *pgxpool.Pool
 	if p, err := db.Connect(ctx, cfg.OwnerURL); err == nil {
@@ -127,7 +136,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(pool, authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, announcementH.Routes, extH.Routes, ready),
+		Handler:           httpx.NewRouter(pool, authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

@@ -79,6 +79,8 @@ type Record struct {
 	// Skor kemiripan wajah (cosine SFace) saat masuk/pulang; null = tanpa verifikasi wajah.
 	CheckInFaceScore  *float64 `json:"check_in_face_score"`
 	CheckOutFaceScore *float64 `json:"check_out_face_score"`
+	// CheckOutAuto: jam pulang diisi otomatis oleh worker (karyawan lupa absen pulang).
+	CheckOutAuto bool `json:"check_out_auto"`
 }
 
 type TodayInfo struct {

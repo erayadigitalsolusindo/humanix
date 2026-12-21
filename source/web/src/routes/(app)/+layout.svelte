@@ -16,6 +16,9 @@
   const nav = [
     { href: '/', label: 'Dashboard', icon: 'dashboard' },
     { href: '/employees', label: 'Karyawan', icon: 'users' },
+    { href: '/assets', label: 'Inventaris Aset', icon: 'box' },
+    { href: '/kpi', label: 'KPI', icon: 'target' },
+    { href: '/recruitment', label: 'Rekrutmen', icon: 'briefcase' },
     { href: '/org', label: 'Organisasi', icon: 'building' },
     { href: '/attendance', label: 'Rekap Kehadiran', icon: 'clock' },
     { href: '/tracking', label: 'Live Tracking', icon: 'map' },
@@ -133,11 +136,13 @@
             <Icon name={dark ? 'sun' : 'moon'} />
           </button>
           <div class="mx-1 h-8 w-px bg-line"></div>
-          <span class="avatar">{initials(auth.me.account.name)}</span>
-          <div class="hidden leading-tight sm:block">
-            <p class="text-sm font-semibold">{auth.me.account.name}</p>
-            <p class="text-[11px] text-muted">{auth.me.account.email}</p>
-          </div>
+          <a href="/profile" class="flex items-center gap-2 rounded-lg p-1 hover:bg-surface-2" title="Profil saya">
+            <span class="avatar">{initials(auth.me.account.name)}</span>
+            <div class="hidden leading-tight sm:block">
+              <p class="text-sm font-semibold">{auth.me.account.name}</p>
+              <p class="text-[11px] text-muted">{auth.me.account.email}</p>
+            </div>
+          </a>
           <span class="badge badge-primary ml-2">{auth.me.role}</span>
         </div>
       </header>

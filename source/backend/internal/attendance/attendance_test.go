@@ -97,3 +97,37 @@ func TestPunchOfflineCapturedAt(t *testing.T) {
 		t.Errorf("punchTime online source = %q", src)
 	}
 }
+
+func TestAutoCheckoutTimes(t *testing.T) {
+	jak, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Skip("zona Asia/Jakarta tidak tersedia")
+	}
+	st := Settings{AutoCheckoutGraceMinutes: 60, MaxWorkHours: 12}
+	in := time.Date(2026, 12, 19, 8, 0, 0, 0, jak)
+	sh := &org.Shift{EndTime: "17:00"}
+	out, dl := autoCheckoutTimes("2026-12-19", in, sh, st)
+	if !out.Equal(time.Date(2026, 12, 19, 17, 0, 0, 0, jak)) || !dl.Equal(time.Date(2026, 12, 19, 18, 0, 0, 0, jak)) {
+		t.Fatalf("shift: out=%v deadline=%v", out, dl)
+	}
+	// Shift malam lewat tengah malam: akhir shift di hari berikutnya.
+	night := &org.Shift{EndTime: "06:00", CrossesMidnight: true}
+	in = time.Date(2026, 12, 19, 22, 0, 0, 0, jak)
+	out, _ = autoCheckoutTimes("2026-12-19", in, night, st)
+	if !out.Equal(time.Date(2026, 12, 20, 6, 0, 0, 0, jak)) {
+		t.Fatalf("shift malam: out=%v", out)
+	}
+	// Tanpa shift: masuk + 12 jam.
+	in = time.Date(2026, 12, 19, 9, 0, 0, 0, jak)
+	out, dl = autoCheckoutTimes("2026-12-19", in, nil, st)
+	if !out.Equal(in.Add(12*time.Hour)) || !dl.Equal(out) {
+		t.Fatalf("tanpa shift: out=%v deadline=%v", out, dl)
+	}
+	// Batas jam kerja memotong shift yang lebih panjang.
+	st.MaxWorkHours = 4
+	in = time.Date(2026, 12, 19, 8, 0, 0, 0, jak)
+	out, dl = autoCheckoutTimes("2026-12-19", in, sh, st)
+	if !out.Equal(in.Add(4*time.Hour)) || !dl.Equal(out) {
+		t.Fatalf("batas jam kerja: out=%v deadline=%v", out, dl)
+	}
+}

@@ -14,6 +14,7 @@
     pending_leave_requests: number;
     pending_attendance_corrections: number;
     pending_total: number;
+    expiring_contracts: { id: string; employee_name: string; employee_no: string; contract_no: string; end_date: string; days_left: number }[];
   };
 
   let me = $derived(auth.me);
@@ -75,6 +76,26 @@
       <p class="text-sm text-muted">{sum.pending_leave_requests} cuti · {sum.pending_attendance_corrections} koreksi</p>
     </div>
   </div>
+  {#if sum.expiring_contracts?.length}
+    <div class="card card-pad mt-4">
+      <p class="card-title">Kontrak berakhir dalam 30 hari</p>
+      <div class="table-wrap mt-3">
+        <table class="table">
+          <thead><tr><th>Karyawan</th><th>Kontrak</th><th>Berakhir</th><th>Sisa</th></tr></thead>
+          <tbody>
+            {#each sum.expiring_contracts as c (c.id)}
+              <tr>
+                <td><a class="font-medium hover:text-primary" href="/employees">{c.employee_name}</a> <span class="text-xs text-muted">{c.employee_no}</span></td>
+                <td>{c.contract_no}</td>
+                <td class="whitespace-nowrap">{c.end_date}</td>
+                <td><span class="badge {c.days_left <= 7 ? 'badge-danger' : 'badge-warning'}">{c.days_left} hari</span></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {/if}
 {:else if !error}
   <p class="mt-6 text-sm text-muted">Memuat ringkasan…</p>
 {/if}

@@ -93,3 +93,18 @@ func TestDisabledWithoutSMTPAddr(t *testing.T) {
 		t.Fatalf("harus ErrDisabled, dapat %v", err)
 	}
 }
+
+func TestNewMailerSMTPHost(t *testing.T) {
+	t.Setenv("SMTP_ADDR", "localhost:1027")
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("SMTP_PORT", "")
+	t.Setenv("SMTP_FROM", `"HR <hr@example.com>"`)
+	t.Setenv("SMTP_USER", "hr@example.com")
+	m := NewMailer()
+	if m.addr != "smtp.example.com:587" || m.user != "hr@example.com" {
+		t.Fatalf("addr=%q user=%q", m.addr, m.user)
+	}
+	if name, addr := m.fromParts(); name != "HR" || addr != "hr@example.com" {
+		t.Fatalf("from = %q <%s>", name, addr)
+	}
+}

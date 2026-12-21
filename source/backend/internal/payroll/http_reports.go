@@ -1,101 +1,28 @@
 package payroll
 
 import (
-	"encoding/csv"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/xuri/excelize/v2"
 
 	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/platform/httpx"
+	"eraya-hr/backend/internal/platform/table"
 )
 
 func writeCSV(w http.ResponseWriter, filename string, header []string, rows [][]string) {
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-	w.WriteHeader(http.StatusOK)
-	cw := csv.NewWriter(w)
-	_ = cw.Write(header)
-	for _, r := range rows {
-		_ = cw.Write(r)
-	}
-	cw.Flush()
+	table.WriteCSV(w, filename, header, rows)
 }
 
 // writeTable menulis laporan sebagai CSV atau, bila format "xlsx", sebagai lembar Excel (filename .csv diganti .xlsx).
 func writeTable(w http.ResponseWriter, format, filename string, header []string, rows [][]string) {
-	if format != "xlsx" {
-		writeCSV(w, filename, header, rows)
-		return
-	}
-	data, err := xlsxBytes(header, rows)
-	if err != nil {
+	if err := table.Write(w, format, filename, header, rows); err != nil {
 		writeErr(w, err)
-		return
 	}
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+strings.TrimSuffix(filename, ".csv")+`.xlsx"`)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
-}
-
-func xlsxBytes(header []string, rows [][]string) ([]byte, error) {
-	f := excelize.NewFile()
-	defer f.Close()
-	sheet := f.GetSheetName(0)
-	sw, err := f.NewStreamWriter(sheet)
-	if err != nil {
-		return nil, err
-	}
-	bold, err := f.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}})
-	if err != nil {
-		return nil, err
-	}
-	head := make([]any, len(header))
-	for i, h := range header {
-		head[i] = excelize.Cell{StyleID: bold, Value: h}
-	}
-	if err := sw.SetRow("A1", head); err != nil {
-		return nil, err
-	}
-	for i, r := range rows {
-		cells := make([]any, len(r))
-		for j, v := range r {
-			cells[j] = xlsxValue(v)
-		}
-		cell, _ := excelize.CoordinatesToCellName(1, i+2)
-		if err := sw.SetRow(cell, cells); err != nil {
-			return nil, err
-		}
-	}
-	if err := sw.Flush(); err != nil {
-		return nil, err
-	}
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// xlsxValue: angka ditulis sebagai angka agar bisa dijumlah di Excel. Teks berawalan 0 (NPWP, nomor)
-// atau lebih dari 15 karakter (batas presisi Excel) tetap teks.
-func xlsxValue(v string) any {
-	if v == "" || len(v) > 15 || (len(v) > 1 && v[0] == '0' && v[1] != '.') {
-		return v
-	}
-	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-		return n
-	}
-	if f, err := strconv.ParseFloat(v, 64); err == nil && !strings.ContainsAny(v, "eEnN") {
-		return f
-	}
-	return v
 }
 
 func int64s(v int64) string { return strconv.FormatInt(v, 10) }
@@ -141,9 +68,9 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 		if export {
 			rows := make([][]string, 0, len(items))
 			for _, it := range items {
-				rows = append(rows, []string{it.Period, it.RunType, it.RunNo, it.IASStatus, strconv.Itoa(it.Items), int64s(it.Gross), int64s(it.Deduction), int64s(it.PPh), int64s(it.Net)})
+				rows = append(rows, []string{it.Period, it.RunType, it.RunNo, it.IASStatus, strconv.Itoa(it.Items), int64s(it.Gross), int64s(it.Deduction), int64s(it.PPh), int64s(it.PPh26), int64s(it.Net)})
 			}
-			h.writeReport(w, r, format, "laporan-ringkasan-gaji-"+year+".csv", "Laporan Ringkasan Gaji", []string{"periode", "jenis", "run_no", "ias_status", "karyawan", "bruto", "potongan", "pph21", "bersih"}, rows, []int{5, 6, 7, 8})
+			h.writeReport(w, r, format, "laporan-ringkasan-gaji-"+year+".csv", "Laporan Ringkasan Gaji", []string{"periode", "jenis", "run_no", "ias_status", "karyawan", "bruto", "potongan", "pph21", "pph26", "bersih"}, rows, []int{5, 6, 7, 8, 9})
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
@@ -156,9 +83,9 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 		if export {
 			rows := make([][]string, 0, len(items))
 			for _, it := range items {
-				rows = append(rows, []string{it.Department, strconv.Itoa(it.Employees), int64s(it.Gross), int64s(it.PPh), int64s(it.Net)})
+				rows = append(rows, []string{it.Department, strconv.Itoa(it.Employees), int64s(it.Gross), int64s(it.PPh), int64s(it.PPh26), int64s(it.Net)})
 			}
-			h.writeReport(w, r, format, "laporan-per-departemen-"+year+".csv", "Laporan Gaji per Departemen", []string{"departemen", "karyawan", "bruto", "pph21", "bersih"}, rows, []int{2, 3, 4})
+			h.writeReport(w, r, format, "laporan-per-departemen-"+year+".csv", "Laporan Gaji per Departemen", []string{"departemen", "karyawan", "bruto", "pph21", "pph26", "bersih"}, rows, []int{2, 3, 4, 5})
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
@@ -171,9 +98,9 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 		if export {
 			rows := make([][]string, 0, len(items))
 			for _, it := range items {
-				rows = append(rows, []string{it.EmployeeName, it.NPWP, it.PTKPStatus, int64s(it.Gross), int64s(it.PPh), int64s(it.Net)})
+				rows = append(rows, []string{it.EmployeeName, it.NPWP, it.PTKPStatus, it.TaxType, int64s(it.Gross), int64s(it.PPh), int64s(it.PPhDTP), int64s(it.Net)})
 			}
-			h.writeReport(w, r, format, "rekap-pph21-"+year+".csv", "Rekap PPh 21 per Karyawan", []string{"nama", "npwp", "ptkp", "bruto", "pph21", "bersih"}, rows, []int{3, 4, 5})
+			h.writeReport(w, r, format, "rekap-pph21-"+year+".csv", "Rekap PPh 21/26 per Karyawan", []string{"nama", "npwp", "ptkp", "jenis", "bruto", "pph", "pph_dtp", "bersih"}, rows, []int{4, 5, 6, 7})
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
@@ -216,9 +143,9 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 		if export {
 			rows := make([][]string, 0, len(items))
 			for _, it := range items {
-				rows = append(rows, []string{it.Period, strconv.Itoa(it.Items), int64s(it.Gross), int64s(it.PPh), int64s(it.Net), int64s(it.BPJS)})
+				rows = append(rows, []string{it.Period, strconv.Itoa(it.Items), int64s(it.Gross), int64s(it.PPh), int64s(it.PPh26), int64s(it.Net), int64s(it.BPJS)})
 			}
-			h.writeReport(w, r, format, "biaya-tenaga-kerja-"+year+".csv", "Biaya Tenaga Kerja per Bulan", []string{"periode", "karyawan", "bruto", "pph21", "bersih", "bpjs_perusahaan"}, rows, []int{2, 3, 4, 5})
+			h.writeReport(w, r, format, "biaya-tenaga-kerja-"+year+".csv", "Biaya Tenaga Kerja per Bulan", []string{"periode", "karyawan", "bruto", "pph21", "pph26", "bersih", "bpjs_perusahaan"}, rows, []int{2, 3, 4, 5, 6})
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
@@ -430,9 +357,9 @@ func (h *Handler) a1CSV(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, []string{
 			it.Number, it.EmployeeName, it.NPWP, it.PTKPStatus, strconv.Itoa(it.Months),
 			int64s(it.BPJSPremium), int64s(it.Gross), int64s(it.BiayaJabatan), int64s(it.Pension), int64s(it.Net), int64s(it.PKP),
-			int64s(it.PPhTerutang), int64s(it.PPhWithheld), int64s(it.NetPay),
+			int64s(it.PPhTerutang), int64s(it.PPhWithheld), int64s(it.PPhDTP), int64s(it.NetPay),
 		})
 	}
 	writeTable(w, r.URL.Query().Get("format"), "1721-A1-"+year+".csv",
-		[]string{"nomor", "nama", "npwp", "ptkp", "bulan", "premi_bpjs", "bruto", "biaya_jabatan", "iuran_jht_jp", "neto", "pkp", "pph_terutang", "pph_dipotong", "take_home_pay"}, rows)
+		[]string{"nomor", "nama", "npwp", "ptkp", "bulan", "premi_bpjs", "bruto", "biaya_jabatan", "iuran_jht_jp", "neto", "pkp", "pph_terutang", "pph_dipotong", "pph_dtp", "take_home_pay"}, rows)
 }

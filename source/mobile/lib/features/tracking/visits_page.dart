@@ -57,15 +57,17 @@ class _VisitsPageState extends State<VisitsPage> {
   bool get _working => Session.punch.value == Punch.checkOut || Session.punch.value == Punch.onBreak;
 
   Future<void> _load() async {
+    final syncErr = AttendanceRepository.visitSyncError;
+    if (syncErr != null) AttendanceRepository.visitSyncError = null;
     try {
       final r = await Future.wait([_repo.activeTrackingSession(), _repo.clients()]);
       final sess = r[0] is Map ? (r[0] as Map).cast<String, dynamic>() : null;
       var visits = <Map<String, dynamic>>[];
       if (sess != null) {
         try {
-          visits = await _repo.sessionVisits('${sess['id']}');
+          visits = await _repo.myVisits(sessionId: '${sess['id']}');
         } catch (_) {
-          // Rute belum tersedia (offline); tampilkan data kosong.
+          // Kunjungan belum tersedia (offline); tampilkan data kosong.
         }
       }
       final clients = (r[1] as List)
@@ -78,7 +80,7 @@ class _VisitsPageState extends State<VisitsPage> {
         _clients = clients;
         _visits = visits;
         if (_clientId == null && clients.isNotEmpty) _clientId = '${clients.first['id']}';
-        _error = null;
+        _error = syncErr;
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -87,16 +89,16 @@ class _VisitsPageState extends State<VisitsPage> {
     }
   }
 
-  Future<void> _run(Future<void> Function() f, [String? ok]) async {
+  Future<void> _run(Future<String?> Function() f, [String? ok]) async {
     setState(() {
       _busy = true;
       _error = null;
       _message = null;
     });
     try {
-      await f();
+      final res = await f();
       await _load();
-      if (mounted && ok != null) setState(() => _message = ok);
+      if (mounted && (res ?? ok) != null) setState(() => _message = res ?? ok);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -111,6 +113,7 @@ class _VisitsPageState extends State<VisitsPage> {
     if (id == null) {
       throw ApiException(0, 'HR-NET-001', 'Gagal memulai sesi live tracking. Periksa koneksi internet.');
     }
+    return null;
   }, 'Sesi live tracking dimulai.');
 
   Future<void> _startVisit() async {
@@ -118,6 +121,13 @@ class _VisitsPageState extends State<VisitsPage> {
     if (cid == null || cid.isEmpty) {
       setState(() => _error = 'Pilih klien dulu.');
       return;
+    }
+    var clientName = '';
+    for (final c in _clients) {
+      if ('${c['id']}' == cid) {
+        clientName = '${c['name'] ?? ''}';
+        break;
+      }
     }
     await _run(() async {
       double? lat;
@@ -131,12 +141,26 @@ class _VisitsPageState extends State<VisitsPage> {
       } catch (_) {
         // Lokasi opsional; kunjungan tetap tercatat.
       }
-      await _repo.startVisit(cid, latitude: lat, longitude: lng, notes: _notes.text.trim());
+      final res = await _repo.startVisit(
+        cid,
+        clientName: clientName,
+        latitude: lat,
+        longitude: lng,
+        notes: _notes.text.trim(),
+      );
       _notes.clear();
+      return res['queued'] == true
+          ? 'Kunjungan disimpan offline dan dikirim otomatis saat online.'
+          : null;
     }, 'Kunjungan dimulai.');
   }
 
-  Future<void> _endVisit(String id) => _run(() => _repo.endVisit(id), 'Kunjungan selesai.');
+  Future<void> _endVisit(String id) => _run(() async {
+    final res = await _repo.endVisit(id);
+    return res['queued'] == true
+        ? 'Akhir kunjungan disimpan offline dan dikirim otomatis saat online.'
+        : null;
+  }, 'Kunjungan selesai.');
 
   String _elapsed(Map<String, dynamic> visit) {
     final start = parseLocal(visit['arrived_at']) ?? DateTime.now();
@@ -220,7 +244,9 @@ class _VisitsPageState extends State<VisitsPage> {
                       ],
                     ),
                   ),
-                  const StatusPill(StatusKind.ok, 'Aktif'),
+                  session['offline'] == true
+                      ? const StatusPill(StatusKind.warn, 'Offline')
+                      : const StatusPill(StatusKind.ok, 'Aktif'),
                 ],
               ),
             ),
@@ -244,6 +270,10 @@ class _VisitsPageState extends State<VisitsPage> {
                       '${'${open['notes'] ?? ''}'.isNotEmpty ? ' · ${open['notes']}' : ''}',
                       style: mutedSm(context),
                     ),
+                    if (open['pending'] == true) ...[
+                      const SizedBox(height: 8),
+                      const StatusPill(StatusKind.warn, 'Menunggu dikirim'),
+                    ],
                     const SizedBox(height: 12),
                     PrimaryButton(
                       'Akhiri kunjungan',
@@ -309,7 +339,9 @@ class _VisitsPageState extends State<VisitsPage> {
                   subtitle:
                       '${timeOf(v['arrived_at'])} – ${v['left_at'] == null ? 'berjalan' : timeOf(v['left_at'])}'
                       '${'${v['notes'] ?? ''}'.isNotEmpty ? ' · ${v['notes']}' : ''}',
-                  trailing: v['left_at'] == null
+                  trailing: v['pending'] == true
+                      ? const StatusPill(StatusKind.warn, 'Menunggu')
+                      : v['left_at'] == null
                       ? StatusPill(StatusKind.ok, _elapsed(v))
                       : Text(
                           '${v['duration_min'] ?? 0} mnt',

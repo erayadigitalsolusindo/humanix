@@ -2,6 +2,8 @@ package attendance
 
 import (
 	"encoding/csv"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -95,12 +97,36 @@ func (h *Handler) endVisit(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id kunjungan tidak valid.", nil)
 		return
 	}
-	item, err := h.svc.EndVisit(r.Context(), p.CompanyID, p.AccountID, id)
+	var in VisitEndInput
+	if err := httpx.Decode(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.EndVisit(r.Context(), p.CompanyID, p.AccountID, id, in)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) myVisits(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var sessionID *uuid.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("session_id")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id sesi tidak valid.", nil)
+			return
+		}
+		sessionID = &id
+	}
+	items, err := h.svc.MyVisits(r.Context(), p.CompanyID, p.AccountID, sessionID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) liveTracking(w http.ResponseWriter, r *http.Request) {

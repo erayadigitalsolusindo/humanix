@@ -170,12 +170,14 @@ func TestCalcMonthlyJPAgeLimit(t *testing.T) {
 	}
 }
 
-func TestXLSXReport(t *testing.T) {
-	if xlsxValue("1500000") != int64(1_500_000) || xlsxValue("2.50") != 2.5 || xlsxValue("012345") != "012345" || xlsxValue("2026-11") != "2026-11" {
-		t.Fatal("konversi sel xlsx salah")
+// PPh 21 bukan pegawai: 50% bruto × Pasal 17, kumulatif per penerima setahun.
+func TestHonorariumTax(t *testing.T) {
+	dpp, tax := honorariumTax(10_000_000, 0)
+	if dpp != 5_000_000 || tax != 250_000 {
+		t.Fatalf("pertama: dpp=%d tax=%d", dpp, tax)
 	}
-	data, err := xlsxBytes([]string{"nama", "bruto"}, [][]string{{"Budi", "1000"}})
-	if err != nil || len(data) < 4 || string(data[:2]) != "PK" {
-		t.Fatalf("xlsx tidak valid: %v", err)
+	// DPP kumulatif 58 jt + 5 jt melewati 60 jt: 2 jt × 5% + 3 jt × 15%.
+	if _, tax := honorariumTax(10_000_000, 58_000_000); tax != 100_000+450_000 {
+		t.Fatalf("lintas lapisan: %d", tax)
 	}
 }

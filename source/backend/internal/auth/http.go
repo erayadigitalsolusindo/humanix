@@ -29,12 +29,21 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/logout", h.logout)
 		r.Get("/sso/start", h.ssoStart)
 		r.Get("/sso/callback", h.ssoCallback)
+		r.Post("/verify-email", h.verifyEmail)
 		r.Group(func(r chi.Router) {
 			r.Use(h.svc.Authenticate)
 			r.Get("/me", h.me)
+			r.Put("/profile", h.updateProfile)
+			r.Put("/password", h.changePassword)
+			r.Post("/email-change", h.requestEmailChange)
+			r.Post("/email-change/confirm", h.confirmEmailChange)
 			r.Post("/switch-company", h.switchCompany)
 			r.Get("/sessions", h.listSessions)
 			r.Delete("/sessions/{id}", h.revokeSession)
+			r.Post("/verify-email/send", h.sendVerification)
+			r.Post("/mfa/setup", h.mfaSetup)
+			r.Post("/mfa/enable", h.mfaToggle(true))
+			r.Post("/mfa/disable", h.mfaToggle(false))
 		})
 	})
 }
@@ -150,6 +159,10 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		fail("email")
 		return
 	}
+	if errors.Is(err, ErrEmailUnverified) {
+		fail("unverified")
+		return
+	}
 	if errors.Is(err, ErrSSODisabled) {
 		fail("disabled")
 		return
@@ -200,6 +213,8 @@ func (h *Handler) revokeSession(w http.ResponseWriter, r *http.Request) {
 type loginInput struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// TOTP: kode 6 digit aplikasi autentikator, wajib bila MFA akun aktif (HR-AUTH-015).
+	TOTP string `json:"totp"`
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -212,9 +227,16 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Email dan kata sandi wajib diisi.", nil)
 		return
 	}
-	pair, err := h.svc.Login(r.Context(), in.Email, in.Password)
+	pair, err := h.svc.LoginMFA(r.Context(), in.Email, in.Password, in.TOTP)
 	if errors.Is(err, ErrBadCredentials) {
 		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", "Email atau kata sandi salah.", nil)
+		return
+	}
+	if errors.Is(err, ErrMFARequired) {
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-015", "Masukkan kode 6 digit dari aplikasi autentikator.", map[string]any{"mfa_required": true})
+		return
+	}
+	if writeMFAErr(w, err) {
 		return
 	}
 	if err != nil {
@@ -279,12 +301,106 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		cid := p.CompanyID
 		companyID = &cid
 	}
+	sec, err := h.svc.Security(r.Context(), p.AccountID)
+	if err != nil {
+		slog.Error("me security", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"account":     acc,
+		"security":    sec,
 		"company_id":  companyID,
 		"role":        p.Role,
 		"permissions": p.PermStrings(),
 	})
+}
+
+func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	var in ProfileInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	acc, err := h.svc.UpdateProfile(r.Context(), p.AccountID, in)
+	if err != nil {
+		writeProfileErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, acc)
+}
+
+func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	var in PasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.ChangePassword(r.Context(), p, in); err != nil {
+		writeProfileErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) requestEmailChange(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	var in EmailChangeInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.RequestEmailChange(r.Context(), p.AccountID, in); err != nil {
+		writeProfileErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"status": "sent", "expires_in": int(emailCodeTTL.Seconds())})
+}
+
+type confirmEmailInput struct {
+	Code string `json:"code"`
+}
+
+func (h *Handler) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	var in confirmEmailInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	acc, err := h.svc.ConfirmEmailChange(r.Context(), p.AccountID, in.Code)
+	if err != nil {
+		writeProfileErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, acc)
+}
+
+func writeProfileErr(w http.ResponseWriter, err error) {
+	var ie *InputError
+	switch {
+	case errors.As(err, &ie):
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Input tidak valid.", map[string]any{"fields": ie.Fields})
+	case errors.Is(err, ErrWrongPassword):
+		httpx.Error(w, http.StatusBadRequest, "HR-AUTH-007", "Kata sandi saat ini salah.", nil)
+	case errors.Is(err, ErrEmailTaken):
+		httpx.Error(w, http.StatusConflict, "HR-AUTH-008", "Email sudah dipakai akun lain.", nil)
+	case errors.Is(err, ErrMailDisabled):
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-AUTH-009", "Pengiriman email belum dikonfigurasi di server.", nil)
+	case errors.Is(err, ErrTooSoon):
+		httpx.Error(w, http.StatusTooManyRequests, "HR-AUTH-012", "Tunggu 1 menit sebelum meminta kode lagi.", nil)
+	case errors.Is(err, ErrCodeInvalid):
+		httpx.Error(w, http.StatusBadRequest, "HR-AUTH-013", "Kode verifikasi salah atau kedaluwarsa.", nil)
+	case errors.Is(err, ErrMailFailed):
+		httpx.Error(w, http.StatusBadGateway, "HR-AUTH-014", "Gagal mengirim email verifikasi. Coba lagi nanti.", nil)
+	case errors.Is(err, ErrBadCredentials):
+		httpx.Error(w, http.StatusNotFound, "HR-AUTH-006", "Akun tidak ditemukan.", nil)
+	default:
+		slog.Error("profile", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+	}
 }
 
 type switchInput struct {
@@ -323,4 +439,85 @@ func (h *Handler) switchCompany(w http.ResponseWriter, r *http.Request) {
 		"expires_in":   int(h.svc.accessTTL.Seconds()),
 		"company_id":   cid,
 	})
+}
+
+// writeMFAErr memetakan galat MFA/verifikasi; false bila bukan galat jenis itu.
+func writeMFAErr(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, ErrMFAInvalid):
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-016", "Kode autentikator salah atau sudah dipakai.", nil)
+	case errors.Is(err, ErrMFALocked):
+		httpx.Error(w, http.StatusTooManyRequests, "HR-AUTH-017", "Terlalu banyak kode salah. Coba lagi 15 menit lagi.", nil)
+	case errors.Is(err, ErrMFAState):
+		httpx.Error(w, http.StatusConflict, "HR-AUTH-018", "Status MFA tidak sesuai (mulai penyiapan dulu, atau MFA sudah aktif).", nil)
+	case errors.Is(err, ErrVerifyInvalid):
+		httpx.Error(w, http.StatusBadRequest, "HR-AUTH-019", "Tautan verifikasi tidak valid atau kedaluwarsa.", nil)
+	default:
+		return false
+	}
+	return true
+}
+
+func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.VerifyEmail(r.Context(), in.Token); err != nil {
+		if !writeMFAErr(w, err) {
+			writeProfileErr(w, err)
+		}
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "verified"})
+}
+
+func (h *Handler) sendVerification(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	if err := h.svc.SendEmailVerification(r.Context(), p.AccountID); err != nil {
+		writeProfileErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
+func (h *Handler) mfaSetup(w http.ResponseWriter, r *http.Request) {
+	p, _ := From(r.Context())
+	res, err := h.svc.SetupMFA(r.Context(), p.AccountID)
+	if err != nil {
+		if !writeMFAErr(w, err) {
+			writeProfileErr(w, err)
+		}
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) mfaToggle(enable bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := From(r.Context())
+		var in struct {
+			Code string `json:"code"`
+		}
+		if err := httpx.Decode(r, &in); err != nil {
+			httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+			return
+		}
+		var err error
+		if enable {
+			err = h.svc.EnableMFA(r.Context(), p.AccountID, in.Code)
+		} else {
+			err = h.svc.DisableMFA(r.Context(), p.AccountID, in.Code)
+		}
+		if err != nil {
+			if !writeMFAErr(w, err) {
+				writeProfileErr(w, err)
+			}
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]bool{"mfa_enabled": enable})
+	}
 }

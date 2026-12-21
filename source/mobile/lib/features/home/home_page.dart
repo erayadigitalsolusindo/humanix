@@ -84,6 +84,8 @@ class _HomePageState extends State<HomePage> {
       }
     }
 
+    // Kirim antrean kunjungan offline (bila ada) tanpa menahan muat beranda.
+    unawaited(AttendanceRepository(_api).syncVisits().catchError((_) {}));
     final results = await Future.wait([
       safe(AttendanceRepository(_api).today()),
       safe(_api.get('/api/mobile/v1/me/attendance')),
@@ -116,8 +118,10 @@ class _HomePageState extends State<HomePage> {
       _pending = results[9] as int;
       _error =
           AttendanceRepository.syncError ??
+          AttendanceRepository.visitSyncError ??
           (results[0] == null && results[1] == null ? 'Sebagian data gagal dimuat. Tarik untuk memuat ulang.' : null);
       AttendanceRepository.syncError = null;
+      AttendanceRepository.visitSyncError = null;
     });
   }
 

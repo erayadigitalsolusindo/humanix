@@ -12,6 +12,7 @@ var (
 	ErrNotFound  = errors.New("karyawan tidak ditemukan")
 	ErrConflict  = errors.New("data karyawan sudah ada")
 	ErrNotLinked = errors.New("akun belum tertaut ke data karyawan")
+	ErrInactive  = errors.New("karyawan nonaktif")
 )
 
 type InputError struct{ Fields map[string]string }
@@ -19,41 +20,45 @@ type InputError struct{ Fields map[string]string }
 func (e *InputError) Error() string { return "input tidak valid" }
 
 type Employee struct {
-	ID                  uuid.UUID  `json:"id"`
-	EmployeeNo          string     `json:"employee_no"`
-	NIK                 string     `json:"nik,omitempty"`
-	Name                string     `json:"name"`
-	Email               string     `json:"email,omitempty"`
-	Phone               string     `json:"phone,omitempty"`
-	Address             string     `json:"address,omitempty"`
-	BirthPlace          string     `json:"birth_place,omitempty"`
-	BirthDate           *string    `json:"birth_date,omitempty"`
-	Gender              string     `json:"gender,omitempty"`
-	MaritalStatus       string     `json:"marital_status,omitempty"`
-	PTKPStatus          string     `json:"ptkp_status,omitempty"`
-	NPWP                string     `json:"npwp,omitempty"`
-	BPJSKesehatan       string     `json:"bpjs_kesehatan,omitempty"`
-	BPJSKetenagakerjaan string     `json:"bpjs_ketenagakerjaan,omitempty"`
-	BankName            string     `json:"bank_name,omitempty"`
-	BankAccountNo       string     `json:"bank_account_no,omitempty"`
-	BankAccountName     string     `json:"bank_account_name,omitempty"`
-	BranchID            *uuid.UUID `json:"branch_id"`
-	DepartmentID        *uuid.UUID `json:"department_id"`
-	PositionID          *uuid.UUID `json:"position_id"`
-	ShiftID             *uuid.UUID `json:"shift_id"`
-	SupervisorID        *uuid.UUID `json:"supervisor_id"`
-	DepartmentName      string     `json:"department_name,omitempty"`
-	PositionName        string     `json:"position_name,omitempty"`
-	BranchName          string     `json:"branch_name,omitempty"`
-	ShiftName           string     `json:"shift_name,omitempty"`
-	EmploymentStatus    string     `json:"employment_status"`
-	JoinDate            string     `json:"join_date"`
-	EndDate             *string    `json:"end_date,omitempty"`
-	Status              string     `json:"status"`
-	AccountID           *uuid.UUID `json:"account_id"`
-	WorkAnywhere        bool       `json:"work_anywhere"`
-	DeviceBoundAt       *time.Time `json:"device_bound_at"`
-	CreatedAt           time.Time  `json:"created_at"`
+	ID                  uuid.UUID `json:"id"`
+	EmployeeNo          string    `json:"employee_no"`
+	NIK                 string    `json:"nik,omitempty"`
+	Name                string    `json:"name"`
+	Email               string    `json:"email,omitempty"`
+	Phone               string    `json:"phone,omitempty"`
+	Address             string    `json:"address,omitempty"`
+	BirthPlace          string    `json:"birth_place,omitempty"`
+	BirthDate           *string   `json:"birth_date,omitempty"`
+	Gender              string    `json:"gender,omitempty"`
+	MaritalStatus       string    `json:"marital_status,omitempty"`
+	PTKPStatus          string    `json:"ptkp_status,omitempty"`
+	NPWP                string    `json:"npwp,omitempty"`
+	BPJSKesehatan       string    `json:"bpjs_kesehatan,omitempty"`
+	BPJSKetenagakerjaan string    `json:"bpjs_ketenagakerjaan,omitempty"`
+	BankName            string    `json:"bank_name,omitempty"`
+	BankAccountNo       string    `json:"bank_account_no,omitempty"`
+	BankAccountName     string    `json:"bank_account_name,omitempty"`
+	// Status pajak (HR-PR-05): non_resident = PPh 26 dengan tarif pph26_rate; pph21_dtp = PPh 21 ditanggung pemerintah.
+	TaxResidency     string     `json:"tax_residency"`
+	PPh26Rate        float64    `json:"pph26_rate"`
+	PPh21DTP         bool       `json:"pph21_dtp"`
+	BranchID         *uuid.UUID `json:"branch_id"`
+	DepartmentID     *uuid.UUID `json:"department_id"`
+	PositionID       *uuid.UUID `json:"position_id"`
+	ShiftID          *uuid.UUID `json:"shift_id"`
+	SupervisorID     *uuid.UUID `json:"supervisor_id"`
+	DepartmentName   string     `json:"department_name,omitempty"`
+	PositionName     string     `json:"position_name,omitempty"`
+	BranchName       string     `json:"branch_name,omitempty"`
+	ShiftName        string     `json:"shift_name,omitempty"`
+	EmploymentStatus string     `json:"employment_status"`
+	JoinDate         string     `json:"join_date"`
+	EndDate          *string    `json:"end_date,omitempty"`
+	Status           string     `json:"status"`
+	AccountID        *uuid.UUID `json:"account_id"`
+	WorkAnywhere     bool       `json:"work_anywhere"`
+	DeviceBoundAt    *time.Time `json:"device_bound_at"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 type EmployeeInput struct {
@@ -86,6 +91,12 @@ type EmployeeInput struct {
 }
 
 // BankInput: rekening bank karyawan untuk ekspor transfer gaji.
+type TaxInput struct {
+	TaxResidency string  `json:"tax_residency"`
+	PPh26Rate    float64 `json:"pph26_rate"`
+	PPh21DTP     bool    `json:"pph21_dtp"`
+}
+
 type BankInput struct {
 	BankName        string `json:"bank_name"`
 	BankAccountNo   string `json:"bank_account_no"`
@@ -100,7 +111,9 @@ type Contract struct {
 	StartDate    string    `json:"start_date"`
 	EndDate      *string   `json:"end_date"`
 	Notes        string    `json:"notes,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	// HasAttachment: ada lampiran PDF kontrak (isi lewat endpoint .../attachment).
+	HasAttachment bool      `json:"has_attachment"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type ContractInput struct {
@@ -109,6 +122,16 @@ type ContractInput struct {
 	StartDate    string `json:"start_date"`
 	EndDate      string `json:"end_date"`
 	Notes        string `json:"notes"`
+	// Attachment: PDF kontrak sebagai data URL (data:application/pdf;base64,...), opsional.
+	Attachment string `json:"attachment"`
+}
+
+// ExpiringContract: kontrak terakhir karyawan aktif yang berakhir dalam rentang pengingat.
+type ExpiringContract struct {
+	Contract
+	EmployeeName string `json:"employee_name"`
+	EmployeeNo   string `json:"employee_no"`
+	DaysLeft     int    `json:"days_left"`
 }
 
 type ListFilter struct {

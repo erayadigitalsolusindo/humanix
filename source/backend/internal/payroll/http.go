@@ -13,6 +13,7 @@ import (
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/integration/ias"
+	"eraya-hr/backend/internal/platform/clock"
 	"eraya-hr/backend/internal/platform/httpx"
 )
 
@@ -53,10 +54,15 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-runs/{id}/calculate", h.calculate)
 		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/finalize", h.finalize)
 		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/post-to-ias", h.postToIAS)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/cancel", h.cancelRun)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/retry-reversal", h.retryReversal)
 		r.With(auth.Require("payroll", "view")).Post("/api/v1/payroll-runs/{id}/refresh-ias", h.refreshIAS)
 		// Ekspor transfer bank run final (JSON pratinjau; format=csv|xlsx berkas siap unggah ke bank).
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}/bank-transfer", h.bankTransfer)
 		// Kas kecil (petty cash).
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/honorarium", h.listHonorarium)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/honorarium", h.createHonorarium)
+		r.With(auth.Require("payroll", "edit")).Delete("/api/v1/honorarium/{id}", h.deleteHonorarium)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/accounts", h.listPettyCashAccounts)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts", h.createPettyCashAccount)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/transactions", h.listPettyCashTxns)
@@ -67,6 +73,8 @@ func (h *Handler) Routes(r chi.Router) {
 		// Parameter iuran BPJS
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll/bpjs-settings", h.getBPJSSettings)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/payroll/bpjs-settings", h.setBPJSSettings)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll/payslip-layout", h.getPayslipLayout)
+		r.With(auth.Require("payroll", "edit")).Put("/api/v1/payroll/payslip-layout", h.setPayslipLayout)
 		// Slip gaji admin
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payslips/{id}", h.payslip(false))
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payslips/{id}/pdf", h.payslipPDF(false))
@@ -499,4 +507,118 @@ func (h *Handler) payslipPDF(own bool) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
 	}
+}
+
+func (h *Handler) cancelRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	var in CancelInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	res, err := h.svc.CancelRun(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) retryReversal(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id run tidak valid.", nil)
+		return
+	}
+	run, err := h.svc.RetryReversal(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, run)
+}
+
+func (h *Handler) getPayslipLayout(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	l, err := h.svc.GetPayslipLayout(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, l)
+}
+
+func (h *Handler) setPayslipLayout(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in PayslipLayout
+	if err := httpx.DecodeLarge(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid (gambar maks 300 KB).", nil)
+		return
+	}
+	l, err := h.svc.SetPayslipLayout(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, l)
+}
+
+// listHonorarium: ?year=YYYY (default tahun ini) &format=csv|xlsx untuk ekspor.
+func (h *Handler) listHonorarium(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	q := r.URL.Query()
+	year := q.Get("year")
+	if len(year) != 4 {
+		year = clock.Now().In(clock.Jakarta()).Format("2006")
+	}
+	items, err := h.svc.ListHonorarium(r.Context(), p.CompanyID, year)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if f := q.Get("format"); f == "csv" || f == "xlsx" {
+		rows := make([][]string, 0, len(items))
+		for _, it := range items {
+			rows = append(rows, []string{it.PaymentDate, it.PayeeName, it.PayeeNIK, it.PayeeNPWP, it.Description,
+				int64s(it.Gross), int64s(it.DPP), int64s(it.PPh21), int64s(it.Net)})
+		}
+		writeTable(w, f, "honorarium-"+year+".csv", []string{"tanggal", "nama", "nik", "npwp", "keterangan", "bruto", "dpp", "pph21", "dibayar"}, rows)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
+}
+
+func (h *Handler) createHonorarium(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in HonorariumInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CreateHonorarium(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) deleteHonorarium(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	if err := h.svc.DeleteHonorarium(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

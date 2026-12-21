@@ -28,6 +28,9 @@ type LeaveType struct {
 	AnnualQuotaDays    float64   `json:"annual_quota_days"`
 	RequiresAttachment bool      `json:"requires_attachment"`
 	IsActive           bool      `json:"is_active"`
+	// Carry-over sisa cuti ke tahun berikutnya: maks hari dibawa (0 = tidak dibawa) dan masa berlaku bulan (0 = s.d. akhir tahun).
+	CarryOverMaxDays      float64 `json:"carry_over_max_days"`
+	CarryOverExpiryMonths int     `json:"carry_over_expiry_months"`
 }
 
 type LeaveTypeInput struct {
@@ -35,6 +38,7 @@ type LeaveTypeInput struct {
 	Name               string  `json:"name"`
 	AnnualQuotaDays    float64 `json:"annual_quota_days"`
 	RequiresAttachment bool    `json:"requires_attachment"`
+	CarryOverRule
 }
 
 type Balance struct {
@@ -43,8 +47,12 @@ type Balance struct {
 	Name            string    `json:"name"`
 	Year            int       `json:"year"`
 	EntitlementDays float64   `json:"entitlement_days"`
-	UsedDays        float64   `json:"used_days"`
-	RemainingDays   float64   `json:"remaining_days"`
+	// AdjustmentDays: penyesuaian manual HR; CarryOverDays: sisa tahun lalu yang masih berlaku (0 setelah hangus kecuali sudah terpakai).
+	AdjustmentDays     float64 `json:"adjustment_days"`
+	CarryOverDays      float64 `json:"carry_over_days"`
+	CarryOverExpiresOn *string `json:"carry_over_expires_on"`
+	UsedDays           float64 `json:"used_days"`
+	RemainingDays      float64 `json:"remaining_days"`
 }
 
 type Request struct {

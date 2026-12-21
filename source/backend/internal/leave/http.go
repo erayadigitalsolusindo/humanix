@@ -30,6 +30,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.With(auth.Require("leave", "view")).Get("/api/v1/leave-types", h.listTypes)
 		r.With(auth.Require("leave", "edit")).Post("/api/v1/leave-types", h.createType)
+		r.With(auth.Require("leave", "edit")).Put("/api/v1/leave-types/{id}/carry-over", h.setCarryOver)
+		r.With(auth.Require("leave", "edit")).Get("/api/v1/leave-adjustments", h.listAdjustments)
+		r.With(auth.Require("leave", "edit")).Post("/api/v1/leave-adjustments", h.createAdjustment)
+		r.With(auth.Require("leave", "edit")).Post("/api/v1/leave-carry-over", h.carryOver)
 		r.With(auth.Require("leave", "view")).Get("/api/v1/leave-requests", h.listRequests)
 		r.With(auth.Require("leave", "create")).Post("/api/v1/leave-requests", h.createRequest)
 		// Izin dicek di service: penyetuju tahap alur, atau leave:approve bila tanpa alur.
@@ -204,4 +208,77 @@ func (h *Handler) cancelMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) setCarryOver(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id jenis cuti tidak valid.", nil)
+		return
+	}
+	var in CarryOverRule
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	t, err := h.svc.SetCarryOverRule(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, t)
+}
+
+func (h *Handler) listAdjustments(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	q := r.URL.Query()
+	var empID *uuid.UUID
+	if raw := strings.TrimSpace(q.Get("employee_id")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "employee_id tidak valid.", nil)
+			return
+		}
+		empID = &id
+	}
+	year, _ := strconv.Atoi(q.Get("year"))
+	items, err := h.svc.ListAdjustments(r.Context(), p.CompanyID, empID, year)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createAdjustment(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in AdjustmentInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	a, err := h.svc.CreateAdjustment(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, a)
+}
+
+func (h *Handler) carryOver(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in struct {
+		Year int `json:"year"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	n, err := h.svc.ProcessCarryOver(r.Context(), p.CompanyID, &p.AccountID, in.Year)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"from_year": in.Year, "to_year": in.Year + 1, "rows": n})
 }

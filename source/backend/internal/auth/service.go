@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/platform/crypto"
@@ -34,6 +35,9 @@ type Service struct {
 	accessTTL  time.Duration
 	refreshTTL time.Duration
 	now        func() time.Time
+	rdb        *redis.Client // kode verifikasi ganti email; nil = fitur nonaktif
+	mail       Mailer
+	webBaseURL string // dasar tautan email verifikasi
 }
 
 func New(pool *pgxpool.Pool, secret []byte, accessTTL, refreshTTL time.Duration) *Service {
@@ -69,14 +73,20 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// Login memeriksa email + kata sandi lalu membuat sesi baru.
+// Login memeriksa email + kata sandi lalu membuat sesi baru (akun tanpa MFA).
 func (s *Service) Login(ctx context.Context, email, password string) (TokenPair, error) {
+	return s.LoginMFA(ctx, email, password, "")
+}
+
+// LoginMFA seperti Login; akun dengan MFA TOTP aktif wajib menyertakan kode (ErrMFARequired bila kosong).
+func (s *Service) LoginMFA(ctx context.Context, email, password, totp string) (TokenPair, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var acc Account
 	var hash *string
 	var status string
-	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status FROM accounts WHERE lower(email) = $1`, email).
-		Scan(&acc.ID, &acc.Name, &acc.Email, &hash, &status)
+	var mfa bool
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status, totp_enabled_at IS NOT NULL FROM accounts WHERE lower(email) = $1`, email).
+		Scan(&acc.ID, &acc.Name, &acc.Email, &hash, &status, &mfa)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TokenPair{}, ErrBadCredentials
 	}
@@ -85,6 +95,14 @@ func (s *Service) Login(ctx context.Context, email, password string) (TokenPair,
 	}
 	if hash == nil || status != "active" || !crypto.VerifyPassword(*hash, password) {
 		return TokenPair{}, ErrBadCredentials
+	}
+	if mfa {
+		if strings.TrimSpace(totp) == "" {
+			return TokenPair{}, ErrMFARequired
+		}
+		if err := s.checkTOTP(ctx, acc.ID, totp, true); err != nil {
+			return TokenPair{}, err
+		}
 	}
 
 	cid, err := s.defaultCompany(ctx, acc.ID)
@@ -118,13 +136,15 @@ type Member struct {
 
 // VerifyMember memeriksa email + kata sandi akun lokal dan keanggotaan di perusahaan, tanpa membuat sesi.
 // Akun bukan anggota → ErrNoAccess.
-func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, password string) (Member, error) {
+// totp wajib bila MFA akun aktif (ErrMFARequired / ErrMFAInvalid / ErrMFALocked).
+func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, password, totp string) (Member, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var m Member
 	var hash *string
 	var status string
-	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status FROM accounts WHERE lower(email) = $1`, email).
-		Scan(&m.Account.ID, &m.Account.Name, &m.Account.Email, &hash, &status)
+	var mfa bool
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status, totp_enabled_at IS NOT NULL FROM accounts WHERE lower(email) = $1`, email).
+		Scan(&m.Account.ID, &m.Account.Name, &m.Account.Email, &hash, &status, &mfa)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Member{}, ErrBadCredentials
 	}
@@ -133,6 +153,14 @@ func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, 
 	}
 	if hash == nil || status != "active" || !crypto.VerifyPassword(*hash, password) {
 		return Member{}, ErrBadCredentials
+	}
+	if mfa {
+		if strings.TrimSpace(totp) == "" {
+			return Member{}, ErrMFARequired
+		}
+		if err := s.checkTOTP(ctx, m.Account.ID, totp, true); err != nil {
+			return Member{}, err
+		}
 	}
 	role, perms, err := s.loadRolePerms(ctx, companyID, m.Account.ID)
 	if err != nil {

@@ -41,6 +41,11 @@ type MonthlyInput struct {
 	BPJS           BPJSSettings
 	BPJSFamily     int        // anggota keluarga tambahan BPJS Kesehatan
 	BirthDate      *time.Time // untuk batas usia JP; nil = JP tetap diiur
+	// NonResident: WNA bukan subjek pajak dalam negeri → PPh 26 = PPh26Rate% × bruto (tanpa PTKP/TER/rekonsiliasi Desember).
+	NonResident bool
+	PPh26Rate   float64 // persen; 20 tanpa P3B, lebih rendah sesuai P3B
+	// DTP: PPh 21 ditanggung pemerintah — tetap dihitung & dilaporkan, tetapi tidak memotong gaji.
+	DTP bool
 }
 
 type MonthlyResult struct {
@@ -54,6 +59,8 @@ type MonthlyResult struct {
 	BPJSCompany      int64   // seluruh iuran BPJS porsi perusahaan
 	BPJSPremium      int64   // JKK + JKM + BPJS Kesehatan perusahaan (penambah bruto PPh 21)
 	PensionDeduction int64   // JHT + JP karyawan (pengurang neto PPh 21 tahunan)
+	TaxType          string  // pph21 | pph26
+	PPhDTP           int64   // bagian PPh 21 yang ditanggung pemerintah (tidak memotong take home pay)
 	Breakdown        []BreakdownItem
 }
 
@@ -153,17 +160,27 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 	if len(in.Period) >= 7 {
 		month = int(in.Period[5]-'0')*10 + int(in.Period[6]-'0')
 	}
-	if month == 12 {
+	res.TaxType = "pph21"
+	switch {
+	case in.NonResident:
+		res.TaxType, res.TERCategory, res.TERRate = "pph26", "", in.PPh26Rate
+		res.PPh21 = int64(math.Round(float64(taxable) * in.PPh26Rate / 100))
+	case month == 12:
 		res.PPh21 = PPh21December(ptkp, in.YTDGross+taxable, in.YTDPension+res.PensionDeduction, in.YTDPPh)
 		res.TERRate = 0
-	} else {
+	default:
 		tax, rateBP := PPh21TER(res.TERCategory, taxable)
 		res.PPh21 = tax
 		res.TERRate = float64(rateBP) / 100
 	}
+	if in.DTP && !in.NonResident && res.PPh21 > 0 {
+		res.PPhDTP = res.PPh21
+		res.Breakdown = append(res.Breakdown, BreakdownItem{Code: "PPH21DTP", Name: "PPh 21 ditanggung pemerintah (DTP)", Kind: "tax_dtp", Amount: res.PPhDTP})
+	}
+	withheld := res.PPh21 - res.PPhDTP
 	// Potongan (di luar PPh) tidak boleh melebihi pendapatan setelah PPh; sisanya dipotong berurutan.
-	if res.EarningsTotal-res.PPh21 < res.DeductionsTotal {
-		available := res.EarningsTotal - res.PPh21
+	if res.EarningsTotal-withheld < res.DeductionsTotal {
+		available := res.EarningsTotal - withheld
 		if available < 0 {
 			available = 0
 		}
@@ -192,7 +209,7 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 		res.Breakdown = kept
 		res.DeductionsTotal = total
 	}
-	res.NetPay = res.EarningsTotal - res.DeductionsTotal - res.PPh21
+	res.NetPay = res.EarningsTotal - res.DeductionsTotal - withheld
 	if res.NetPay < 0 {
 		res.NetPay = 0
 	}
@@ -220,7 +237,11 @@ func ThrAmount(monthlyWage int64, joinDate, periodLastDay time.Time) int64 {
 
 // CalcTHR menghitung THR + PPh 21 (TER) satu karyawan.
 func CalcTHR(period string, monthlyWage int64, joinDate, periodLastDay time.Time, ptkp string) MonthlyResult {
-	res := MonthlyResult{Breakdown: []BreakdownItem{}, BaseSalary: monthlyWage}
+	return calcTHR(monthlyWage, joinDate, periodLastDay, ptkp, false, 0, false)
+}
+
+func calcTHR(monthlyWage int64, joinDate, periodLastDay time.Time, ptkp string, nonResident bool, pph26Rate float64, dtp bool) MonthlyResult {
+	res := MonthlyResult{Breakdown: []BreakdownItem{}, BaseSalary: monthlyWage, TaxType: "pph21"}
 	ptkp = NormalizePTKP(ptkp)
 	res.TERCategory = TERCategory(ptkp)
 	amount := ThrAmount(monthlyWage, joinDate, periodLastDay)
@@ -230,10 +251,19 @@ func CalcTHR(period string, monthlyWage int64, joinDate, periodLastDay time.Time
 	res.EarningsTotal = amount
 	res.Breakdown = append(res.Breakdown, BreakdownItem{Code: "THR", Name: "Tunjangan Hari Raya", Kind: "earning", Amount: amount})
 	// THR dipotong PPh 21 dengan TER pada bulan dibayarkan (bukan perhitungan tahunan Desember).
-	tax, rateBP := PPh21TER(res.TERCategory, amount)
-	res.PPh21 = tax
-	res.TERRate = float64(rateBP) / 100
-	res.NetPay = amount - res.PPh21
+	if nonResident {
+		res.TaxType, res.TERCategory, res.TERRate = "pph26", "", pph26Rate
+		res.PPh21 = int64(math.Round(float64(amount) * pph26Rate / 100))
+	} else {
+		tax, rateBP := PPh21TER(res.TERCategory, amount)
+		res.PPh21 = tax
+		res.TERRate = float64(rateBP) / 100
+		if dtp && tax > 0 {
+			res.PPhDTP = tax
+			res.Breakdown = append(res.Breakdown, BreakdownItem{Code: "PPH21DTP", Name: "PPh 21 ditanggung pemerintah (DTP)", Kind: "tax_dtp", Amount: tax})
+		}
+	}
+	res.NetPay = amount - (res.PPh21 - res.PPhDTP)
 	if res.NetPay < 0 {
 		res.NetPay = 0
 	}

@@ -1,6 +1,7 @@
 package employee
 
 import (
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/platform/httpx"
+	"eraya-hr/backend/internal/platform/table"
 )
 
 type Handler struct {
@@ -32,14 +34,21 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/api/mobile/v1/me/photo", h.setMyPhoto)
 		r.With(auth.Require("employees", "create")).Post("/api/v1/employees", h.create)
 		r.With(auth.Require("employees", "create")).Post("/api/v1/employees/import", h.importCSV)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/export", h.export)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}", h.get)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}", h.update)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/work-anywhere", h.setWorkAnywhere)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/bank", h.setBank)
+		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/tax", h.setTax)
 		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/device", h.resetDevice)
 		r.With(auth.Require("employees", "delete")).Delete("/api/v1/employees/{id}", h.deactivate)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/contracts", h.listContracts)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/contracts", h.createContract)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/contracts/{contract_id}/attachment", h.getContractAttachment)
+		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/contracts/{contract_id}/attachment", h.setContractAttachment)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/contracts/expiring", h.expiringContracts)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/career", h.listCareer)
+		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/career", h.createCareer)
 	})
 }
 
@@ -54,6 +63,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-EMP-003", "Nomor karyawan, NIK, atau nomor kontrak sudah dipakai.", nil)
 	case errors.Is(err, ErrNotLinked):
 		httpx.Error(w, http.StatusForbidden, "HR-EMP-004", "Akun Anda belum tertaut ke data karyawan. Hubungi admin HR.", nil)
+	case errors.Is(err, ErrInactive):
+		httpx.Error(w, http.StatusConflict, "HR-EMP-005", "Karyawan nonaktif tidak bisa dimutasi atau dipromosikan.", nil)
 	default:
 		slog.Error("employee", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
@@ -230,8 +241,8 @@ func (h *Handler) createContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in ContractInput
-	if err := httpx.Decode(r, &in); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+	if err := httpx.DecodeLarge(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid (PDF kontrak maks 2 MB).", nil)
 		return
 	}
 	item, err := h.svc.CreateContract(r.Context(), p.CompanyID, p.AccountID, id, in)
@@ -242,23 +253,71 @@ func (h *Handler) createContract(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, item)
 }
 
+func (h *Handler) listCareer(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	items, err := h.svc.ListCareer(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) createCareer(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in CareerInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CreateCareer(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, item)
+}
+
 type importInput struct {
-	CSV    string `json:"csv"`
+	CSV string `json:"csv"`
+	// XLSX: isi berkas Excel dalam base64 (alternatif CSV).
+	XLSX   string `json:"xlsx"`
 	DryRun bool   `json:"dry_run"`
 }
 
 func (h *Handler) importCSV(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
 	var in importInput
-	if err := httpx.Decode(r, &in); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+	if err := httpx.DecodeLarge(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid (maks 4 MB).", nil)
 		return
 	}
-	if strings.TrimSpace(in.CSV) == "" {
-		httpx.Error(w, http.StatusBadRequest, "HR-EMP-001", "CSV wajib diisi.", map[string]any{"fields": map[string]string{"csv": "wajib diisi"}})
+	var rep ImportReport
+	var err error
+	switch {
+	case strings.TrimSpace(in.XLSX) != "":
+		data, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(in.XLSX[strings.Index(in.XLSX, ",")+1:]))
+		if derr != nil {
+			httpx.Error(w, http.StatusBadRequest, "HR-EMP-001", "Berkas Excel tidak valid.", map[string]any{"fields": map[string]string{"xlsx": "base64 tidak valid"}})
+			return
+		}
+		rep, err = h.svc.ImportXLSX(r.Context(), p.CompanyID, p.AccountID, data, in.DryRun)
+	case strings.TrimSpace(in.CSV) != "":
+		rep, err = h.svc.ImportCSV(r.Context(), p.CompanyID, p.AccountID, in.CSV, in.DryRun)
+	default:
+		httpx.Error(w, http.StatusBadRequest, "HR-EMP-001", "CSV atau berkas Excel wajib diisi.", map[string]any{"fields": map[string]string{"csv": "wajib diisi"}})
 		return
 	}
-	rep, err := h.svc.ImportCSV(r.Context(), p.CompanyID, p.AccountID, in.CSV, in.DryRun)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -303,4 +362,99 @@ func (h *Handler) setMyPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func contractIDs(w http.ResponseWriter, r *http.Request) (emp, contract uuid.UUID, ok bool) {
+	var err1, err2 error
+	emp, err1 = uuid.Parse(chi.URLParam(r, "id"))
+	contract, err2 = uuid.Parse(chi.URLParam(r, "contract_id"))
+	if err1 != nil || err2 != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan atau kontrak tidak valid.", nil)
+		return emp, contract, false
+	}
+	return emp, contract, true
+}
+
+func (h *Handler) getContractAttachment(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	emp, cid, ok := contractIDs(w, r)
+	if !ok {
+		return
+	}
+	a, err := h.svc.ContractAttachment(r.Context(), p.CompanyID, emp, cid)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"attachment": a})
+}
+
+func (h *Handler) setContractAttachment(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	emp, cid, ok := contractIDs(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Attachment string `json:"attachment"`
+	}
+	if err := httpx.DecodeLarge(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid (PDF kontrak maks 2 MB).", nil)
+		return
+	}
+	if err := h.svc.SetContractAttachment(r.Context(), p.CompanyID, p.AccountID, emp, cid, in.Attachment); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) expiringContracts(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	items, err := h.svc.ExpiringContracts(r.Context(), p.CompanyID, days)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) setTax(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in TaxInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	emp, err := h.svc.SetTax(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, emp)
+}
+
+// export: GET /api/v1/employees/export?format=csv|xlsx&status=active|inactive (HR-EMP-11).
+func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	q := r.URL.Query()
+	status := q.Get("status")
+	if status != "" && status != "active" && status != "inactive" {
+		httpx.Error(w, http.StatusBadRequest, "HR-EMP-001", "status tidak valid.", nil)
+		return
+	}
+	rows, err := h.svc.ExportRows(r.Context(), p.CompanyID, status)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := table.Write(w, q.Get("format"), "karyawan.csv", ExportColumns, rows); err != nil {
+		writeErr(w, err)
+	}
 }

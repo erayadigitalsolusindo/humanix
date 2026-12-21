@@ -65,20 +65,26 @@ func (s *Service) ensureDefaultTypes(ctx context.Context, companyID uuid.UUID) e
 	})
 }
 
+const typeCols = `id, code, name, annual_quota_days, requires_attachment, is_active, carry_over_max_days::float8, carry_over_expiry_months`
+
+func typeDest(t *LeaveType) []any {
+	return []any{&t.ID, &t.Code, &t.Name, &t.AnnualQuotaDays, &t.RequiresAttachment, &t.IsActive, &t.CarryOverMaxDays, &t.CarryOverExpiryMonths}
+}
+
 func (s *Service) ListTypes(ctx context.Context, companyID uuid.UUID) ([]LeaveType, error) {
 	if err := s.ensureDefaultTypes(ctx, companyID); err != nil {
 		return nil, err
 	}
 	out := []LeaveType{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, code, name, annual_quota_days, requires_attachment, is_active FROM leave_types WHERE company_id=$1 AND is_active ORDER BY code`, companyID)
+		rows, err := tx.Query(ctx, `SELECT `+typeCols+` FROM leave_types WHERE company_id=$1 AND is_active ORDER BY code`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var t LeaveType
-			if err := rows.Scan(&t.ID, &t.Code, &t.Name, &t.AnnualQuotaDays, &t.RequiresAttachment, &t.IsActive); err != nil {
+			if err := rows.Scan(typeDest(&t)...); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -98,15 +104,21 @@ func (s *Service) CreateType(ctx context.Context, companyID uuid.UUID, in LeaveT
 	if in.AnnualQuotaDays < 0 {
 		e.Add("annual_quota_days", "tidak boleh negatif")
 	}
+	if in.MaxDays < 0 || in.MaxDays > 366 {
+		e.Add("carry_over_max_days", "antara 0 dan 366 hari")
+	}
+	if in.ExpiryMonths < 0 || in.ExpiryMonths > 12 {
+		e.Add("carry_over_expiry_months", "antara 0 dan 12 bulan")
+	}
 	if !e.OK() {
 		return LeaveType{}, &InputError{Fields: e}
 	}
 	var t LeaveType
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `INSERT INTO leave_types (company_id, code, name, annual_quota_days, requires_attachment) VALUES ($1,$2,$3,$4,$5)
-			RETURNING id, code, name, annual_quota_days, requires_attachment, is_active`,
-			companyID, in.Code, in.Name, in.AnnualQuotaDays, in.RequiresAttachment).
-			Scan(&t.ID, &t.Code, &t.Name, &t.AnnualQuotaDays, &t.RequiresAttachment, &t.IsActive)
+		return tx.QueryRow(ctx, `INSERT INTO leave_types (company_id, code, name, annual_quota_days, requires_attachment, carry_over_max_days, carry_over_expiry_months) VALUES ($1,$2,$3,$4,$5,$6,$7)
+			RETURNING `+typeCols,
+			companyID, in.Code, in.Name, in.AnnualQuotaDays, in.RequiresAttachment, in.MaxDays, in.ExpiryMonths).
+			Scan(typeDest(&t)...)
 	})
 	if isUnique(err) {
 		return LeaveType{}, ErrConflict
@@ -123,6 +135,13 @@ func (s *Service) Balances(ctx context.Context, companyID, employeeID uuid.UUID,
 		return nil, err
 	}
 	out := []Balance{}
+	today := clock.Now().In(clock.Jakarta())
+	asOf := time.Date(year, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	if year < today.Year() {
+		asOf = time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC)
+	} else if year > today.Year() {
+		asOf = time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT t.id, t.code, t.name, t.annual_quota_days,
 			COALESCE((SELECT SUM((LEAST(r.end_date, make_date($3,12,31)) - GREATEST(r.start_date, make_date($3,1,1)) + 1)::numeric)
@@ -132,17 +151,28 @@ func (s *Service) Balances(ctx context.Context, companyID, employeeID uuid.UUID,
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var b Balance
 			b.Year = year
 			if err := rows.Scan(&b.LeaveTypeID, &b.Code, &b.Name, &b.EntitlementDays, &b.UsedDays); err != nil {
+				rows.Close()
 				return err
 			}
-			b.RemainingDays = b.EntitlementDays - b.UsedDays
 			out = append(out, b)
 		}
-		return rows.Err()
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i := range out {
+			b := &out[i]
+			var err error
+			if b.AdjustmentDays, b.CarryOverDays, b.CarryOverExpiresOn, err = extraDaysTx(ctx, tx, companyID, employeeID, b.LeaveTypeID, year, asOf); err != nil {
+				return err
+			}
+			b.RemainingDays = b.EntitlementDays + b.AdjustmentDays + b.CarryOverDays - b.UsedDays
+		}
+		return nil
 	})
 	return out, err
 }
@@ -260,7 +290,11 @@ func (s *Service) CreateRequest(ctx context.Context, companyID, accountID uuid.U
 				if err != nil {
 					return err
 				}
-				if used+float64(yearPortionDays(sd, ed, y)) > quota {
+				manual, carry, _, err := extraDaysTx(ctx, tx, companyID, employeeID, in.LeaveTypeID, y, yearAsOf(sd, y))
+				if err != nil {
+					return err
+				}
+				if used+float64(yearPortionDays(sd, ed, y)) > quota+manual+carry {
 					return ErrInsufficientQuota
 				}
 			}
@@ -310,6 +344,31 @@ func (s *Service) ListRequests(ctx context.Context, companyID, accountID uuid.UU
 			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id
 			WHERE r.company_id=$1 AND ($2::uuid IS NULL OR r.employee_id=$2) AND ($3::text IS NULL OR r.status=$3)
 			ORDER BY r.created_at DESC LIMIT 200`, companyID, ownParam, statusParam)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r Request
+			if err := rows.Scan(&r.ID, &r.EmployeeID, &r.EmployeeName, &r.LeaveTypeID, &r.LeaveTypeName, &r.StartDate, &r.EndDate, &r.Days, &r.Reason, &r.Status, &r.ReviewNote, &r.CreatedAt); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// ListRange: pengajuan yang beririsan dengan from..to (YYYY-MM-DD), untuk API eksternal.
+func (s *Service) ListRange(ctx context.Context, companyID uuid.UUID, from, to string, employeeID *uuid.UUID, status string, limit, offset int) ([]Request, error) {
+	out := []Request{}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days, r.reason, r.status, COALESCE(r.review_note,''), r.created_at
+			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id
+			WHERE r.company_id=$1 AND r.start_date <= $3::date AND r.end_date >= $2::date
+			  AND ($4::uuid IS NULL OR r.employee_id=$4) AND ($5::text = '' OR r.status=$5)
+			ORDER BY r.start_date DESC, e.name, r.id LIMIT $6 OFFSET $7`, companyID, from, to, employeeID, status, limit, offset)
 		if err != nil {
 			return err
 		}
@@ -379,7 +438,11 @@ func (s *Service) Review(ctx context.Context, companyID, requestID uuid.UUID, a 
 						if err != nil {
 							return err
 						}
-						if used+float64(yearPortionDays(sdt, edt, y)) > quota {
+						manual, carry, _, err := extraDaysTx(ctx, tx, companyID, empID, typeID, y, yearAsOf(sdt, y))
+						if err != nil {
+							return err
+						}
+						if used+float64(yearPortionDays(sdt, edt, y)) > quota+manual+carry {
 							return ErrInsufficientQuota
 						}
 					}

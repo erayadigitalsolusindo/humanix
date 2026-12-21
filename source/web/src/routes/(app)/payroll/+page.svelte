@@ -1,12 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
+  import MoneyInput from '#lib/MoneyInput.svelte';
+  import PayslipLayoutCard from '#lib/PayslipLayoutCard.svelte';
+  import HonorariumCard from '#lib/HonorariumCard.svelte';
   import { auth } from '#lib/auth.svelte';
   import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
-  type Tab = 'runs' | 'salary' | 'components' | 'overtime' | 'advances' | 'bpjs' | 'mapping';
+  type Tab = 'runs' | 'salary' | 'components' | 'overtime' | 'advances' | 'bpjs' | 'slip' | 'honor';
   type BPJSSettings = { jkk_rate: number; kes_wage_cap: number; jp_wage_cap: number; min_wage: number; jp_max_age: number };
 
   type Employee = { id: string; name: string; employee_no: string; ptkp_status?: string; status: string };
@@ -15,6 +18,7 @@
     id: string; period: string; run_type: string; run_no: string; status: string;
     gross_total: number; deduction_total: number; pph_total: number; net_total: number;
     ias_status: string; ias_number: string | null; ias_error: string | null; item_count?: number;
+    cancel_reason?: string; corrects_run_id: string | null; reversal_ias_status: string; reversal_ias_error: string | null;
   };
   type Breakdown = { code: string; name: string; kind: string; amount: number; note?: string };
   type Item = {
@@ -37,7 +41,6 @@
   let runs = $state<Run[]>([]);
   let overtime = $state<Overtime[]>([]);
   let advances = $state<Advance[]>([]);
-  let mapping = $state<Record<string, string>>({});
   let bpjs = $state<BPJSSettings>({ jkk_rate: 0.24, kes_wage_cap: 12000000, jp_wage_cap: 10547400, min_wage: 0, jp_max_age: 59 });
   let detail = $state<RunDetail | null>(null);
 
@@ -61,18 +64,9 @@
     { id: 'overtime', label: 'Lembur' },
     { id: 'advances', label: 'Kasbon' },
     { id: 'bpjs', label: 'BPJS' },
-    { id: 'mapping', label: 'Mapping IAS' }
+    { id: 'slip', label: 'Slip PDF' },
+    { id: 'honor', label: 'Honorarium' }
   ];
-
-  const mappingLabels: Record<string, string> = {
-    expense_salary: 'Beban gaji (debit)',
-    payable_tax: 'Utang PPh 21 (kredit)',
-    payable_net: 'Bank / kas pembayar gaji bersih (kredit)',
-    receivable_loan: 'Piutang kasbon karyawan (kredit)',
-    payable_other: 'Utang potongan lain (kredit)',
-    expense_bpjs: 'Beban iuran BPJS perusahaan (debit)',
-    payable_bpjs: 'Utang iuran BPJS karyawan + perusahaan (kredit)'
-  };
 
   const jkkRates = [0.24, 0.54, 0.89, 1.27, 1.74];
 
@@ -92,13 +86,12 @@
     loading = true;
     error = '';
     try {
-      const [e, c, r, o, a, m, b] = await Promise.all([
+      const [e, c, r, o, a, b] = await Promise.all([
         api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
         api<{ items: Component[] }>('/api/v1/payroll-components'),
         api<{ items: Run[] }>('/api/v1/payroll-runs'),
         api<{ items: Overtime[] }>('/api/v1/overtime-requests'),
         api<{ items: Advance[] }>('/api/v1/cash-advances'),
-        api<Record<string, string>>('/api/v1/integration/ias/mapping'),
         api<BPJSSettings>('/api/v1/payroll/bpjs-settings')
       ]);
       employees = e.items;
@@ -106,7 +99,6 @@
       runs = r.items;
       overtime = o.items;
       advances = a.items;
-      mapping = m;
       bpjs = b;
       if (!salaryEmp && employees.length > 0) salaryEmp = employees[0].id;
     } catch (err) {
@@ -166,6 +158,24 @@
       await load();
       await openRun(id);
     }, 'Jurnal payroll terkirim ke IAS (status draf).');
+  }
+
+  function cancelRun(r: Run) {
+    const reason = prompt(`Batalkan payroll ${r.period} ${r.run_no}? Kasbon & reimbursement dikembalikan, slip ditarik${r.ias_status === 'none' ? '' : ', dan jurnal balik dikirim ke IAS'}.\n\nAlasan pembatalan:`);
+    if (!reason?.trim()) return;
+    const recreate = confirm('Buat run koreksi (draft) untuk periode yang sama sekarang?');
+    return act(async () => {
+      const res = await api<{ correction: Run | null }>(`/api/v1/payroll-runs/${r.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason, recreate }) });
+      await load();
+      if (res.correction) await openRun(res.correction.id);
+    }, recreate ? 'Payroll dibatalkan; run koreksi dibuat. Klik Hitung lalu Finalisasi.' : 'Payroll dibatalkan.');
+  }
+
+  function retryReversal(id: string) {
+    return act(async () => {
+      await api(`/api/v1/payroll-runs/${id}/retry-reversal`, { method: 'POST' });
+      await load();
+    }, 'Jurnal balik terkirim ke IAS.');
   }
 
   function refreshIAS(id: string) {
@@ -250,12 +260,6 @@
     cancelled: ['Batal', 'badge-neutral']
   };
 
-  function saveMapping() {
-    return act(async () => {
-      mapping = await api<Record<string, string>>('/api/v1/integration/ias/mapping', { method: 'PUT', body: JSON.stringify(mapping) });
-    }, 'Mapping akun IAS disimpan.');
-  }
-
   function saveBPJS() {
     return act(async () => {
       bpjs = await api<BPJSSettings>('/api/v1/payroll/bpjs-settings', {
@@ -324,7 +328,7 @@
   <div>
     <p class="text-xs font-semibold text-muted">Payroll / Penggajian</p>
     <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Payroll</h1>
-    <p class="mt-1 text-sm text-muted">Hitung gaji dari absensi, PPh 21 TER/Pasal 17, lembur, kasbon, THR, slip gaji, dan kirim jurnal ke IAS.</p>
+    <p class="mt-1 text-sm text-muted">Hitung gaji dari absensi, PPh 21 TER/Pasal 17, lembur, kasbon, THR, slip gaji, dan kirim jurnal ke IAS. Mapping akun jurnal diatur di <a class="text-primary underline" href="/settings/ias#ias-mapping">Pengaturan → Integrasi IAS</a>.</p>
   </div>
 </div>
 
@@ -364,7 +368,11 @@
             <tr>
               <td class="font-mono text-xs">{r.period}<br /><span class="text-muted">{r.run_no}</span></td>
               <td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td>
-              <td><span class="badge {r.status === 'finalized' ? 'badge-success' : 'badge-neutral'}">{r.status === 'finalized' ? 'Final' : 'Draft'}</span></td>
+              <td>
+                <span class="badge {r.status === 'finalized' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-neutral'}">{r.status === 'finalized' ? 'Final' : r.status === 'cancelled' ? 'Batal' : 'Draft'}</span>
+                {#if r.corrects_run_id}<br /><span class="text-xs text-muted">Koreksi</span>{/if}
+                {#if r.cancel_reason}<br /><span class="text-xs text-muted" title="Alasan pembatalan">{r.cancel_reason}</span>{/if}
+              </td>
               <td>{r.item_count ?? 0}</td>
               <td>{rp(r.gross_total)}</td>
               <td>{rp(r.deduction_total)}</td>
@@ -374,6 +382,7 @@
                 <span class="badge {r.ias_status === 'posted' ? 'badge-success' : r.ias_status === 'failed' ? 'badge-danger' : 'badge-neutral'}">{iasLabel[r.ias_status] ?? r.ias_status}</span>
                 {#if r.ias_number}<br /><span class="text-xs text-muted">{r.ias_number}</span>{/if}
                 {#if r.ias_error}<br /><span class="text-xs text-danger">{r.ias_error}</span>{/if}
+                {#if r.status === 'cancelled' && r.reversal_ias_status !== 'none'}<br /><span class="text-xs {r.reversal_ias_status === 'failed' ? 'text-danger' : 'text-muted'}">Jurnal balik: {iasLabel[r.reversal_ias_status] ?? r.reversal_ias_status}{r.reversal_ias_error ? ` (${r.reversal_ias_error})` : ''}</span>{/if}
               </td>
               <td class="space-x-1 whitespace-nowrap">
                 {#if r.status === 'draft' && canEdit}
@@ -387,6 +396,12 @@
                 {/if}
                 {#if r.ias_status !== 'none' && canView}
                   <button class="btn btn-ghost" onclick={() => refreshIAS(r.id)} disabled={busy}>Cek status IAS</button>
+                {/if}
+                {#if r.status === 'finalized' && canApprove}
+                  <button class="btn btn-ghost text-danger" onclick={() => cancelRun(r)} disabled={busy} title="Batalkan payroll final dan buat run koreksi">Batalkan</button>
+                {/if}
+                {#if r.status === 'cancelled' && r.reversal_ias_status === 'failed' && canApprove}
+                  <button class="btn btn-outline" onclick={() => retryReversal(r.id)} disabled={busy}>Kirim jurnal balik</button>
                 {/if}
                 {#if r.status === 'finalized' && canView}
                   <button class="btn btn-outline" onclick={() => downloadTransfer(r.id, r.run_no, 'csv')} disabled={busy} title="Ekspor daftar transfer gaji (CSV)">Transfer CSV</button>
@@ -405,7 +420,7 @@
     {#if detail}
       <div class="card card-pad mt-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="card-title">Rincian {detail.run.period} · {detail.run.run_no} ({detail.run.status === 'finalized' ? 'Final' : 'Draft'})</p>
+          <p class="card-title">Rincian {detail.run.period} · {detail.run.run_no} ({detail.run.status === 'finalized' ? 'Final' : detail.run.status === 'cancelled' ? 'Batal' : 'Draft'})</p>
           <button class="btn btn-ghost" onclick={() => (detail = null)}>Tutup</button>
         </div>
         <div class="table-wrap mt-3">
@@ -464,15 +479,13 @@
           {#each components.filter((c) => c.type === 'earning') as c (c.id)}
             <div>
               <label class="label" for={`sal-${c.id}`}>{c.name} <span class="text-muted">({c.code})</span></label>
-              <input class="input" id={`sal-${c.id}`} type="number" min="0" step="1000" value={salaryAmounts[c.id] ?? 0}
-                oninput={(e) => (salaryAmounts[c.id] = Number((e.currentTarget as HTMLInputElement).value))} />
+              <MoneyInput class="input" id={`sal-${c.id}`} bind:value={() => salaryAmounts[c.id] ?? 0, (v) => (salaryAmounts[c.id] = v ?? 0)} />
             </div>
           {/each}
           {#each components.filter((c) => c.type === 'deduction' && c.is_fixed) as c (c.id)}
             <div>
               <label class="label" for={`sal-${c.id}`}>{c.name} <span class="text-muted">({c.code})</span></label>
-              <input class="input" id={`sal-${c.id}`} type="number" min="0" step="1000" value={salaryAmounts[c.id] ?? 0}
-                oninput={(e) => (salaryAmounts[c.id] = Number((e.currentTarget as HTMLInputElement).value))} />
+              <MoneyInput class="input" id={`sal-${c.id}`} bind:value={() => salaryAmounts[c.id] ?? 0, (v) => (salaryAmounts[c.id] = v ?? 0)} />
             </div>
           {/each}
           <div>
@@ -580,8 +593,8 @@
             {#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
           </select>
         </div>
-        <div><label class="label" for="adv-amount">Jumlah kasbon</label><input class="input" id="adv-amount" type="number" min="1000" step="1000" bind:value={advForm.amount} required /></div>
-        <div><label class="label" for="adv-monthly">Cicilan per bulan</label><input class="input" id="adv-monthly" type="number" min="1000" step="1000" bind:value={advForm.monthly_deduction} required /></div>
+        <div><label class="label" for="adv-amount">Jumlah kasbon</label><MoneyInput class="input" id="adv-amount" bind:value={advForm.amount} required /></div>
+        <div><label class="label" for="adv-monthly">Cicilan per bulan</label><MoneyInput class="input" id="adv-monthly" bind:value={advForm.monthly_deduction} required /></div>
         <div><label class="label" for="adv-note">Catatan</label><input class="input" id="adv-note" bind:value={advForm.note} /></div>
         <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}>Catat kasbon</button></div>
       </form>
@@ -629,15 +642,15 @@
       </div>
       <div>
         <label class="label" for="bpjs-kes">Batas upah BPJS Kesehatan</label>
-        <input class="input" id="bpjs-kes" type="number" min="1" bind:value={bpjs.kes_wage_cap} disabled={!canEdit} />
+        <MoneyInput class="input" id="bpjs-kes" bind:value={bpjs.kes_wage_cap} disabled={!canEdit} />
       </div>
       <div>
         <label class="label" for="bpjs-jp">Batas upah Jaminan Pensiun</label>
-        <input class="input" id="bpjs-jp" type="number" min="1" bind:value={bpjs.jp_wage_cap} disabled={!canEdit} />
+        <MoneyInput class="input" id="bpjs-jp" bind:value={bpjs.jp_wage_cap} disabled={!canEdit} />
       </div>
       <div>
         <label class="label" for="bpjs-umk">UMK (dasar upah minimum, 0 = tidak diatur)</label>
-        <input class="input" id="bpjs-umk" type="number" min="0" bind:value={bpjs.min_wage} disabled={!canEdit} />
+        <MoneyInput class="input" id="bpjs-umk" bind:value={bpjs.min_wage} disabled={!canEdit} />
       </div>
       <div>
         <label class="label" for="bpjs-age">Usia pensiun JP (tahun)</label>
@@ -648,19 +661,9 @@
       {/if}
     </div>
 
-  {:else}
-    <div class="card card-pad mt-4 grid gap-3 md:grid-cols-2">
-      <p class="text-sm text-muted md:col-span-2">Kode akun mengikuti COA di IAS. Jurnal payroll: debit beban gaji + beban BPJS perusahaan = kredit utang PPh 21 + utang BPJS + utang potongan lain + piutang kasbon + gaji bersih.</p>
-      {#each Object.keys(mappingLabels) as k (k)}
-        <div>
-          <label class="label" for={`map-${k}`}>{mappingLabels[k]}</label>
-          <input class="input" id={`map-${k}`} placeholder="mis. 6101" value={mapping[k] ?? ''}
-            oninput={(e) => (mapping = { ...mapping, [k]: (e.currentTarget as HTMLInputElement).value })} disabled={!canEdit} />
-        </div>
-      {/each}
-      {#if canEdit}
-        <div class="md:col-span-2"><button class="btn btn-primary" onclick={saveMapping} disabled={busy}>Simpan mapping</button></div>
-      {/if}
-    </div>
+  {:else if tab === 'slip'}
+    <PayslipLayoutCard {canEdit} />
+  {:else if tab === 'honor'}
+    <HonorariumCard {canCreate} {canEdit} />
   {/if}
 {/if}

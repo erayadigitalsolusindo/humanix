@@ -1,4 +1,4 @@
-// Package extapi: REST API eksternal ber-HMAC (/api/ext/v1) untuk aplikasi lain (mis. SIMRS Khanza)
+// Package extapi: REST API eksternal ber-HMAC (/api/ext/v1) untuk aplikasi lain
 // dan pengelolaan kredensialnya (/api/v1/api-clients). Skema tanda tangan sama dengan ARUS API.
 package extapi
 

@@ -16,6 +16,7 @@ import (
 
 	"eraya-hr/backend/internal/activity"
 	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/platform/table"
 	"eraya-hr/backend/internal/platform/validate"
 )
 
@@ -92,7 +93,7 @@ const employeeCols = `id, employee_no, COALESCE(nik,''), name, COALESCE(email,''
 	COALESCE(ptkp_status,''), COALESCE(npwp,''), COALESCE(bpjs_kesehatan,''), COALESCE(bpjs_ketenagakerjaan,''),
 	branch_id, department_id, position_id, shift_id, supervisor_id,
 	employment_status, to_char(join_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), status, account_id, work_anywhere, device_bound_at,
-	COALESCE(bank_name,''), COALESCE(bank_account_no,''), COALESCE(bank_account_name,''), created_at`
+	COALESCE(bank_name,''), COALESCE(bank_account_no,''), COALESCE(bank_account_name,''), tax_residency, pph26_rate::float8, pph21_dtp, created_at`
 
 func scanEmployee(row pgx.Row) (Employee, error) {
 	var x Employee
@@ -101,7 +102,7 @@ func scanEmployee(row pgx.Row) (Employee, error) {
 		&x.BirthPlace, &birthDate, &x.Gender, &x.MaritalStatus, &x.PTKPStatus, &x.NPWP, &x.BPJSKesehatan,
 		&x.BPJSKetenagakerjaan, &x.BranchID, &x.DepartmentID, &x.PositionID, &x.ShiftID, &x.SupervisorID,
 		&x.EmploymentStatus, &x.JoinDate, &endDate, &x.Status, &x.AccountID, &x.WorkAnywhere, &x.DeviceBoundAt,
-		&x.BankName, &x.BankAccountNo, &x.BankAccountName, &x.CreatedAt)
+		&x.BankName, &x.BankAccountNo, &x.BankAccountName, &x.TaxResidency, &x.PPh26Rate, &x.PPh21DTP, &x.CreatedAt)
 	if err == nil {
 		x.BirthDate = birthDate
 		x.EndDate = endDate
@@ -156,6 +157,9 @@ func (s *Service) Create(ctx context.Context, companyID, accountID uuid.UUID, in
 			in.BankName, in.BankAccountNo, in.BankAccountName)
 		emp, err = scanEmployee(row)
 		if err != nil {
+			return err
+		}
+		if err := insertInitialCareer(ctx, tx, companyID, accountID, emp.ID, emp.JoinDate, emp.BranchID, emp.DepartmentID, emp.PositionID, emp.SupervisorID); err != nil {
 			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "employee.create", "employee", emp.ID.String(), map[string]any{"employee_no": emp.EmployeeNo})
@@ -299,6 +303,37 @@ func (s *Service) SetBank(ctx context.Context, companyID, accountID, id uuid.UUI
 	return emp, err
 }
 
+// SetTax mengubah status pajak karyawan (HR-PR-05): residen/non-residen (PPh 26 + tarif P3B) dan PPh 21 DTP.
+func (s *Service) SetTax(ctx context.Context, companyID, accountID, id uuid.UUID, in TaxInput) (Employee, error) {
+	e := validate.Errors{}
+	if in.TaxResidency != "resident" && in.TaxResidency != "non_resident" {
+		e.Add("tax_residency", "pilih resident atau non_resident")
+	}
+	if in.PPh26Rate < 0 || in.PPh26Rate > 20 {
+		e.Add("pph26_rate", "antara 0 dan 20 persen")
+	}
+	if in.PPh21DTP && in.TaxResidency == "non_resident" {
+		e.Add("pph21_dtp", "DTP hanya untuk PPh 21 karyawan residen")
+	}
+	if !e.OK() {
+		return Employee{}, &InputError{Fields: e}
+	}
+	var emp Employee
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var err error
+		emp, err = scanEmployee(tx.QueryRow(ctx, `UPDATE employees SET tax_residency=$3, pph26_rate=$4, pph21_dtp=$5, updated_at=now()
+			WHERE company_id=$1 AND id=$2 RETURNING `+employeeCols, companyID, id, in.TaxResidency, in.PPh26Rate, in.PPh21DTP))
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "employee.tax.set", "employee", id.String(), in)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Employee{}, ErrNotFound
+	}
+	return emp, err
+}
+
 func (s *Service) Deactivate(ctx context.Context, companyID, accountID, id uuid.UUID) error {
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE employees SET status='inactive', device_id=NULL, device_bound_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
@@ -325,7 +360,7 @@ func (s *Service) ListContracts(ctx context.Context, companyID, employeeID uuid.
 		if !exists {
 			return ErrNotFound
 		}
-		rows, err := tx.Query(ctx, `SELECT id, employee_id, contract_no, contract_type, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), COALESCE(notes,''), created_at FROM employee_contracts WHERE company_id=$1 AND employee_id=$2 ORDER BY start_date DESC`, companyID, employeeID)
+		rows, err := tx.Query(ctx, `SELECT id, employee_id, contract_no, contract_type, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), COALESCE(notes,''), attachment IS NOT NULL, created_at FROM employee_contracts WHERE company_id=$1 AND employee_id=$2 ORDER BY start_date DESC`, companyID, employeeID)
 		if err != nil {
 			return err
 		}
@@ -333,7 +368,7 @@ func (s *Service) ListContracts(ctx context.Context, companyID, employeeID uuid.
 		for rows.Next() {
 			var c Contract
 			var end *string
-			if err := rows.Scan(&c.ID, &c.EmployeeID, &c.ContractNo, &c.ContractType, &c.StartDate, &end, &c.Notes, &c.CreatedAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.EmployeeID, &c.ContractNo, &c.ContractType, &c.StartDate, &end, &c.Notes, &c.HasAttachment, &c.CreatedAt); err != nil {
 				return err
 			}
 			c.EndDate = end
@@ -364,6 +399,7 @@ func (s *Service) CreateContract(ctx context.Context, companyID, accountID, empl
 	if in.EndDate != "" && (!validDate(in.EndDate) || in.EndDate < in.StartDate) {
 		e.Add("end_date", "format YYYY-MM-DD dan tidak boleh sebelum start_date")
 	}
+	validateContractPDF(e, in.Attachment)
 	if !e.OK() {
 		return Contract{}, &InputError{Fields: e}
 	}
@@ -377,11 +413,11 @@ func (s *Service) CreateContract(ctx context.Context, companyID, accountID, empl
 			return ErrNotFound
 		}
 		var end *string
-		err := tx.QueryRow(ctx, `INSERT INTO employee_contracts (company_id, employee_id, contract_no, contract_type, start_date, end_date, notes)
-			VALUES ($1,$2,$3,$4,$5::date,NULLIF($6,'')::date,NULLIF($7,''))
-			RETURNING id, employee_id, contract_no, contract_type, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), COALESCE(notes,''), created_at`,
-			companyID, employeeID, in.ContractNo, in.ContractType, in.StartDate, in.EndDate, in.Notes).
-			Scan(&c.ID, &c.EmployeeID, &c.ContractNo, &c.ContractType, &c.StartDate, &end, &c.Notes, &c.CreatedAt)
+		err := tx.QueryRow(ctx, `INSERT INTO employee_contracts (company_id, employee_id, contract_no, contract_type, start_date, end_date, notes, attachment)
+			VALUES ($1,$2,$3,$4,$5::date,NULLIF($6,'')::date,NULLIF($7,''),NULLIF($8,''))
+			RETURNING id, employee_id, contract_no, contract_type, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), COALESCE(notes,''), attachment IS NOT NULL, created_at`,
+			companyID, employeeID, in.ContractNo, in.ContractType, in.StartDate, in.EndDate, in.Notes, in.Attachment).
+			Scan(&c.ID, &c.EmployeeID, &c.ContractNo, &c.ContractType, &c.StartDate, &end, &c.Notes, &c.HasAttachment, &c.CreatedAt)
 		if err != nil {
 			return err
 		}
@@ -405,6 +441,45 @@ var csvHeaderAlias = map[string]string{
 	"shift_name": "shift_name", "employment_status": "employment_status", "join_date": "join_date",
 }
 
+// ExportColumns: urutan kolom ekspor; kolom yang dikenal impor bisa diimpor ulang (kolom lain diabaikan impor).
+var ExportColumns = []string{"employee_no", "nik", "name", "email", "phone", "address", "birth_place", "birth_date", "gender",
+	"marital_status", "ptkp_status", "npwp", "bpjs_kesehatan", "bpjs_ketenagakerjaan", "branch_code", "department_code",
+	"position_code", "shift_name", "employment_status", "join_date", "end_date", "status", "bank_name", "bank_account_no", "bank_account_name"}
+
+// ExportRows mengembalikan baris ekspor karyawan (status kosong = semua) sesuai ExportColumns.
+func (s *Service) ExportRows(ctx context.Context, companyID uuid.UUID, status string) ([][]string, error) {
+	out := [][]string{}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT e.employee_no, COALESCE(e.nik,''), e.name, COALESCE(e.email,''), COALESCE(e.phone,''), COALESCE(e.address,''),
+				COALESCE(e.birth_place,''), COALESCE(to_char(e.birth_date,'YYYY-MM-DD'),''), COALESCE(e.gender,''), COALESCE(e.marital_status,''),
+				COALESCE(e.ptkp_status,''), COALESCE(e.npwp,''), COALESCE(e.bpjs_kesehatan,''), COALESCE(e.bpjs_ketenagakerjaan,''),
+				COALESCE(b.code,''), COALESCE(d.code,''), COALESCE(p.code,''), COALESCE(sh.name,''), e.employment_status,
+				COALESCE(to_char(e.join_date,'YYYY-MM-DD'),''), COALESCE(to_char(e.end_date,'YYYY-MM-DD'),''), e.status,
+				COALESCE(e.bank_name,''), COALESCE(e.bank_account_no,''), COALESCE(e.bank_account_name,'')
+			FROM employees e
+			LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
+			LEFT JOIN positions p ON p.id=e.position_id LEFT JOIN shifts sh ON sh.id=e.shift_id
+			WHERE e.company_id=$1 AND ($2 = '' OR e.status=$2) ORDER BY e.employee_no`, companyID, status)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			rec := make([]string, len(ExportColumns))
+			dst := make([]any, len(rec))
+			for i := range rec {
+				dst[i] = &rec[i]
+			}
+			if err := rows.Scan(dst...); err != nil {
+				return err
+			}
+			out = append(out, rec)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // ImportCSV memvalidasi (dan bila dryRun=false tanpa galat, menyimpan) data karyawan dari CSV.
 func (s *Service) ImportCSV(ctx context.Context, companyID, accountID uuid.UUID, csvText string, dryRun bool) (ImportReport, error) {
 	rep := ImportReport{Errors: []RowError{}}
@@ -415,6 +490,22 @@ func (s *Service) ImportCSV(ctx context.Context, companyID, accountID uuid.UUID,
 	if err != nil {
 		return rep, &InputError{Fields: validate.Errors{"csv": "CSV tidak dapat dibaca: " + err.Error()}}
 	}
+	return s.importRecords(ctx, companyID, accountID, records, dryRun)
+}
+
+// ImportXLSX sama dengan ImportCSV tetapi membaca lembar pertama berkas Excel (HR-EMP-11).
+func (s *Service) ImportXLSX(ctx context.Context, companyID, accountID uuid.UUID, data []byte, dryRun bool) (ImportReport, error) {
+	records, err := table.ReadXLSX(data)
+	if err != nil {
+		return ImportReport{Errors: []RowError{}}, &InputError{Fields: validate.Errors{"xlsx": "berkas Excel tidak dapat dibaca"}}
+	}
+	return s.importRecords(ctx, companyID, accountID, records, dryRun)
+}
+
+// importRecords: baris pertama = header (nama kolom seperti csvHeaderAlias), baris galat dilaporkan per nomor baris.
+func (s *Service) importRecords(ctx context.Context, companyID, accountID uuid.UUID, records [][]string, dryRun bool) (ImportReport, error) {
+	rep := ImportReport{Errors: []RowError{}}
+	var err error
 	if len(records) < 2 {
 		return rep, &InputError{Fields: validate.Errors{"csv": "CSV minimal berisi header dan satu baris data"}}
 	}
@@ -452,8 +543,8 @@ func (s *Service) ImportCSV(ctx context.Context, companyID, accountID uuid.UUID,
 	}
 	for n, rec := range records[1:] {
 		lineNo := n + 2
-		if len(rec) == 1 && strings.TrimSpace(rec[0]) == "" {
-			continue
+		if strings.TrimSpace(strings.Join(rec, "")) == "" {
+			continue // baris kosong (CSV maupun Excel)
 		}
 		rep.Total++
 		in := EmployeeInput{
@@ -563,8 +654,11 @@ func (s *Service) ImportCSV(ctx context.Context, companyID, accountID uuid.UUID,
 			in.PositionID = lookup(`SELECT id FROM positions WHERE company_id=$1 AND lower(code)=lower($2)`, rd.position)
 			in.BranchID = lookup(`SELECT id FROM branches WHERE company_id=$1 AND lower(code)=lower($2)`, rd.branch)
 			in.ShiftID = lookup(`SELECT id FROM shifts WHERE company_id=$1 AND lower(name)=lower($2)`, rd.shift)
-			_, err := insertEmployee(ctx, tx, companyID, in)
+			empID, err := insertEmployee(ctx, tx, companyID, in)
 			if err != nil {
+				return fmt.Errorf("baris %d: %w", rd.line, err)
+			}
+			if err := insertInitialCareer(ctx, tx, companyID, accountID, empID, in.JoinDate, in.BranchID, in.DepartmentID, in.PositionID, in.SupervisorID); err != nil {
 				return fmt.Errorf("baris %d: %w", rd.line, err)
 			}
 			imported++

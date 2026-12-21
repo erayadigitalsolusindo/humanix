@@ -347,7 +347,7 @@ func (s *Service) CheckOut(ctx context.Context, companyID, accountID uuid.UUID, 
 const recordCols = `r.id, r.employee_id, e.name, COALESCE(d.name,''), to_char(r.date,'YYYY-MM-DD'), r.shift_id, COALESCE(sh.name,''),
 	r.check_in_at, r.check_in_lat, r.check_in_lng, r.check_in_status, r.late_minutes,
 	r.check_out_at, r.check_out_status, r.early_leave_minutes, r.work_minutes, COALESCE(l.name,''), r.source, COALESCE(r.note,''),
-	(r.check_in_location_id IS NULL AND r.check_in_distance_m IS NOT NULL), r.check_in_face_score::float8, r.check_out_face_score::float8`
+	(r.check_in_location_id IS NULL AND r.check_in_distance_m IS NOT NULL), r.check_in_face_score::float8, r.check_out_face_score::float8, r.check_out_auto`
 
 const recordFrom = `FROM attendance_records r
 	JOIN employees e ON e.id = r.employee_id
@@ -359,7 +359,7 @@ func scanRecord(row pgx.Row) (Record, error) {
 	var r Record
 	err := row.Scan(&r.ID, &r.EmployeeID, &r.EmployeeName, &r.DepartmentName, &r.Date, &r.ShiftID, &r.ShiftName,
 		&r.CheckInAt, &r.CheckInLat, &r.CheckInLng, &r.CheckInStatus, &r.LateMinutes,
-		&r.CheckOutAt, &r.CheckOutStatus, &r.EarlyLeaveMinutes, &r.WorkMinutes, &r.LocationName, &r.Source, &r.Note, &r.WFH, &r.CheckInFaceScore, &r.CheckOutFaceScore)
+		&r.CheckOutAt, &r.CheckOutStatus, &r.EarlyLeaveMinutes, &r.WorkMinutes, &r.LocationName, &r.Source, &r.Note, &r.WFH, &r.CheckInFaceScore, &r.CheckOutFaceScore, &r.CheckOutAuto)
 	return r, err
 }
 

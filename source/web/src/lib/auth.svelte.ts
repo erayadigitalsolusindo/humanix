@@ -9,6 +9,7 @@ export type Me = {
   company_id: string | null;
   role: string;
   permissions: string[];
+  security?: { email_verified: boolean; mfa_enabled: boolean; has_password: boolean };
 };
 
 export type Company = {
@@ -68,10 +69,10 @@ class AuthState {
     this.companies = companies.items;
   }
 
-  async login(email: string, password: string): Promise<void> {
+  async login(email: string, password: string, totp = ''): Promise<void> {
     const pair = await api<LoginResponse>(
       '/api/v1/auth/login',
-      { method: 'POST', body: JSON.stringify({ email, password }) },
+      { method: 'POST', body: JSON.stringify({ email, password, totp }) },
       { auth: false }
     );
     saveTokens(pair);

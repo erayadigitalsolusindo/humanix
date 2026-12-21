@@ -42,7 +42,14 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await _repo.login(email, password);
+      try {
+        await _repo.login(email, password);
+      } on ApiException catch (e) {
+        if (e.code != 'HR-AUTH-015' || !mounted) rethrow;
+        final code = await _askTotp();
+        if (code == null) return;
+        await _repo.login(email, password, totp: code);
+      }
       if (!mounted) return;
       await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const ShellPage()));
     } on ApiException catch (e) {
@@ -52,6 +59,29 @@ class _LoginPageState extends State<LoginPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Akun ber-MFA: minta kode 6 digit dari aplikasi autentikator.
+  Future<String?> _askTotp() {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kode autentikator'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: const InputDecoration(hintText: '6 digit'),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('Masuk')),
+        ],
+      ),
+    ).whenComplete(ctrl.dispose);
   }
 
   Future<void> _startSso() async {

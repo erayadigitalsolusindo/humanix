@@ -18,7 +18,11 @@ import (
 	"eraya-hr/backend/internal/rbac"
 )
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool       *pgxpool.Pool
+	send       SendFunc // nil = SMTP nonaktif, undangan ditolak
+	webBaseURL string
+}
 
 func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 

@@ -74,12 +74,19 @@ type Run struct {
 	FinalizedAt    *time.Time `json:"finalized_at"`
 	ItemCount      int        `json:"item_count,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+	// Pembatalan (HR-PR-04): run final dibatalkan; CorrectsRunID = run yang dikoreksi oleh run ini.
+	CancelledAt       *time.Time `json:"cancelled_at"`
+	CancelReason      string     `json:"cancel_reason,omitempty"`
+	CorrectsRunID     *uuid.UUID `json:"corrects_run_id"`
+	ReversalIASStatus string     `json:"reversal_ias_status"`
+	ReversalIASRef    *string    `json:"reversal_ias_ref"`
+	ReversalIASError  *string    `json:"reversal_ias_error"`
 }
 
 type BreakdownItem struct {
 	Code      string     `json:"code"`
 	Name      string     `json:"name"`
-	Kind      string     `json:"kind"` // earning | deduction | alpa | overtime | kasbon | reimbursement | bpjs | bpjs_company
+	Kind      string     `json:"kind"` // earning | deduction | alpa | late | overtime | kasbon | reimbursement | bpjs | bpjs_company | tax_dtp
 	Amount    int64      `json:"amount"`
 	Note      string     `json:"note,omitempty"`
 	AdvanceID *uuid.UUID `json:"advance_id,omitempty"`
@@ -105,6 +112,9 @@ type Item struct {
 	TERRate         float64         `json:"ter_rate"`
 	Breakdown       []BreakdownItem `json:"breakdown"`
 	SlipNo          *string         `json:"slip_no"`
+	// TaxType pph21|pph26 (pph21 berisi pajak terutang jenis itu); PPhDTP = bagian ditanggung pemerintah, tidak memotong gaji.
+	TaxType string `json:"tax_type"`
+	PPhDTP  int64  `json:"pph_dtp"`
 }
 
 type RunDetail struct {
@@ -115,6 +125,8 @@ type RunDetail struct {
 type RunInput struct {
 	Period  string `json:"period"`
 	RunType string `json:"run_type"`
+	// correctsRunID diisi CancelRun saat membuat run koreksi (bukan dari klien).
+	correctsRunID *uuid.UUID
 }
 
 type Overtime struct {

@@ -1,9 +1,11 @@
-// Package notify mengirim email lewat SMTP (env SMTP_ADDR + MAIL_FROM).
-// Bila SMTP_ADDR kosong, pengiriman dinonaktifkan (no-op) tanpa membuat aksi pemanggil gagal.
+// Package notify mengirim email lewat SMTP: SMTP_HOST + SMTP_PORT (atau SMTP_ADDR host:port),
+// SMTP_USER/SMTP_PASS opsional (AUTH PLAIN setelah STARTTLS), pengirim SMTP_FROM (atau MAIL_FROM).
+// Bila alamat server kosong, pengiriman dinonaktifkan (no-op) tanpa membuat aksi pemanggil gagal.
 package notify
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
@@ -20,15 +22,29 @@ var ErrDisabled = errors.New("SMTP belum dikonfigurasi")
 type Mailer struct {
 	addr string
 	from string
+	user string
+	pass string
 }
 
-// NewMailer membaca SMTP_ADDR dan MAIL_FROM dari environment.
+// NewMailer membaca konfigurasi SMTP dari environment (lihat komentar paket).
 func NewMailer() *Mailer {
-	from := strings.TrimSpace(os.Getenv("MAIL_FROM"))
+	env := func(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+	from := env("SMTP_FROM")
+	if from == "" {
+		from = env("MAIL_FROM")
+	}
 	if from == "" {
 		from = "Eraya HR <noreply@localhost>"
 	}
-	return &Mailer{addr: strings.TrimSpace(os.Getenv("SMTP_ADDR")), from: from}
+	addr := env("SMTP_ADDR")
+	if h := env("SMTP_HOST"); h != "" {
+		port := env("SMTP_PORT")
+		if port == "" {
+			port = "587"
+		}
+		addr = net.JoinHostPort(h, port)
+	}
+	return &Mailer{addr: addr, from: strings.Trim(from, `"`), user: env("SMTP_USER"), pass: os.Getenv("SMTP_PASS")}
 }
 
 func (m *Mailer) Enabled() bool { return m != nil && m.addr != "" }
@@ -61,7 +77,8 @@ func (m *Mailer) Send(ctx context.Context, to, subject, body string) error {
 		return err
 	}
 	_ = conn.SetDeadline(deadline)
-	c, err := smtp.NewClient(conn, m.addr)
+	host, _, _ := net.SplitHostPort(m.addr)
+	c, err := smtp.NewClient(conn, host) // nama host (tanpa port) harus sama dengan host PlainAuth
 	if err != nil {
 		_ = conn.Close()
 		return err
@@ -69,6 +86,18 @@ func (m *Mailer) Send(ctx context.Context, to, subject, body string) error {
 	defer c.Close()
 	if err := c.Hello("localhost"); err != nil {
 		return err
+	}
+	// shortcut: hanya STARTTLS (port 587/25); TLS langsung port 465 belum didukung.
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			return err
+		}
+	}
+	if m.user != "" {
+		// PlainAuth menolak kirim sandi tanpa TLS kecuali ke localhost.
+		if err := c.Auth(smtp.PlainAuth("", m.user, m.pass, host)); err != nil {
+			return err
+		}
 	}
 	if err := c.Mail(fromAddr); err != nil {
 		return err

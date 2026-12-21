@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
+  import MoneyInput from '#lib/MoneyInput.svelte';
   import { auth } from '#lib/auth.svelte';
 
   type Account = {
@@ -150,7 +151,7 @@
         <p class="card-title md:col-span-3">Tambah akun kas kecil</p>
         <div><label class="label" for="pc-name">Nama</label><input class="input" id="pc-name" bind:value={acctForm.name} placeholder="Kas Kecil Operasional" required /></div>
         <div><label class="label" for="pc-cust">Pemegang kas</label><input class="input" id="pc-cust" bind:value={acctForm.custodian} placeholder="Nama petugas" /></div>
-        <div><label class="label" for="pc-open">Saldo awal</label><input class="input" id="pc-open" type="number" min="0" step="1000" bind:value={acctForm.opening_balance} /></div>
+        <div><label class="label" for="pc-open">Saldo awal</label><MoneyInput class="input" id="pc-open" bind:value={acctForm.opening_balance} /></div>
         <div class="md:col-span-3"><button class="btn btn-primary" disabled={busy}>Simpan akun</button></div>
       </form>
 
@@ -173,7 +174,7 @@
         <div><label class="label" for="pc-date">Tanggal</label><input class="input" id="pc-date" type="date" bind:value={txnForm.date} required /></div>
         <div><label class="label" for="pc-cat">Kategori</label><input class="input" id="pc-cat" bind:value={txnForm.category} placeholder="ATK / konsumsi" /></div>
         <div class="md:col-span-2"><label class="label" for="pc-desc">Keterangan</label><input class="input" id="pc-desc" bind:value={txnForm.description} required /></div>
-        <div><label class="label" for="pc-amt">Jumlah</label><input class="input" id="pc-amt" type="number" min="1" step="1000" bind:value={txnForm.amount} required /></div>
+        <div><label class="label" for="pc-amt">Jumlah</label><MoneyInput class="input" id="pc-amt" bind:value={txnForm.amount} required /></div>
         <div class="md:col-span-3"><button class="btn btn-primary" disabled={busy || !txnForm.account_id}>Catat mutasi</button></div>
       </form>
     </div>
