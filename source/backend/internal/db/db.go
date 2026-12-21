@@ -53,7 +53,8 @@ func migrateDB(ctx context.Context, sdb *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	p, err := goose.NewProvider(goose.DialectPostgres, sdb, fsys, goose.WithSessionLocker(locker))
+	// Out-of-order diizinkan: cabang fitur bisa menggabung migrasi bernomor lebih kecil (mis. 0045 setelah 0055).
+	p, err := goose.NewProvider(goose.DialectPostgres, sdb, fsys, goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return err
 	}
