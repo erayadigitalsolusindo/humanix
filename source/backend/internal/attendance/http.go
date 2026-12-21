@@ -63,6 +63,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("attendance", "view")).Get("/api/mobile/v1/me/attendance", h.myHistory)
 		// Web admin
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance", h.recap)
+		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance/export", h.export)
+		r.With(auth.Require("attendance", "edit")).Post("/api/v1/attendance/import", h.importTable)
+		r.With(auth.Require("attendance", "edit")).Post("/api/v1/attendance/import-device", h.importDevice)
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/dashboard/summary", h.summary)
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance-corrections", h.listCorrections)
 		// ESS "/me": karyawan dari token, cukup login

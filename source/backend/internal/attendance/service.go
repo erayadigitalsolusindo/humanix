@@ -747,31 +747,8 @@ func (s *Service) ReviewCorrection(ctx context.Context, companyID, correctionID 
 				if err != nil {
 					return err
 				}
-				// Hitung ulang durasi kerja bila kedua jam tersedia.
-				if err := tx.QueryRow(ctx, `UPDATE attendance_records r SET work_minutes = GREATEST(0, ROUND((EXTRACT(EPOCH FROM (check_out_at - check_in_at))
-					- GREATEST(COALESCE((SELECT SUM(EXTRACT(EPOCH FROM (b.ended_at - b.started_at))) FROM attendance_breaks b
-						WHERE b.company_id=r.company_id AND b.employee_id=r.employee_id AND b.date=r.date AND b.ended_at IS NOT NULL),0),
-						COALESCE((SELECT s.break_minutes*60 FROM shifts s WHERE s.company_id=r.company_id
-							AND s.id=COALESCE(r.shift_id,(SELECT e.shift_id FROM employees e WHERE e.id=r.employee_id))),0)))/60)::int)
-				WHERE company_id=$1 AND employee_id=$2 AND date=$3::date AND check_in_at IS NOT NULL AND check_out_at IS NOT NULL RETURNING id`, companyID, employeeID, date).Scan(new(uuid.UUID)); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				if err := recalcRecord(ctx, tx, companyID, employeeID, date); err != nil {
 					return err
-				}
-				// Hitung ulang status terlambat dari jam masuk hasil koreksi dan shift karyawan.
-				var actualIn *time.Time
-				var shiftID *uuid.UUID
-				err = tx.QueryRow(ctx, `SELECT r.check_in_at, COALESCE(r.shift_id, e.shift_id) FROM attendance_records r JOIN employees e ON e.id=r.employee_id WHERE r.company_id=$1 AND r.employee_id=$2 AND r.date=$3::date`, companyID, employeeID, date).Scan(&actualIn, &shiftID)
-				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
-				if actualIn != nil {
-					sh, err := shiftInfoTx(ctx, tx, companyID, shiftID)
-					if err != nil {
-						return err
-					}
-					late, checkInStatus := lateInfo(sh, date, *actualIn)
-					if _, err := tx.Exec(ctx, `UPDATE attendance_records SET late_minutes=$4, check_in_status=$5 WHERE company_id=$1 AND employee_id=$2 AND date=$3::date`, companyID, employeeID, date, late, checkInStatus); err != nil {
-						return err
-					}
 				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE attendance_corrections SET status=$1, reviewed_by=$2, reviewed_at=now(), review_note=NULLIF($3,'') WHERE company_id=$4 AND id=$5`,
@@ -787,6 +764,38 @@ func (s *Service) ReviewCorrection(ctx context.Context, companyID, correctionID 
 		return err
 	})
 	return c, err
+}
+
+// recalcRecord menghitung ulang work_minutes dan status terlambat sebuah catatan presensi
+// setelah jamnya diubah (koreksi disetujui atau impor).
+func recalcRecord(ctx context.Context, tx pgx.Tx, companyID, employeeID uuid.UUID, date string) error {
+	// Hitung ulang durasi kerja bila kedua jam tersedia.
+	if err := tx.QueryRow(ctx, `UPDATE attendance_records r SET work_minutes = GREATEST(0, ROUND((EXTRACT(EPOCH FROM (check_out_at - check_in_at))
+		- GREATEST(COALESCE((SELECT SUM(EXTRACT(EPOCH FROM (b.ended_at - b.started_at))) FROM attendance_breaks b
+			WHERE b.company_id=r.company_id AND b.employee_id=r.employee_id AND b.date=r.date AND b.ended_at IS NOT NULL),0),
+			COALESCE((SELECT s.break_minutes*60 FROM shifts s WHERE s.company_id=r.company_id
+				AND s.id=COALESCE(r.shift_id,(SELECT e.shift_id FROM employees e WHERE e.id=r.employee_id))),0)))/60)::int)
+	WHERE company_id=$1 AND employee_id=$2 AND date=$3::date AND check_in_at IS NOT NULL AND check_out_at IS NOT NULL RETURNING id`, companyID, employeeID, date).Scan(new(uuid.UUID)); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	// Hitung ulang status terlambat dari jam masuk hasil koreksi dan shift karyawan.
+	var actualIn *time.Time
+	var shiftID *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT r.check_in_at, COALESCE(r.shift_id, e.shift_id) FROM attendance_records r JOIN employees e ON e.id=r.employee_id WHERE r.company_id=$1 AND r.employee_id=$2 AND r.date=$3::date`, companyID, employeeID, date).Scan(&actualIn, &shiftID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if actualIn != nil {
+		sh, err := shiftInfoTx(ctx, tx, companyID, shiftID)
+		if err != nil {
+			return err
+		}
+		late, checkInStatus := lateInfo(sh, date, *actualIn)
+		if _, err := tx.Exec(ctx, `UPDATE attendance_records SET late_minutes=$4, check_in_status=$5 WHERE company_id=$1 AND employee_id=$2 AND date=$3::date`, companyID, employeeID, date, late, checkInStatus); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const correctionCols = `c.id, c.employee_id, e.name, to_char(c.date,'YYYY-MM-DD'), c.check_in_at, c.check_out_at, c.reason, c.status, COALESCE(c.review_note,''), c.attachment IS NOT NULL, c.created_at`
