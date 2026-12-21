@@ -357,9 +357,9 @@ func (h *Handler) a1CSV(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, []string{
 			it.Number, it.EmployeeName, it.NPWP, it.PTKPStatus, strconv.Itoa(it.Months),
 			int64s(it.BPJSPremium), int64s(it.Gross), int64s(it.BiayaJabatan), int64s(it.Pension), int64s(it.Net), int64s(it.PKP),
-			int64s(it.PPhTerutang), int64s(it.PPhWithheld), int64s(it.PPhDTP), int64s(it.NetPay),
+			int64s(it.PPhTerutang), int64s(it.PPhWithheld), int64s(it.PPhDTP), int64s(it.NetPay), it.WithholderNPWP, it.WithholderName,
 		})
 	}
 	writeTable(w, r.URL.Query().Get("format"), "1721-A1-"+year+".csv",
-		[]string{"nomor", "nama", "npwp", "ptkp", "bulan", "premi_bpjs", "bruto", "biaya_jabatan", "iuran_jht_jp", "neto", "pkp", "pph_terutang", "pph_dipotong", "pph_dtp", "take_home_pay"}, rows)
+		[]string{"nomor", "nama", "npwp", "ptkp", "bulan", "premi_bpjs", "bruto", "biaya_jabatan", "iuran_jht_jp", "neto", "pkp", "pph_terutang", "pph_dipotong", "pph_dtp", "take_home_pay", "npwp_pemotong", "nama_pemotong"}, rows)
 }

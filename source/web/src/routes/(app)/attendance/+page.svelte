@@ -5,6 +5,7 @@
   import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
   import MoneyInput from '#lib/MoneyInput.svelte';
+  import AttendanceImportExport from '#lib/AttendanceImportExport.svelte';
 
   type RecordItem = {
     id: string;
@@ -210,6 +211,8 @@
 
 {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
 {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
+
+<AttendanceImportExport {from} {to} onImported={load} />
 
 {#if canEdit}
   <div class="card card-pad mt-5">

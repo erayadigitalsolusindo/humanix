@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PayrollExtraLines from '#lib/PayrollExtraLines.svelte';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import MoneyInput from '#lib/MoneyInput.svelte';
@@ -355,6 +356,7 @@
           <select class="input" id="pr-type" bind:value={runForm.run_type}>
             <option value="monthly">Bulanan</option>
             <option value="thr">THR</option>
+            <option value="extra">Slip tambahan (bonus/rapel/sisa cuti)</option>
           </select>
         </div>
         <div class="flex items-end md:col-span-2"><button class="btn btn-primary" disabled={busy}><Icon name="plus" /> Buat periode payroll</button></div>
@@ -367,7 +369,7 @@
           {#each runs as r (r.id)}
             <tr>
               <td class="font-mono text-xs">{r.period}<br /><span class="text-muted">{r.run_no}</span></td>
-              <td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td>
+              <td>{r.run_type === 'thr' ? 'THR' : r.run_type === 'extra' ? 'Tambahan' : 'Bulanan'}</td>
               <td>
                 <span class="badge {r.status === 'finalized' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-neutral'}">{r.status === 'finalized' ? 'Final' : r.status === 'cancelled' ? 'Batal' : 'Draft'}</span>
                 {#if r.corrects_run_id}<br /><span class="text-xs text-muted">Koreksi</span>{/if}
@@ -423,6 +425,11 @@
           <p class="card-title">Rincian {detail.run.period} · {detail.run.run_no} ({detail.run.status === 'finalized' ? 'Final' : detail.run.status === 'cancelled' ? 'Batal' : 'Draft'})</p>
           <button class="btn btn-ghost" onclick={() => (detail = null)}>Tutup</button>
         </div>
+        {#if detail.run.run_type === 'extra'}
+          {#key detail.run.id}
+            <PayrollExtraLines runId={detail.run.id} draft={detail.run.status === 'draft' && canEdit} />
+          {/key}
+        {/if}
         <div class="table-wrap mt-3">
           <table class="table">
             <thead><tr><th>Karyawan</th><th>PTKP / TER</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th><th>Slip</th></tr></thead>

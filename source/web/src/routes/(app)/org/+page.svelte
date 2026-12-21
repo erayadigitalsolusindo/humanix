@@ -11,7 +11,7 @@
   // Hari kerja ISO: 1=Senin .. 7=Minggu.
   const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
   type Holiday = { id: string; date: string; name: string };
-  type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number };
+  type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number; allowed_ips?: string[] };
 
   type Tab = 'branches' | 'departments' | 'positions' | 'shifts' | 'holidays' | 'locations';
 
@@ -90,6 +90,22 @@
   }
 
   const toggleDay = (days: number[], d: number) => (days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort());
+
+  // HR-ATT-15: daftar IP/CIDR jaringan kantor per lokasi; kosong = tidak dicek.
+  async function editIPs(l: Location) {
+    const raw = prompt(`IP / CIDR jaringan kantor untuk ${l.name} (pisahkan koma; kosong = tanpa cek IP):`, (l.allowed_ips ?? []).join(', '));
+    if (raw === null) return;
+    error = '';
+    try {
+      await api(`/api/v1/attendance-locations/${l.id}/allowed-ips`, {
+        method: 'PUT',
+        body: JSON.stringify({ allowed_ips: raw.split(',').map((x) => x.trim()).filter(Boolean) })
+      });
+      await load();
+    } catch (err) {
+      error = err instanceof ApiError ? err.message + (err.details?.fields ? ' ' + Object.values(err.details.fields as Record<string, string>).join('; ') : '') : 'Gagal menyimpan IP.';
+    }
+  }
 
   async function setWorkDays(s: Shift, d: number) {
     const next = toggleDay(s.work_days, d);
@@ -275,9 +291,9 @@
       </table>
     {:else}
       <table class="table">
-        <thead><tr><th>Nama</th><th>Latitude</th><th>Longitude</th><th>Radius</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Latitude</th><th>Longitude</th><th>Radius</th><th title="Presensi hanya diterima dari IP/CIDR ini (opsional)">IP kantor</th></tr></thead>
         <tbody>
-          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td></tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
+          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td><td><span class="text-xs">{l.allowed_ips?.length ? l.allowed_ips.join(', ') : 'Tidak dicek'}</span>{#if canEdit} <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => editIPs(l)}>Ubah</button>{/if}</td></tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
         </tbody>
       </table>
     {/if}

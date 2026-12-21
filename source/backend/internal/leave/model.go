@@ -64,6 +64,9 @@ type Request struct {
 	StartDate     string    `json:"start_date"`
 	EndDate       string    `json:"end_date"`
 	Days          int       `json:"days"`
+	Duration      string    `json:"duration"`
+	PermitTime    *string   `json:"permit_time"`
+	ChargeDays    float64   `json:"charge_days"`
 	Reason        string    `json:"reason"`
 	Status        string    `json:"status"`
 	ReviewNote    string    `json:"review_note,omitempty"`
@@ -76,4 +79,26 @@ type RequestInput struct {
 	StartDate   string     `json:"start_date"`
 	EndDate     string     `json:"end_date"`
 	Reason      string     `json:"reason"`
+	// Duration: full (default) | half_am | half_pm | late_arrival | early_leave (HR-LV-05).
+	Duration string `json:"duration"`
+	// PermitTime HH:MM: jam datang (late_arrival) atau jam pulang (early_leave).
+	PermitTime string `json:"permit_time"`
+}
+
+var durationLabel = map[string]string{"half_am": "setengah hari pagi", "half_pm": "setengah hari siang", "late_arrival": "datang terlambat pukul", "early_leave": "pulang cepat pukul"}
+
+var durations = map[string]bool{"full": true, "half_am": true, "half_pm": true, "late_arrival": true, "early_leave": true}
+
+// chargeDays: pemakaian kuota untuk bagian pengajuan yang jatuh di tahun y.
+func chargeDays(duration string, start, end time.Time, y int) float64 {
+	switch duration {
+	case "half_am", "half_pm":
+		if start.Year() == y {
+			return 0.5
+		}
+		return 0
+	case "late_arrival", "early_leave":
+		return 0
+	}
+	return float64(yearPortionDays(start, end, y))
 }

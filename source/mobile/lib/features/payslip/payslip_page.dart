@@ -142,7 +142,7 @@ class _PayslipPageState extends State<PayslipPage> {
     final t = context.tk;
     final it = _items[i];
     final on = i == _sel;
-    final label = '${periodLabel(it['period'])}${it['run_type'] == 'thr' ? ' · THR' : ''}';
+    final label = '${periodLabel(it['period'])}${it['run_type'] == 'thr' ? ' · THR' : it['run_type'] == 'extra' ? ' · Tambahan' : ''}';
     return Pressable(
       onTap: () => setState(() => _sel = i),
       child: AnimatedContainer(
@@ -204,7 +204,7 @@ class _PayslipPageState extends State<PayslipPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'GAJI BERSIH · ${periodLabel(p['period']).toUpperCase()}${p['run_type'] == 'thr' ? ' · THR' : ''}',
+                  'GAJI BERSIH · ${periodLabel(p['period']).toUpperCase()}${p['run_type'] == 'thr' ? ' · THR' : p['run_type'] == 'extra' ? ' · TAMBAHAN' : ''}',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on.withValues(alpha: .75)),
                 ),
                 const SizedBox(height: 6),

@@ -78,7 +78,7 @@ func extraDaysTx(ctx context.Context, tx pgx.Tx, companyID, employeeID, typeID u
 	}
 	var usedBefore float64
 	if exp != nil && asOf.After(*exp) {
-		if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM((LEAST(r.end_date, $5::date) - GREATEST(r.start_date, make_date($4,1,1)) + 1)::numeric),0)::float8
+		if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(CASE r.duration WHEN 'full' THEN (LEAST(r.end_date, $5::date) - GREATEST(r.start_date, make_date($4,1,1)) + 1)::numeric WHEN 'half_am' THEN 0.5 WHEN 'half_pm' THEN 0.5 ELSE 0 END),0)::float8
 			FROM leave_requests r WHERE r.company_id=$1 AND r.employee_id=$2 AND r.leave_type_id=$3 AND r.status='approved'
 			  AND r.start_date <= $5::date AND r.end_date >= make_date($4,1,1)`, companyID, employeeID, typeID, year, *exp).Scan(&usedBefore); err != nil {
 			return

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
@@ -136,7 +137,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(pool, authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready),
+		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc)...)...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

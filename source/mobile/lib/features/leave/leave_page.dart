@@ -29,6 +29,51 @@ class _LeavePageState extends State<LeavePage> {
   String? _typeId;
   DateTime _start = DateTime.now();
   DateTime _end = DateTime.now();
+  // HR-LV-05: durasi izin; selain 'full' hanya satu tanggal (_start).
+  String _duration = 'full';
+  TimeOfDay _time = const TimeOfDay(hour: 9, minute: 0);
+
+  static const _durations = {
+    'full': 'Sehari penuh',
+    'half_am': 'Setengah hari (pagi)',
+    'half_pm': 'Setengah hari (siang)',
+    'late_arrival': 'Datang terlambat',
+    'early_leave': 'Pulang cepat',
+  };
+
+  bool get _needsTime => _duration == 'late_arrival' || _duration == 'early_leave';
+
+  String _hhmm(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _pickDuration() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(18),
+          children: [
+            const Text('Durasi izin', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            const SizedBox(height: 12),
+            for (final e in _durations.entries) ...[
+              RowCard(
+                title: e.value,
+                trailing: e.key == _duration ? Icon(Icons.check_rounded, color: ctx.tk.cream) : null,
+                onTap: () => Navigator.pop(ctx, e.key),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (v != null) setState(() => _duration = v);
+  }
+
+  Future<void> _pickTime() async {
+    final t = await showTimePicker(context: context, initialTime: _time);
+    if (t != null) setState(() => _time = t);
+  }
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -133,8 +178,10 @@ class _LeavePageState extends State<LeavePage> {
       await _repo.create(
         leaveTypeId: _typeId!,
         startDate: ymd(_start),
-        endDate: ymd(_end),
+        endDate: ymd(_duration == 'full' ? _end : _start),
         reason: _reason.text.trim(),
+        duration: _duration,
+        permitTime: _needsTime ? _hhmm(_time) : null,
       );
       _reason.clear();
       if (mounted) {
@@ -153,7 +200,8 @@ class _LeavePageState extends State<LeavePage> {
   @override
   Widget build(BuildContext context) {
     final type = _types.where((t) => t['id'] == _typeId);
-    final days = _end.difference(_start).inDays + 1;
+    final full = _duration == 'full';
+    final days = full ? '${_end.difference(_start).inDays + 1} hari' : (_needsTime ? '0 hari' : '½ hari');
     return SubPage(
       title: 'Cuti & Izin',
       onRefresh: _load,
@@ -218,19 +266,36 @@ class _LeavePageState extends State<LeavePage> {
           trailing: Icon(Icons.expand_more_rounded, color: context.tk.muted),
         ),
         const SizedBox(height: 8),
+        FieldBox(
+          label: 'Durasi izin',
+          value: _durations[_duration]!,
+          onTap: _pickDuration,
+          trailing: Icon(Icons.expand_more_rounded, color: context.tk.muted),
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
-              child: FieldBox(label: 'Mulai', value: dateShort(_start), onTap: () => _pickDate(true)),
+              child: FieldBox(label: full ? 'Mulai' : 'Tanggal', value: dateShort(_start), onTap: () => _pickDate(true)),
             ),
             const SizedBox(width: 8),
-            Expanded(
-              child: FieldBox(label: 'Selesai', value: dateShort(_end), onTap: () => _pickDate(false)),
-            ),
-            const SizedBox(width: 8),
+            if (full)
+              Expanded(
+                child: FieldBox(label: 'Selesai', value: dateShort(_end), onTap: () => _pickDate(false)),
+              ),
+            if (_needsTime)
+              Expanded(
+                child: FieldBox(
+                  label: _duration == 'late_arrival' ? 'Jam datang' : 'Jam pulang',
+                  value: _hhmm(_time),
+                  mono: true,
+                  onTap: _pickTime,
+                ),
+              ),
+            if (full || _needsTime) const SizedBox(width: 8),
             SizedBox(
               width: 74,
-              child: FieldBox(label: 'Durasi', value: '$days hari', mono: true),
+              child: FieldBox(label: 'Kuota', value: days, mono: true),
             ),
           ],
         ),
@@ -248,7 +313,7 @@ class _LeavePageState extends State<LeavePage> {
             index: i,
             child: RowCard(
               leading: const IconTile(Icons.flight_takeoff_rounded),
-              title: '${r['leave_type_name']} · ${r['days']} hari',
+              title: '${r['leave_type_name']} · ${(r['duration'] ?? 'full') == 'full' ? '${r['days']} hari' : _durations[r['duration']] ?? r['duration']}',
               subtitle: '${ymdShort(r['start_date'])} – ${ymdShort(r['end_date'])} · ${r['reason']}',
               trailing: StatusPill.api(r['status']),
               onTap: () => Navigator.of(context).push(

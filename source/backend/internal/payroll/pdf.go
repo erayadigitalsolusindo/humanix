@@ -162,6 +162,8 @@ func renderPayslipPDF(companyName string, it Item, layout PayslipLayout) ([]byte
 	runType := "Bulanan"
 	if it.RunType == "thr" {
 		runType = "THR"
+	} else if it.RunType == "extra" {
+		runType = "Slip tambahan"
 	}
 	rows := [][2]string{
 		{"Periode", it.Period + " (" + runType + ")"},

@@ -30,6 +30,7 @@
     { href: '/tasks', label: 'Klien & Tugas', icon: 'timer' },
     { href: '/announcements', label: 'Pengumuman', icon: 'alert' },
     { href: '/members', label: 'Anggota & Peran', icon: 'shield' },
+    { href: '/settings/tax', label: 'NPWP Pemotong', icon: 'layers' },
     { href: '/settings/ias', label: 'Integrasi IAS', icon: 'plug' },
     { href: '/settings/api', label: 'REST API', icon: 'plug' }
   ];

@@ -39,6 +39,9 @@ type A1Slip struct {
 	PPhWithheld  int64     `json:"pph_withheld"` // termasuk PPh 21 DTP
 	PPhDTP       int64     `json:"pph_dtp"`      // PPh 21 ditanggung pemerintah`
 	NetPay       int64     `json:"net_pay"`
+	// HR-PR-19: pemotong PPh 21 (cabang karyawan → default → perusahaan).
+	WithholderName string `json:"withholder_name"`
+	WithholderNPWP string `json:"withholder_npwp"`
 }
 
 func a1FromTotals(employeeID uuid.UUID, name, nik, npwp, ptkp string, months int, gross, premium, pension, withheld, netPay int64) A1Slip {
@@ -152,7 +155,11 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 			slip.PPhDTP = dtp
 			out = append(out, slip)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		return attachWithholders(ctx, tx, companyID, out)
 	})
 	return out, err
 }
@@ -187,8 +194,7 @@ func (s *Service) A1PDF(ctx context.Context, companyID uuid.UUID, year string, e
 	if strings.TrimSpace(found.Number) == "" {
 		return nil, "", ErrA1NotIssued
 	}
-	companyName, companyNPWP := s.companyInfo(ctx, companyID)
-	data, err := renderA1PDF(companyName, companyNPWP, year, *found)
+	data, err := renderA1PDF(found.WithholderName, found.WithholderNPWP, year, *found)
 	if err != nil {
 		return nil, "", err
 	}

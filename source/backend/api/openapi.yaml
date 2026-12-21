@@ -505,7 +505,7 @@ paths:
     post: { summary: "Bawa sisa cuti tahun {year} ke tahun berikutnya (leave:edit): sisa = jatah + penyesuaian + carry efektif − terpakai, dibatasi carry_over_max_days, hangus akhir bulan ke-carry_over_expiry_months. Idempoten (carry-over tahun tujuan diganti). Worker menjalankannya otomatis setiap hari di bulan Januari.", security: [{ bearerAuth: [] }], responses: { "200": { description: "{from_year, to_year, rows}" } } }
   /api/v1/leave-requests:
     get: { summary: "Daftar pengajuan cuti (leave:view); approver melihat semua, karyawan hanya miliknya", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string } }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Ajukan cuti/izin (leave:create); employee_id opsional untuk approver", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [leave_type_id, start_date, end_date, reason], properties: { employee_id: { type: string, format: uuid }, leave_type_id: { type: string, format: uuid }, start_date: { type: string, format: date }, end_date: { type: string, format: date }, reason: { type: string } } } } } }, responses: { "201": { description: "Dibuat (pending)" }, "409": { description: "Bentrok tanggal / saldo kurang" } } }
+    post: { summary: "Ajukan cuti/izin (leave:create; juga dipakai ESS mobile); employee_id opsional untuk approver. HR-LV-05: duration full|half_am|half_pm|late_arrival|early_leave (selain full hanya satu tanggal; kuota 0,5 untuk setengah hari, 0 untuk izin telat/pulang cepat yang wajib permit_time HH:MM). Respons memuat duration, permit_time, charge_days", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [leave_type_id, start_date, end_date, reason], properties: { employee_id: { type: string, format: uuid }, leave_type_id: { type: string, format: uuid }, start_date: { type: string, format: date }, end_date: { type: string, format: date }, reason: { type: string }, duration: { type: string, enum: [full, half_am, half_pm, late_arrival, early_leave] }, permit_time: { type: string, example: "09:30" } } } } } }, responses: { "201": { description: "Dibuat (pending)" }, "409": { description: "Bentrok tanggal / saldo kurang" } } }
   /api/v1/leave-requests/{id}/approve:
     post: { summary: "Setujui pengajuan cuti (leave:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui } } }
   /api/v1/leave-requests/{id}/reject:
@@ -545,7 +545,7 @@ paths:
     post: { summary: "Tolak kasbon pending → rejected (tidak dipotong). Body opsional {note}.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-runs:
     get: { summary: "Daftar periode payroll (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Buat periode payroll draft (payroll:create); body {period: YYYY-MM, run_type: monthly|thr}", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "409": { description: Periode sudah ada } } }
+    post: { summary: "Buat periode payroll draft (payroll:create); body {period: YYYY-MM, run_type: monthly|thr|extra}; extra (HR-PR-17, nomor EXT-nnn) boleh lebih dari satu per periode", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "409": { description: Periode sudah ada } } }
   /api/v1/payroll-runs/{id}:
     get: { summary: "Detail run + item/slip (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{run, items}" } } }
   /api/v1/payroll-runs/{id}/calculate:
@@ -789,7 +789,7 @@ paths:
   /api/v1/payroll-a1/issue:
     post: { summary: "Terbitkan nomor A1/<tahun>/<urut> untuk karyawan yang belum punya (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-a1/csv:
-    get: { summary: "Ekspor 1721-A1 setahun (?year=YYYY&format=csv|xlsx, default csv) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel } } }
+    get: { summary: "Ekspor 1721-A1 setahun (?year=YYYY&format=csv|xlsx, default csv); kolom terakhir npwp_pemotong, nama_pemotong (HR-PR-19) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel } } }
   /api/v1/payroll-a1/pdf:
     get:
       summary: "PDF bukti potong 1721-A1 satu karyawan (?year=YYYY&employee_id=...) (payroll:view)"
@@ -809,6 +809,45 @@ paths:
     post: { summary: "Tambah tugas dengan status/tenggat/klien/penanggung jawab (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/tasks/{id}:
     put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+  # --- Fitur PRD prioritas S (migrasi 0050+) ---
+  /api/v1/employees/{id}/documents:
+    get: { summary: "HR-EMP-04: daftar dokumen karyawan (metadata; expired = lewat tanggal kedaluwarsa WIB) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "404": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Unggah dokumen {doc_type: ktp|npwp|kk|ijazah|kontrak|sertifikat|bpjs|lainnya, title, doc_number?, issued_on?, expires_on?, notes?, file_name, content: data URL gambar/PDF maks ±3 MB} (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error", description: HR-EMP-101 }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/documents/{docID}:
+    put: { summary: "Ubah metadata dokumen; content kosong = berkas tetap (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error", description: HR-EMP-102 } } }
+    delete: { summary: "Hapus dokumen (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/documents/{docID}/content:
+    get: { summary: "Isi berkas dokumen {file_name, content: data URL} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{file_name, content}" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employee-documents/expiring:
+    get: { summary: "Dokumen karyawan aktif yang sudah/akan kedaluwarsa dalam ?days= hari (default 30, maks 365) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, days}" } } }
+  /api/v1/employees/{id}/family:
+    get: { summary: "HR-EMP-05: anggota keluarga + saran PTKP & peserta tambahan BPJS Kesehatan (informasi; payroll tetap memakai ptkp_status & bpjs_family_extra karyawan) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, dependents, current_ptkp, suggested_ptkp, current_bpjs_family_extra, suggested_bpjs_family_extra}" } } }
+    post: { summary: "Tambah anggota keluarga {name, relation: spouse|child|parent|sibling|other, nik? (16 digit), birth_date?, gender?, is_dependent, bpjs_covered, notes?} (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/family/{memberID}:
+    put: { summary: "Ubah anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance-locations/{id}/allowed-ips:
+    put: { summary: "HR-ATT-15: IP/CIDR jaringan kantor untuk lokasi presensi {allowed_ips: [\"192.168.1.0/24\", \"203.0.113.7\"]}; kosong = tanpa cek IP. Presensi masuk/pulang online yang jatuh di lokasi ini dari IP lain ditolak 422 HR-ATT-101 (IP dari RemoteAddr setelah RealIP; presensi offline dengan captured_at tidak dicek; WFH tanpa lokasi tidak dicek) (organization:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{id, allowed_ips}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance/export:
+    get: { summary: "HR-ATT-19: ekspor presensi ?from&to (maks 93 hari)&department_id?&format=csv|xlsx; kolom employee_no, employee_name, department, date, shift, check_in, check_out (HH:MM WIB), late_minutes, early_leave_minutes, work_minutes, source, note (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance/import:
+    post: { summary: "HR-ATT-19: impor presensi {format: csv|xlsx, content: teks CSV atau base64/data URL .xlsx, dry_run, overwrite}; kolom wajib employee_no, date, lalu check_in/check_out HH:MM WIB (pulang < masuk = hari berikutnya), note opsional; source=import; overwrite=false hanya mengisi jam kosong; work_minutes & telat dihitung ulang (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{total, valid, imported, dry_run, errors: [{row, message}]}" }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance/import-device:
+    post: { summary: "HR-ATT-12: impor log mesin fingerprint {content, dry_run, overwrite}; tiap baris PIN<tab|,|;>tanggal jam (attlog.dat ZKTeco atau CSV); PIN = employee_no (nol di depan diabaikan); per PIN+tanggal pindaian pertama = masuk, terakhir = pulang; source=device (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{total, valid, imported, dry_run, errors}" } } }
+  /api/v1/employee-stats:
+    get: { summary: "HR-ORG-09: statistik karyawan ?months=1..36 (default 12): active, inactive, avg_age, avg_tenure_years, bucket gender/age/tenure/employment_status/department (karyawan aktif), trend [{month, headcount, hires, exits}] per akhir bulan; tanggal keluar = end_date atau tanggal dinonaktifkan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Statistik } } }
+  /api/v1/payroll-runs/{id}/extra-lines:
+    get: { summary: "HR-PR-17: baris slip tambahan run_type=extra {items: [{employee_id, employee_name, code, name, amount, note}]} (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    put: { summary: "Ganti seluruh baris run extra draft {items: [{employee_id, code, name, amount, note?}]}; karyawan nonaktif boleh. Hitung ulang (calculate) setelahnya: PPh 21 TER atas total slip, direkonsiliasi di masa Desember (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "409": { $ref: "#/components/responses/Error", description: "Bukan run extra / sudah final (HR-PAY-004)" } } }
+  /api/v1/payroll-runs/{id}/leave-encashment:
+    post: { summary: "HR-PR-21: isi baris CUTI = sisa kuota cuti (default jenis CT) tahun {year} × upah tetap / {divisor, default 30}; employee_ids opsional; mengganti baris CUTI sebelumnya (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/tax-withholders:
+    get: { summary: "HR-PR-19: daftar NPWP pemotong PPh 21 {items: [{id, name, npwp, address, signer_name, signer_npwp, is_default, branch_ids}]} (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Tambah pemotong {name, npwp (15/16 digit, tanda baca diabaikan), address?, signer_name?, signer_npwp?, is_default, branch_ids}; is_default=true melepas default lain; branch_ids menggantikan penugasan cabang (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error", description: NPWP sudah ada } } }
+  /api/v1/tax-withholders/{id}:
+    put: { summary: "Ubah pemotong (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus pemotong; cabangnya kembali ke default (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus } } }
+  # --- akhir fitur prioritas S ---
   /api/integrations/ias/webhook:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }
   # ---- end F2 ----
