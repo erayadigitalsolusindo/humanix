@@ -45,6 +45,7 @@ func TestRLSSTenantIsolation(t *testing.T) {
 	rows := []struct{ table, insert string }{
 		{"employee_documents", `INSERT INTO employee_documents (company_id, employee_id, doc_type, title, file_name, content) VALUES ($1,$2,'ktp','KTP','ktp.jpg','data:image/jpeg;base64,AA')`},
 		{"employee_family_members", `INSERT INTO employee_family_members (company_id, employee_id, name, relation) VALUES ($1,$2,'Ani','child')`},
+		{"tax_withholders", `INSERT INTO tax_withholders (company_id, name, npwp) SELECT $1, 'Pemotong', '012345678901000' WHERE $2::uuid IS NOT NULL`},
 		{"payroll_extra_lines", `INSERT INTO payroll_extra_lines (company_id, run_id, employee_id, code, name, amount)
 			VALUES ($1,(SELECT id FROM payroll_runs WHERE company_id=$1 AND run_type='extra' LIMIT 1),$2,'BONUS','Bonus',1000000)`},
 	}

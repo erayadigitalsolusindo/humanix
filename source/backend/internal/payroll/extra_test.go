@@ -24,3 +24,16 @@ func TestEncashAmount(t *testing.T) {
 		t.Fatal("sisa negatif harus 0")
 	}
 }
+
+func TestWithholderValidate(t *testing.T) {
+	in := WithholderInput{Name: " Cabang Semarang ", NPWP: "01.234.567.8-901.000"}
+	if err := in.validate(); err != nil || in.NPWP != "012345678901000" || in.Name != "Cabang Semarang" {
+		t.Fatalf("validasi/normalisasi salah: %v %+v", err, in)
+	}
+	bad := WithholderInput{Name: "", NPWP: "123", SignerNPWP: "9"}
+	err := bad.validate()
+	ie, ok := err.(*InputError)
+	if !ok || ie.Fields["name"] == "" || ie.Fields["npwp"] == "" || ie.Fields["signer_npwp"] == "" {
+		t.Fatalf("harus menolak nama, npwp, signer_npwp: %v", err)
+	}
+}

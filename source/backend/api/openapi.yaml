@@ -588,7 +588,7 @@ paths:
   /api/v1/payroll-a1/issue:
     post: { summary: "Terbitkan nomor A1/<tahun>/<urut> untuk karyawan yang belum punya (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-a1/csv:
-    get: { summary: "Ekspor 1721-A1 setahun (?year=YYYY&format=csv|xlsx, default csv) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel } } }
+    get: { summary: "Ekspor 1721-A1 setahun (?year=YYYY&format=csv|xlsx, default csv); kolom terakhir npwp_pemotong, nama_pemotong (HR-PR-19) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel } } }
   /api/v1/payroll-a1/pdf:
     get:
       summary: "PDF bukti potong 1721-A1 satu karyawan (?year=YYYY&employee_id=...) (payroll:view)"
@@ -640,6 +640,12 @@ paths:
     put: { summary: "Ganti seluruh baris run extra draft {items: [{employee_id, code, name, amount, note?}]}; karyawan nonaktif boleh. Hitung ulang (calculate) setelahnya: PPh 21 TER atas total slip, direkonsiliasi di masa Desember (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "409": { $ref: "#/components/responses/Error", description: "Bukan run extra / sudah final (HR-PAY-004)" } } }
   /api/v1/payroll-runs/{id}/leave-encashment:
     post: { summary: "HR-PR-21: isi baris CUTI = sisa kuota cuti (default jenis CT) tahun {year} × upah tetap / {divisor, default 30}; employee_ids opsional; mengganti baris CUTI sebelumnya (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/tax-withholders:
+    get: { summary: "HR-PR-19: daftar NPWP pemotong PPh 21 {items: [{id, name, npwp, address, signer_name, signer_npwp, is_default, branch_ids}]} (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Tambah pemotong {name, npwp (15/16 digit, tanda baca diabaikan), address?, signer_name?, signer_npwp?, is_default, branch_ids}; is_default=true melepas default lain; branch_ids menggantikan penugasan cabang (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error", description: NPWP sudah ada } } }
+  /api/v1/tax-withholders/{id}:
+    put: { summary: "Ubah pemotong (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus pemotong; cabangnya kembali ke default (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus } } }
   # --- akhir fitur prioritas S ---
   /api/integrations/ias/webhook:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }
