@@ -45,10 +45,18 @@ func TestRLSSTenantIsolation(t *testing.T) {
 	rows := []struct{ table, insert string }{
 		{"employee_documents", `INSERT INTO employee_documents (company_id, employee_id, doc_type, title, file_name, content) VALUES ($1,$2,'ktp','KTP','ktp.jpg','data:image/jpeg;base64,AA')`},
 		{"employee_family_members", `INSERT INTO employee_family_members (company_id, employee_id, name, relation) VALUES ($1,$2,'Ani','child')`},
+		{"payroll_extra_lines", `INSERT INTO payroll_extra_lines (company_id, run_id, employee_id, code, name, amount)
+			VALUES ($1,(SELECT id FROM payroll_runs WHERE company_id=$1 AND run_type='extra' LIMIT 1),$2,'BONUS','Bonus',1000000)`},
 	}
 	err = WithCompany(ctx, app, coA, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, name) VALUES ($1,'S001','Karyawan S') RETURNING id`, coA).Scan(&empID); err != nil {
 			return err
+		}
+		// 0054: dua run extra pada periode sama boleh (indeks unik parsial).
+		for _, no := range []string{"EXT-001", "EXT-002"} {
+			if _, err := tx.Exec(ctx, `INSERT INTO payroll_runs (company_id, period, run_type, run_no) VALUES ($1,'2026-12','extra',$2)`, coA, no); err != nil {
+				return err
+			}
 		}
 		for _, r := range rows {
 			if _, err := tx.Exec(ctx, r.insert, coA, empID); err != nil {

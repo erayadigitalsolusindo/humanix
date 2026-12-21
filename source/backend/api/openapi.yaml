@@ -455,7 +455,7 @@ paths:
     post: { summary: "Tolak kasbon pending → rejected (tidak dipotong). Body opsional {note}.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-runs:
     get: { summary: "Daftar periode payroll (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Buat periode payroll draft (payroll:create); body {period: YYYY-MM, run_type: monthly|thr}", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "409": { description: Periode sudah ada } } }
+    post: { summary: "Buat periode payroll draft (payroll:create); body {period: YYYY-MM, run_type: monthly|thr|extra}; extra (HR-PR-17, nomor EXT-nnn) boleh lebih dari satu per periode", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "409": { description: Periode sudah ada } } }
   /api/v1/payroll-runs/{id}:
     get: { summary: "Detail run + item/slip (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{run, items}" } } }
   /api/v1/payroll-runs/{id}/calculate:
@@ -635,6 +635,11 @@ paths:
     post: { summary: "HR-ATT-12: impor log mesin fingerprint {content, dry_run, overwrite}; tiap baris PIN<tab|,|;>tanggal jam (attlog.dat ZKTeco atau CSV); PIN = employee_no (nol di depan diabaikan); per PIN+tanggal pindaian pertama = masuk, terakhir = pulang; source=device (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{total, valid, imported, dry_run, errors}" } } }
   /api/v1/employee-stats:
     get: { summary: "HR-ORG-09: statistik karyawan ?months=1..36 (default 12): active, inactive, avg_age, avg_tenure_years, bucket gender/age/tenure/employment_status/department (karyawan aktif), trend [{month, headcount, hires, exits}] per akhir bulan; tanggal keluar = end_date atau tanggal dinonaktifkan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Statistik } } }
+  /api/v1/payroll-runs/{id}/extra-lines:
+    get: { summary: "HR-PR-17: baris slip tambahan run_type=extra {items: [{employee_id, employee_name, code, name, amount, note}]} (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    put: { summary: "Ganti seluruh baris run extra draft {items: [{employee_id, code, name, amount, note?}]}; karyawan nonaktif boleh. Hitung ulang (calculate) setelahnya: PPh 21 TER atas total slip, direkonsiliasi di masa Desember (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "409": { $ref: "#/components/responses/Error", description: "Bukan run extra / sudah final (HR-PAY-004)" } } }
+  /api/v1/payroll-runs/{id}/leave-encashment:
+    post: { summary: "HR-PR-21: isi baris CUTI = sisa kuota cuti (default jenis CT) tahun {year} × upah tetap / {divisor, default 30}; employee_ids opsional; mengganti baris CUTI sebelumnya (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   # --- akhir fitur prioritas S ---
   /api/integrations/ias/webhook:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }

@@ -573,8 +573,8 @@ func (s *Service) CreateRun(ctx context.Context, companyID, accountID uuid.UUID,
 	} else if _, err := time.Parse("2006-01", in.Period); err != nil {
 		e.Add("period", "format YYYY-MM")
 	}
-	if in.RunType != "monthly" && in.RunType != "thr" {
-		e.Add("run_type", "pilih monthly atau thr")
+	if in.RunType != "monthly" && in.RunType != "thr" && in.RunType != "extra" {
+		e.Add("run_type", "pilih monthly, thr, atau extra")
 	}
 	if !e.OK() {
 		return Run{}, &InputError{Fields: e}
@@ -588,6 +588,8 @@ func (s *Service) CreateRun(ctx context.Context, companyID, accountID uuid.UUID,
 		prefix := "RUN"
 		if in.RunType == "thr" {
 			prefix = "THR"
+		} else if in.RunType == "extra" {
+			prefix = "EXT" // HR-PR-17: slip tambahan, boleh beberapa per periode
 		}
 		runNo := fmt.Sprintf("%s-%03d", prefix, n+1)
 		err := tx.QueryRow(ctx, `INSERT INTO payroll_runs (company_id, period, run_type, run_no, created_by) VALUES ($1,$2,$3,$4,$5)
@@ -693,8 +695,8 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				COALESCE(btrim(e.bpjs_kesehatan),'') <> '', COALESCE(btrim(e.bpjs_ketenagakerjaan),'') <> '',
 				e.birth_date, e.bpjs_family_extra
 			FROM employees e
-			WHERE e.company_id=$1 AND e.status='active' AND e.join_date <= $2::date
-			ORDER BY e.name`, companyID, dateStr(end))
+			WHERE e.company_id=$1 AND (e.status='active' OR $3) AND e.join_date <= $2::date
+			ORDER BY e.name`, companyID, dateStr(end), runType == "extra")
 		if err != nil {
 			return err
 		}
@@ -725,7 +727,48 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 
 		var grossTotal, dedTotal, pphTotal, netTotal int64
 		inserted := 0
+		saveItem := func(empID uuid.UUID, empName, ptkp string, res MonthlyResult) error {
+			// Nama jabatan & departemen untuk slip.
+			var posName, deptName string
+			_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT name FROM positions WHERE id=e.position_id),''), COALESCE((SELECT name FROM departments WHERE id=e.department_id),'')
+			FROM employees e WHERE e.id=$1`, empID).Scan(&posName, &deptName)
+			bd, _ := json.Marshal(res.Breakdown)
+			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+				companyID, runID, empID, empName, posName, deptName, res.BaseSalary, res.EarningsTotal, res.DeductionsTotal, res.PPh21, res.NetPay, ptkp, res.TERCategory, res.TERRate, bd,
+				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction); err != nil {
+				return err
+			}
+			inserted++
+			grossTotal += res.EarningsTotal
+			dedTotal += res.DeductionsTotal
+			pphTotal += res.PPh21
+			netTotal += res.NetPay
+			return nil
+		}
+		// HR-PR-17: run extra hanya berisi baris yang diinput HR (karyawan nonaktif pun boleh, mis. sisa cuti saat keluar).
+		extraLines := map[uuid.UUID][]ExtraLine{}
+		if runType == "extra" {
+			ls, err := loadExtraLines(ctx, tx, companyID, runID)
+			if err != nil {
+				return err
+			}
+			for _, l := range ls {
+				extraLines[l.EmployeeID] = append(extraLines[l.EmployeeID], l)
+			}
+		}
 		for _, em := range emps {
+			var res MonthlyResult
+			ptkp := NormalizePTKP(em.ptkp)
+			if runType == "extra" {
+				if len(extraLines[em.id]) == 0 {
+					continue
+				}
+				if err := saveItem(em.id, em.name, ptkp, CalcExtra(extraLines[em.id], ptkp)); err != nil {
+					return err
+				}
+				continue
+			}
 			// Komponen gaji karyawan.
 			rows, err := tx.Query(ctx, `SELECT c.code, c.name, c.type, c.is_fixed, esc.amount
 				FROM employee_salary_components esc JOIN payroll_components c ON c.id=esc.component_id
@@ -763,8 +806,6 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				continue
 			}
 
-			ptkp := NormalizePTKP(em.ptkp)
-			var res MonthlyResult
 			if runType == "thr" {
 				res = CalcTHR(period, monthlyWage, em.joinDate, end, ptkp)
 				if res.EarningsTotal <= 0 {
@@ -863,7 +904,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 					if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(i.earnings_total + i.bpjs_premium),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pension_deduction),0)
 						FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 						WHERE i.company_id=$1 AND i.employee_id=$2 AND r.status='finalized'
-						  AND substr(r.period,1,4)=$3 AND (r.period < $4 OR (r.period = $4 AND r.run_type='thr'))`, companyID, em.id, year, period).Scan(&ytdGross, &ytdPPh, &ytdPension); err != nil {
+						  AND substr(r.period,1,4)=$3 AND (r.period < $4 OR (r.period = $4 AND r.run_type IN ('thr','extra')))`, companyID, em.id, year, period).Scan(&ytdGross, &ytdPPh, &ytdPension); err != nil {
 						return err
 					}
 				}
@@ -922,22 +963,9 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				})
 			}
 
-			// Nama jabatan & departemen untuk slip.
-			var posName, deptName string
-			_ = tx.QueryRow(ctx, `SELECT COALESCE((SELECT name FROM positions WHERE id=e.position_id),''), COALESCE((SELECT name FROM departments WHERE id=e.department_id),'')
-				FROM employees e WHERE e.id=$1`, em.id).Scan(&posName, &deptName)
-			bd, _ := json.Marshal(res.Breakdown)
-			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-				companyID, runID, em.id, em.name, posName, deptName, res.BaseSalary, res.EarningsTotal, res.DeductionsTotal, res.PPh21, res.NetPay, ptkp, res.TERCategory, res.TERRate, bd,
-				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction); err != nil {
+			if err := saveItem(em.id, em.name, ptkp, res); err != nil {
 				return err
 			}
-			inserted++
-			grossTotal += res.EarningsTotal
-			dedTotal += res.DeductionsTotal
-			pphTotal += res.PPh21
-			netTotal += res.NetPay
 		}
 		_ = workdays
 		_ = inserted
