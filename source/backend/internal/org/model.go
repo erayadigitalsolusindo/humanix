@@ -145,6 +145,8 @@ type Location struct {
 	Longitude float64    `json:"longitude"`
 	RadiusM   int        `json:"radius_m"`
 	IsActive  bool       `json:"is_active"`
+	// AllowedIPs: HR-ATT-15, IP/CIDR jaringan kantor; kosong = tidak dicek.
+	AllowedIPs []string `json:"allowed_ips"`
 	CreatedAt time.Time  `json:"created_at"`
 }
 

@@ -625,6 +625,8 @@ paths:
   /api/v1/employees/{id}/family/{memberID}:
     put: { summary: "Ubah anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Hapus anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance-locations/{id}/allowed-ips:
+    put: { summary: "HR-ATT-15: IP/CIDR jaringan kantor untuk lokasi presensi {allowed_ips: [\"192.168.1.0/24\", \"203.0.113.7\"]}; kosong = tanpa cek IP. Presensi masuk/pulang online yang jatuh di lokasi ini dari IP lain ditolak 422 HR-ATT-101 (IP dari RemoteAddr setelah RealIP; presensi offline dengan captured_at tidak dicek; WFH tanpa lokasi tidak dicek) (organization:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{id, allowed_ips}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
   # --- akhir fitur prioritas S ---
   /api/integrations/ias/webhook:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }

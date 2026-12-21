@@ -52,6 +52,15 @@ type PunchInput struct {
 	FaceEmbedding []float32 `json:"face_embedding"`
 	// IsMocked: aplikasi mendeteksi lokasi palsu (mock location / fake GPS) → ditolak.
 	IsMocked bool `json:"is_mocked"`
+	// ClientIP diisi handler dari RemoteAddr (setelah RealIP), bukan dari body (HR-ATT-15).
+	ClientIP string `json:"-"`
+}
+
+// IPError: IP pengirim tidak ada di daftar jaringan lokasi presensi (HR-ATT-15).
+type IPError struct{ LocationName string }
+
+func (e *IPError) Error() string {
+	return "Presensi di " + e.LocationName + " harus memakai jaringan (Wi-Fi) kantor."
 }
 
 type Record struct {

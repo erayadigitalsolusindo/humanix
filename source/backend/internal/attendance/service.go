@@ -88,7 +88,7 @@ func validatePunch(in PunchInput) validate.Errors {
 
 // checkGeofence memilih lokasi aktif terdekat dan menolak bila di luar radius,
 // kecuali anywhere (WFH): tetap dicatat jaraknya, tanpa lokasi.
-func (s *Service) checkGeofence(ctx context.Context, companyID uuid.UUID, lat, lng float64, anywhere bool) (locID *uuid.UUID, locName string, distM *float64, err error) {
+func (s *Service) checkGeofence(ctx context.Context, companyID uuid.UUID, lat, lng float64, anywhere bool, clientIP string) (locID *uuid.UUID, locName string, distM *float64, err error) {
 	locs, err := s.org.ActiveLocations(ctx, companyID)
 	if err != nil {
 		return nil, "", nil, err
@@ -110,6 +110,10 @@ func (s *Service) checkGeofence(ctx context.Context, companyID uuid.UUID, lat, l
 			return nil, "", &bestDist, nil
 		}
 		return nil, l.Name, &bestDist, &GeofenceError{LocationName: l.Name, DistanceM: bestDist, RadiusM: l.RadiusM}
+	}
+	// HR-ATT-15: clientIP kosong (presensi offline yang dikirim belakangan) tidak dicek.
+	if clientIP != "" && !org.IPAllowed(clientIP, l.AllowedIPs) {
+		return nil, l.Name, &bestDist, &IPError{LocationName: l.Name}
 	}
 	id := l.ID
 	return &id, l.Name, &bestDist, nil
@@ -215,7 +219,7 @@ func (s *Service) CheckIn(ctx context.Context, companyID, accountID uuid.UUID, i
 	if err != nil {
 		return Record{}, err
 	}
-	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, ref.WorkAnywhere)
+	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, ref.WorkAnywhere, punchIP(in))
 	if err != nil {
 		return Record{}, err
 	}
@@ -261,7 +265,7 @@ func (s *Service) CheckOut(ctx context.Context, companyID, accountID uuid.UUID, 
 	if err != nil {
 		return Record{}, err
 	}
-	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, ref.WorkAnywhere)
+	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, ref.WorkAnywhere, punchIP(in))
 	if err != nil {
 		return Record{}, err
 	}

@@ -85,10 +85,13 @@ func (h *Handler) Routes(r chi.Router) {
 func writeErr(w http.ResponseWriter, err error) {
 	var ie *InputError
 	var ge *GeofenceError
+	var ipe *IPError
 	switch {
 	case approval.WriteError(w, err):
 	case errors.As(err, &ie):
 		httpx.Error(w, http.StatusBadRequest, "HR-ATT-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
+	case errors.As(err, &ipe):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-101", ipe.Error(), map[string]any{"location": ipe.LocationName})
 	case errors.As(err, &ge):
 		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-003", ge.Error(), map[string]any{
 			"distance_m": ge.DistanceM, "radius_m": ge.RadiusM, "location": ge.LocationName,
@@ -142,6 +145,7 @@ func (h *Handler) checkIn(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
+	in.ClientIP = remoteIP(r)
 	rec, err := h.svc.CheckIn(r.Context(), p.CompanyID, p.AccountID, in)
 	if err != nil {
 		writeErr(w, err)
@@ -157,6 +161,7 @@ func (h *Handler) checkOut(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
+	in.ClientIP = remoteIP(r)
 	rec, err := h.svc.CheckOut(r.Context(), p.CompanyID, p.AccountID, in)
 	if err != nil {
 		writeErr(w, err)

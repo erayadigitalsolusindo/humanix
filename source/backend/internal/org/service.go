@@ -368,14 +368,14 @@ func (s *Service) CreateHoliday(ctx context.Context, companyID, accountID uuid.U
 func (s *Service) ListLocations(ctx context.Context, companyID uuid.UUID) ([]Location, error) {
 	out := []Location{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, branch_id, name, latitude, longitude, radius_m, is_active, created_at FROM attendance_locations WHERE company_id = $1 ORDER BY name`, companyID)
+		rows, err := tx.Query(ctx, `SELECT id, branch_id, name, latitude, longitude, radius_m, is_active, created_at, allowed_ips FROM attendance_locations WHERE company_id = $1 ORDER BY name`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var l Location
-			if err := rows.Scan(&l.ID, &l.BranchID, &l.Name, &l.Latitude, &l.Longitude, &l.RadiusM, &l.IsActive, &l.CreatedAt); err != nil {
+			if err := rows.Scan(&l.ID, &l.BranchID, &l.Name, &l.Latitude, &l.Longitude, &l.RadiusM, &l.IsActive, &l.CreatedAt, &l.AllowedIPs); err != nil {
 				return err
 			}
 			out = append(out, l)
@@ -415,9 +415,9 @@ func (s *Service) CreateLocation(ctx context.Context, companyID, accountID uuid.
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO attendance_locations (company_id, branch_id, name, latitude, longitude, radius_m)
 			VALUES ($1,$2,$3,$4,$5,$6)
-			RETURNING id, branch_id, name, latitude, longitude, radius_m, is_active, created_at`,
+			RETURNING id, branch_id, name, latitude, longitude, radius_m, is_active, created_at, allowed_ips`,
 			companyID, in.BranchID, in.Name, in.Latitude, in.Longitude, in.RadiusM).
-			Scan(&l.ID, &l.BranchID, &l.Name, &l.Latitude, &l.Longitude, &l.RadiusM, &l.IsActive, &l.CreatedAt); err != nil {
+			Scan(&l.ID, &l.BranchID, &l.Name, &l.Latitude, &l.Longitude, &l.RadiusM, &l.IsActive, &l.CreatedAt, &l.AllowedIPs); err != nil {
 			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "org.attendance_location.create", "attendance_location", l.ID.String(), map[string]any{"name": l.Name})
@@ -429,14 +429,14 @@ func (s *Service) CreateLocation(ctx context.Context, companyID, accountID uuid.
 func (s *Service) ActiveLocations(ctx context.Context, companyID uuid.UUID) ([]Location, error) {
 	out := []Location{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, branch_id, name, latitude, longitude, radius_m, is_active, created_at FROM attendance_locations WHERE company_id = $1 AND is_active`, companyID)
+		rows, err := tx.Query(ctx, `SELECT id, branch_id, name, latitude, longitude, radius_m, is_active, created_at, allowed_ips FROM attendance_locations WHERE company_id = $1 AND is_active`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var l Location
-			if err := rows.Scan(&l.ID, &l.BranchID, &l.Name, &l.Latitude, &l.Longitude, &l.RadiusM, &l.IsActive, &l.CreatedAt); err != nil {
+			if err := rows.Scan(&l.ID, &l.BranchID, &l.Name, &l.Latitude, &l.Longitude, &l.RadiusM, &l.IsActive, &l.CreatedAt, &l.AllowedIPs); err != nil {
 				return err
 			}
 			out = append(out, l)
