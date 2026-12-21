@@ -34,7 +34,7 @@ class _LoginPageState extends State<LoginPage> {
     final email = _email.text.trim();
     final password = _password.text;
     if (email.isEmpty || password.isEmpty) {
-      setState(() => _error = 'Email dan kata sandi wajib diisi.');
+      setState(() => _error = 'Email/username dan kata sandi wajib diisi.');
       return;
     }
     setState(() {
@@ -152,8 +152,9 @@ class _LoginPageState extends State<LoginPage> {
                           TextField(
                             controller: _email,
                             keyboardType: TextInputType.emailAddress,
-                            autofillHints: const [AutofillHints.email],
-                            decoration: const InputDecoration(labelText: 'Email', hintText: 'nama@rscontoh.id'),
+                            autocorrect: false,
+                            autofillHints: const [AutofillHints.username],
+                            decoration: const InputDecoration(labelText: 'Email atau username', hintText: 'nama@rscontoh.id / budi.s'),
                           ),
                           const SizedBox(height: 12),
                           TextField(

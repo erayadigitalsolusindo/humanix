@@ -169,7 +169,7 @@ type CashAdvanceInput struct {
 }
 
 // MappingKeys daftar kunci mapping akun jurnal payroll ke IAS.
-var MappingKeys = []string{"expense_salary", "payable_tax", "payable_net", "receivable_loan", "payable_other", "expense_bpjs", "payable_bpjs", "expense_honorarium"}
+var MappingKeys = []string{"expense_salary", "payable_tax", "payable_net", "receivable_loan", "payable_other", "expense_bpjs", "payable_bpjs", "expense_honorarium", "petty_cash", "petty_cash_source", "expense_petty_cash"}
 
 // MappingLabels untuk tampilan.
 var MappingLabels = map[string]string{
@@ -182,4 +182,8 @@ var MappingLabels = map[string]string{
 	"payable_bpjs":    "Utang iuran BPJS (kredit)",
 	// Jurnal honorarium bukan pegawai: beban honorarium (debit), utang PPh 21 (payable_tax), kas/bank (payable_net).
 	"expense_honorarium": "Beban honorarium bukan pegawai (debit)",
+	// Jurnal kas kecil: top up = kas kecil (debit) / sumber dana (kredit); pengeluaran = beban (debit) / kas kecil (kredit).
+	"petty_cash":         "Kas kecil",
+	"petty_cash_source":  "Bank / kas sumber top up kas kecil (kredit)",
+	"expense_petty_cash": "Beban pengeluaran kas kecil (debit)",
 }

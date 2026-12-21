@@ -97,8 +97,8 @@
 
       <form class="mt-7 space-y-4" onsubmit={submit}>
         <div>
-          <label class="label" for="email">Email</label>
-          <input class="input" id="email" type="email" placeholder="admin@rscontoh.id" autocomplete="email" bind:value={email} required />
+          <label class="label" for="email">Email atau username</label>
+          <input class="input" id="email" type="text" placeholder="admin@rscontoh.id" autocomplete="username" bind:value={email} required />
         </div>
         <div>
           <label class="label" for="password">Kata sandi</label>

@@ -6,7 +6,8 @@ package rbac
 import "slices"
 
 var (
-	Modules = []string{"organization", "employees", "attendance", "leave", "payroll", "members", "settings", "audit"}
+	// web & mobile = izin kanal (hanya aksi view yang dipakai): boleh masuk aplikasi web / mobile.
+	Modules = []string{"organization", "employees", "attendance", "leave", "payroll", "members", "settings", "audit", "web", "mobile"}
 	Actions = []string{"view", "create", "edit", "delete", "approve"}
 )
 
@@ -29,10 +30,12 @@ type Role struct {
 	Perms []Perm `json:"perms"`
 }
 
+var webMobile = []Perm{{"web", "view"}, {"mobile", "view"}}
+
 // DefaultRoles adalah peran sistem yang dibuat otomatis untuk setiap perusahaan baru.
 var DefaultRoles = []Role{
 	{"owner", allPerms()},
-	{"admin_hr", []Perm{
+	{"admin_hr", append([]Perm{
 		{"organization", "view"}, {"organization", "edit"},
 		{"employees", "view"}, {"employees", "create"}, {"employees", "edit"}, {"employees", "delete"},
 		{"attendance", "view"}, {"attendance", "edit"}, {"attendance", "approve"},
@@ -41,27 +44,31 @@ var DefaultRoles = []Role{
 		{"members", "view"}, {"members", "create"}, {"members", "edit"},
 		{"settings", "view"}, {"settings", "edit"},
 		{"audit", "view"},
-	}},
-	{"payroll_staff", []Perm{
+	}, webMobile...)},
+	{"payroll_staff", append([]Perm{
 		{"employees", "view"}, {"attendance", "view"}, {"leave", "view"},
 		{"payroll", "view"}, {"payroll", "create"}, {"payroll", "edit"},
 		{"settings", "view"},
-	}},
-	{"manager", []Perm{
+	}, webMobile...)},
+	{"manager", append([]Perm{
 		{"employees", "view"},
 		{"attendance", "view"}, {"attendance", "approve"},
 		{"leave", "view"}, {"leave", "approve"},
-	}},
+	}, webMobile...)},
 	{"employee", []Perm{
 		{"attendance", "view"}, {"attendance", "create"},
 		{"leave", "view"}, {"leave", "create"},
+		{"mobile", "view"},
 	}},
-	{"auditor", []Perm{
+	{"auditor", append([]Perm{
 		{"organization", "view"}, {"employees", "view"}, {"attendance", "view"},
 		{"leave", "view"}, {"payroll", "view"}, {"members", "view"},
 		{"settings", "view"}, {"audit", "view"},
-	}},
+	}, webMobile...)},
 }
+
+// All mengembalikan semua izin katalog (dipakai peran owner/Administrator yang selalu punya segalanya).
+func All() []Perm { return allPerms() }
 
 func allPerms() []Perm {
 	out := make([]Perm, 0, len(Modules)*len(Actions))

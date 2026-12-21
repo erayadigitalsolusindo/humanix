@@ -10,6 +10,7 @@ import (
 
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/platform/httpx"
+	"eraya-hr/backend/internal/rbac"
 )
 
 type Handler struct {
@@ -27,6 +28,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/api/v1/companies", h.listCompanies)
 		r.Post("/api/v1/companies", h.createCompany)
 		r.With(auth.Require("members", "view")).Get("/api/v1/roles", h.listRoles)
+		r.With(auth.Require("members", "edit")).Post("/api/v1/roles", h.createRole)
+		r.With(auth.Require("members", "edit")).Put("/api/v1/roles/{id}", h.updateRole)
+		r.With(auth.Require("members", "edit")).Delete("/api/v1/roles/{id}", h.deleteRole)
 		r.With(auth.Require("members", "view")).Get("/api/v1/members", h.listMembers)
 		r.With(auth.Require("members", "create")).Post("/api/v1/members", h.createMember)
 		r.With(auth.Require("members", "edit")).Put("/api/v1/members/{account_id}/role", h.updateMemberRole)
@@ -72,7 +76,56 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": roles})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": roles, "modules": rbac.Modules, "actions": rbac.Actions})
+}
+
+func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in RoleDefInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	role, err := h.svc.CreateRole(r.Context(), p, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, role)
+}
+
+func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	var in RoleDefInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	role, err := h.svc.UpdateRole(r.Context(), p, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, role)
+}
+
+func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	if err := h.svc.DeleteRole(r.Context(), p, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) listMembers(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +228,16 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusServiceUnavailable, "HR-DIR-008", "Pengiriman email belum dikonfigurasi di server; tambahkan anggota langsung dengan kata sandi.", nil)
 	case errors.Is(err, ErrWrongPassword):
 		httpx.Error(w, http.StatusUnauthorized, "HR-DIR-009", "Email ini sudah punya akun; masukkan kata sandi akun tersebut.", nil)
+	case errors.Is(err, ErrRoleTaken):
+		httpx.Error(w, http.StatusConflict, "HR-DIR-010", "Nama peran sudah dipakai.", nil)
+	case errors.Is(err, ErrRoleInUse):
+		httpx.Error(w, http.StatusConflict, "HR-DIR-011", "Peran masih dipakai anggota atau alur approval.", nil)
+	case errors.Is(err, ErrRoleNotFound):
+		httpx.Error(w, http.StatusNotFound, "HR-DIR-012", "Peran tidak ditemukan.", nil)
+	case errors.Is(err, ErrRoleLocked):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-013", "Peran bawaan sistem tidak bisa dihapus.", nil)
+	case errors.Is(err, ErrEscalation):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-014", "Anda tidak boleh memberi izin yang tidak Anda miliki.", nil)
 	case errors.Is(err, ErrAlreadyMember):
 		httpx.Error(w, http.StatusConflict, "HR-DIR-006", "Akun dengan email ini sudah menjadi anggota perusahaan.", nil)
 	default:

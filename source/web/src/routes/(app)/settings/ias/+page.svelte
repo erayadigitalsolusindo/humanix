@@ -25,7 +25,10 @@
     payable_other: 'Utang potongan lain (kredit)',
     receivable_loan: 'Piutang kasbon karyawan (kredit)',
     payable_net: 'Bank / kas pembayar gaji bersih (kredit)',
-    expense_honorarium: 'Beban honorarium bukan pegawai (debit)'
+    expense_honorarium: 'Beban honorarium bukan pegawai (debit)',
+    petty_cash: 'Kas kecil (debit saat top up, kredit saat pengeluaran)',
+    petty_cash_source: 'Bank / kas sumber top up kas kecil (kredit)',
+    expense_petty_cash: 'Beban pengeluaran kas kecil (debit)'
   };
   const classLabels: Record<string, string> = {
     asset: 'Aset', liability: 'Kewajiban', equity: 'Ekuitas', revenue: 'Pendapatan', income: 'Pendapatan', expense: 'Beban'
@@ -285,8 +288,11 @@
   <div class="card mt-4" id="ias-mapping">
     <div class="card-head">
       <div>
-        <p class="card-title">Mapping akun jurnal payroll</p>
-        <p class="text-xs text-muted">Debit beban gaji + beban BPJS perusahaan = kredit utang PPh 21 + utang BPJS + potongan lain + piutang kasbon + gaji bersih.</p>
+        <p class="card-title">Mapping akun jurnal IAS</p>
+        <p class="text-xs text-muted">
+          Payroll: debit beban gaji + beban BPJS perusahaan = kredit utang PPh 21 + utang BPJS + potongan lain + piutang kasbon + gaji bersih.
+          Kas kecil: top up = debit kas kecil / kredit sumber dana; pengeluaran = debit beban kas kecil / kredit kas kecil.
+        </p>
       </div>
       {#if mapState === 'ok'}
         <span class="badge badge-success"><Icon name="check" class="size-3.5" /> {accounts.length} akun dari IAS</span>

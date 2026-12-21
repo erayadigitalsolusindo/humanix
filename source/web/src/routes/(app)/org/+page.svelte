@@ -3,6 +3,7 @@
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
+  import TeamsPanel from '#lib/TeamsPanel.svelte';
 
   type Branch = { id: string; code: string; name: string; timezone: string };
   type Department = { id: string; code: string; name: string; parent_id: string | null; work_anywhere: boolean };
@@ -13,7 +14,7 @@
   type Holiday = { id: string; date: string; name: string };
   type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number; allowed_ips?: string[] };
 
-  type Tab = 'branches' | 'departments' | 'positions' | 'shifts' | 'holidays' | 'locations';
+  type Tab = 'branches' | 'departments' | 'positions' | 'shifts' | 'holidays' | 'locations' | 'teams';
 
   let tab = $state<Tab>('branches');
   let branches = $state<Branch[]>([]);
@@ -35,7 +36,8 @@
     { id: 'positions', label: 'Jabatan' },
     { id: 'shifts', label: 'Shift' },
     { id: 'holidays', label: 'Hari Libur' },
-    { id: 'locations', label: 'Lokasi Presensi' }
+    { id: 'locations', label: 'Lokasi Presensi' },
+    { id: 'teams', label: 'Tim / Ruangan' }
   ];
 
   // Form field tunggal per tab (sederhana, muat layar).
@@ -174,7 +176,7 @@
   <div>
     <p class="text-xs font-semibold text-muted">Kepegawaian / Organisasi</p>
     <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Organisasi</h1>
-    <p class="mt-1 text-sm text-muted">Cabang, departemen, jabatan, shift kerja, hari libur, dan lokasi presensi (geofence).</p>
+    <p class="mt-1 text-sm text-muted">Cabang, departemen, jabatan, shift kerja, hari libur, lokasi presensi (geofence), dan tim/ruangan beserta ketuanya.</p>
   </div>
 </div>
 
@@ -187,7 +189,9 @@
 </div>
 
 
-{#if canEdit}
+{#if tab === 'teams'}
+  {#if canView}<TeamsPanel {canEdit} />{:else}<p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data organisasi.</p>{/if}
+{:else if canEdit}
   <form class="card card-pad mt-4 grid gap-3 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); create(); }}>
     {#if tab === 'branches'}
       <div><label class="label" for="o-code">Kode</label><input class="input" id="o-code" bind:value={f.code} required /></div>
@@ -248,7 +252,9 @@
   </form>
 {/if}
 
-{#if loading}
+{#if tab === 'teams'}
+  <!-- tim dirender TeamsPanel -->
+{:else if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
 {:else if !canView}
   <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data organisasi.</p>

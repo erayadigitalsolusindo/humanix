@@ -66,6 +66,7 @@ type Member struct {
 	AccountID     uuid.UUID `json:"account_id"`
 	Name          string    `json:"name"`
 	Email         string    `json:"email"`
+	Username      string    `json:"username,omitempty"`
 	RoleID        uuid.UUID `json:"role_id"`
 	Role          string    `json:"role"`
 	EmailVerified bool      `json:"email_verified"`

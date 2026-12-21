@@ -20,7 +20,7 @@ paths:
         "503": { description: Belum siap }
   /api/v1/auth/login:
     post:
-      summary: "Masuk dengan email + kata sandi (+ totp bila MFA aktif). Akun ber-MFA tanpa totp → 401 HR-AUTH-015 {details.mfa_required}; kode salah/diputar ulang → 401 HR-AUTH-016; 5 kode salah per 15 menit → 429 HR-AUTH-017."
+      summary: "Masuk dengan email atau username (field email) + kata sandi (+ totp bila MFA aktif). Peran tanpa izin kanal web:view (tanpa header X-Device-ID) / mobile:view (dengan X-Device-ID) → 403 HR-AUTH-020; berlaku juga di semua endpoint selain /api/v1/auth/*. Akun ber-MFA tanpa totp → 401 HR-AUTH-015 {details.mfa_required}; kode salah/diputar ulang → 401 HR-AUTH-016; 5 kode salah per 15 menit → 429 HR-AUTH-017."
       requestBody:
         required: true
         content:
@@ -194,8 +194,9 @@ paths:
         "201": { description: Perusahaan dibuat }
         "400": { $ref: "#/components/responses/Error" }
   /api/v1/roles:
+    post: { summary: "Buat peran dinamis {name 2–50, permissions: ['modul:aksi']}; modul katalog + web/mobile (izin kanal, aksi view); nama ganda 409 HR-DIR-010; izin yang tidak dimiliki pembuat 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
     get:
-      summary: Daftar peran + izin perusahaan aktif (izin members:view)
+      summary: "Daftar peran + izin perusahaan aktif, plus katalog {modules, actions} (izin members:view). owner = Administrator, selalu semua izin"
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Daftar peran }
@@ -874,6 +875,19 @@ paths:
   /api/v1/employees/{id}/family/{memberID}:
     put: { summary: "Ubah anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Hapus anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employee-fields:
+    get: { summary: "Field khusus karyawan: daftar definisi milik perusahaan termasuk nonaktif (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: FieldDef[]}" } } }
+    post: { summary: "Tambah definisi field khusus {key (huruf kecil/angka/_), label, field_type: text|number|date|select|file, options? (untuk select), required?, sort_order?, active?}; key ganda 409 HR-EMP-104 (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: FieldDef }, "400": { $ref: "#/components/responses/Error", description: HR-EMP-101 }, "409": { $ref: "#/components/responses/Error", description: HR-EMP-104 } } }
+  /api/v1/employee-fields/values:
+    get: { summary: "Field khusus karyawan: field aktif + nilai semua karyawan {fields, values: {employee_id: {key: nilai}}} untuk kolom tambahan daftar karyawan; nilai tipe file = judul dokumen (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{fields, values}" } } }
+  /api/v1/employee-fields/{fieldID}:
+    put: { summary: "Ubah definisi field (key & tipe tetap; label, options, required, sort_order, active) (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: FieldDef }, "404": { $ref: "#/components/responses/Error", description: HR-EMP-103 } } }
+    delete: { summary: "Hapus definisi field beserta seluruh nilainya (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/fields:
+    get: { summary: "Field aktif perusahaan + nilai field karyawan {items: [{...FieldDef, value}]} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "404": { $ref: "#/components/responses/Error" } } }
+    put: { summary: "Simpan nilai field karyawan {values: {\"<field_id>\": \"<nilai>\"}}; kosong = hapus isian; tipe file = id dokumen karyawan di employee_documents; validasi per tipe + field wajib (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error", description: HR-EMP-101 } } }
+  /api/mobile/v1/me/fields:
+    get: { summary: "ESS: field khusus + nilai milik karyawan akun (baca saja; cukup login)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
   /api/v1/attendance-locations/{id}/allowed-ips:
     put: { summary: "HR-ATT-15: IP/CIDR jaringan kantor untuk lokasi presensi {allowed_ips: [\"192.168.1.0/24\", \"203.0.113.7\"]}; kosong = tanpa cek IP. Presensi masuk/pulang online yang jatuh di lokasi ini dari IP lain ditolak 422 HR-ATT-101 (IP dari RemoteAddr setelah RealIP; presensi offline dengan captured_at tidak dicek; WFH tanpa lokasi tidak dicek) (organization:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{id, allowed_ips}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/attendance/export:
@@ -1118,6 +1132,20 @@ paths:
     post: { summary: "Buat akun kas kecil (payroll:create)", security: [{ bearerAuth: [] }], responses: { "201": { description: Akun dibuat }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/petty-cash/accounts/{id}/transactions:
     post: { summary: "Catat mutasi kas kecil: type topup|expense, date opsional YYYY-MM-DD, category, description, amount>0 (payroll:create). Pengeluaran melebihi saldo ditolak 422 HR-PAY-009", security: [{ bearerAuth: [] }], responses: { "201": { description: Mutasi dibuat }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/v1/petty-cash/transactions/{id}/post-to-ias:
+    post: { summary: "Kirim jurnal mutasi kas kecil sebagai draf ke IAS (ref KASKECIL/<id>): top up = debit petty_cash / kredit petty_cash_source; pengeluaran = debit expense_petty_cash / kredit petty_cash. Status draft/posted → 409 HR-PAY-004; mapping kurang → 422 HR-PAY-005 (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "mutasi dengan ias_status" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/v1/teams:
+    get: { summary: "Tim / ruangan {items: [{id, name, note, leader_id, leader_name, members: [{employee_id, employee_no, name}]}]} (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Buat tim {name, note?, leader_id?, member_ids}; ketua otomatis anggota; satu karyawan satu tim (dipindah dari tim lama, jabatan ketua lama dilepas); nama ganda 409 HR-ORG-003 (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: "{id}" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/teams/{id}:
+    put: { summary: "Ubah tim; member_ids menggantikan seluruh anggota (organization:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{id}" }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus tim (anggota tidak terhapus) (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus } } }
+  /api/v1/employees/{id}/login:
+    get: { summary: "Akun login karyawan {account_id?, username, email ('' bila tanpa email), role} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "LoginInfo" } } }
+    put: { summary: "Buat/ubah akun login karyawan tanpa email {username (3–50, a-z0-9._-), password ≥ 8}; akun baru: keduanya wajib, peran employee, email semu <username>@tanpa-email.invalid. Akun lama: kosong = tetap; ganti sandi mencabut sesi; berperan selain employee butuh members:edit, owner tidak pernah (403 HR-EMP-007); username dipakai 409 HR-EMP-006; karyawan nonaktif 409 HR-EMP-005 (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "LoginInfo" }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/roles/{id}:
+    put: { summary: "Ganti izin peran {permissions: ['modul:aksi']} (nama tetap). owner 403 HR-DIR-003; peran sendiri 403 HR-DIR-004; izin baru yang tidak dimiliki pengubah 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus peran buatan; peran sistem 403 HR-DIR-013; dipakai anggota/alur approval 409 HR-DIR-011 (members:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/petty-cash/transactions:
     get: { summary: "Mutasi kas kecil (?account_id=&from=YYYY-MM-DD&to=YYYY-MM-DD, maks 500) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-runs/{id}/bank-transfer:

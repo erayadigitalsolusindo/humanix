@@ -41,6 +41,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("organization", "view")).Get("/api/v1/attendance-locations", h.listLocations)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/attendance-locations", h.createLocation)
 		r.With(auth.Require("organization", "edit")).Put("/api/v1/attendance-locations/{id}/allowed-ips", h.setLocationIPs)
+		r.With(auth.Require("organization", "view")).Get("/api/v1/teams", h.listTeams)
+		r.With(auth.Require("organization", "edit")).Post("/api/v1/teams", h.saveTeam)
+		r.With(auth.Require("organization", "edit")).Put("/api/v1/teams/{id}", h.saveTeam)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/teams/{id}", h.deleteTeam)
 	})
 }
 

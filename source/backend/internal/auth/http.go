@@ -211,7 +211,8 @@ func (h *Handler) revokeSession(w http.ResponseWriter, r *http.Request) {
 }
 
 type loginInput struct {
-	Email    string `json:"email"`
+	Email    string `json:"email"` // email atau username
+	Username string `json:"username"`
 	Password string `json:"password"`
 	// TOTP: kode 6 digit aplikasi autentikator, wajib bila MFA akun aktif (HR-AUTH-015).
 	TOTP string `json:"totp"`
@@ -223,13 +224,20 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
+	if in.Email == "" {
+		in.Email = in.Username
+	}
 	if in.Email == "" || in.Password == "" {
-		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Email dan kata sandi wajib diisi.", nil)
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Email/username dan kata sandi wajib diisi.", nil)
 		return
 	}
-	pair, err := h.svc.LoginMFA(r.Context(), in.Email, in.Password, in.TOTP)
+	pair, err := h.svc.LoginChannel(r.Context(), in.Email, in.Password, in.TOTP, ChannelOf(r))
 	if errors.Is(err, ErrBadCredentials) {
-		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", "Email atau kata sandi salah.", nil)
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", "Email/username atau kata sandi salah.", nil)
+		return
+	}
+	if errors.Is(err, ErrChannel) {
+		writeChannelErr(w, ChannelOf(r))
 		return
 	}
 	if errors.Is(err, ErrMFARequired) {

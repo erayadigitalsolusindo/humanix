@@ -4,7 +4,17 @@
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
 
-  type Employee = { id: string; employee_no: string; name: string; ptkp_status?: string; gender?: string };
+  type Employee = Record<string, unknown> & { id: string; employee_no: string; name: string; status: string; ptkp_status?: string; gender?: string };
+  type Item = { id: string; name: string };
+  type LoginInfo = { account_id: string | null; username: string; email: string; role: string };
+
+  // Field yang dikirim ulang ke PUT /employees/{id} (rekening ikut agar tidak terhapus).
+  const profileKeys = [
+    'employee_no', 'nik', 'name', 'email', 'phone', 'address', 'birth_place', 'birth_date', 'gender', 'marital_status', 'ptkp_status',
+    'npwp', 'bpjs_kesehatan', 'bpjs_ketenagakerjaan', 'bank_name', 'bank_account_no', 'bank_account_name',
+    'branch_id', 'department_id', 'position_id', 'shift_id', 'supervisor_id', 'employment_status', 'join_date', 'end_date', 'status'
+  ] as const;
+  const refKeys = ['branch_id', 'department_id', 'position_id', 'shift_id', 'supervisor_id'];
   type Doc = {
     id: string;
     doc_type: string;
@@ -36,6 +46,16 @@
     current_bpjs_family_extra: number;
     suggested_bpjs_family_extra: number;
   };
+  type FieldValue = {
+    id: string;
+    key: string;
+    label: string;
+    field_type: string;
+    options: string[];
+    required: boolean;
+    sort_order: number;
+    value: string;
+  };
 
   const docTypes: Record<string, string> = {
     ktp: 'KTP',
@@ -62,7 +82,17 @@
   let emp = $state<Employee | null>(null);
   let docs = $state<Doc[]>([]);
   let family = $state<Family | null>(null);
-  let tab = $state<'docs' | 'family'>('docs');
+  let fields = $state<FieldValue[]>([]);
+  let fieldValues = $state<Record<string, string>>({});
+  let tab = $state<'profile' | 'login' | 'docs' | 'family' | 'fields'>('profile');
+  let profile = $state<Record<string, string>>({});
+  let branches = $state<Item[]>([]);
+  let departments = $state<Item[]>([]);
+  let positions = $state<Item[]>([]);
+  let shifts = $state<Item[]>([]);
+  let people = $state<Item[]>([]);
+  let login = $state<LoginInfo | null>(null);
+  let loginForm = $state({ username: '', password: '' });
   let loading = $state(true);
   let busy = $state(false);
   let error = $state('');
@@ -91,14 +121,22 @@
     loading = true;
     error = '';
     try {
-      const [e, d, f] = await Promise.all([
+      const [e, d, f, cf] = await Promise.all([
         api<Employee>(`/api/v1/employees/${id}`),
         api<{ items: Doc[] }>(`/api/v1/employees/${id}/documents`),
-        api<Family>(`/api/v1/employees/${id}/family`)
+        api<Family>(`/api/v1/employees/${id}/family`),
+        api<{ items: FieldValue[] }>(`/api/v1/employees/${id}/fields`)
       ]);
       emp = e;
+      const p: Record<string, string> = {};
+      for (const k of profileKeys) p[k] = (e[k] as string | null | undefined) ?? '';
+      profile = p;
       docs = d.items;
       family = f;
+      fields = cf.items;
+      const next: Record<string, string> = {};
+      for (const item of cf.items) next[item.id] = item.value ?? '';
+      fieldValues = next;
     } catch (err) {
       error = fail(err, 'Gagal memuat data karyawan.');
     } finally {
@@ -195,6 +233,62 @@
     );
   }
 
+  async function loadRefs() {
+    try {
+      const [b, d, p, s, e, l] = await Promise.all([
+        api<{ items: Item[] }>('/api/v1/branches'),
+        api<{ items: Item[] }>('/api/v1/departments'),
+        api<{ items: Item[] }>('/api/v1/positions'),
+        api<{ items: Item[] }>('/api/v1/shifts'),
+        // shortcut: atasan dipilih dari 200 karyawan aktif pertama; ganti ke pencarian bila karyawan > 200.
+        api<{ items: Item[] }>('/api/v1/employees?status=active&limit=200'),
+        api<LoginInfo>(`/api/v1/employees/${id}/login`)
+      ]);
+      branches = b.items;
+      departments = d.items;
+      positions = p.items;
+      shifts = s.items;
+      people = e.items.filter((x) => x.id !== id);
+      login = l;
+      loginForm = { username: l.username, password: '' };
+    } catch {
+      /* referensi opsional; form tetap bisa dipakai */
+    }
+  }
+
+  function saveProfile() {
+    run(
+      async () => {
+        const body: Record<string, string | null> = { ...profile };
+        for (const k of refKeys) body[k] = profile[k] || null;
+        await api(`/api/v1/employees/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+      },
+      'Data karyawan disimpan.',
+      'Gagal menyimpan data karyawan.'
+    );
+  }
+
+  function saveLogin() {
+    run(
+      async () => {
+        login = await api<LoginInfo>(`/api/v1/employees/${id}/login`, { method: 'PUT', body: JSON.stringify(loginForm) });
+        loginForm = { username: login.username, password: '' };
+      },
+      'Akun login disimpan. Karyawan bisa masuk ke aplikasi mobile dengan username dan kata sandi ini.',
+      'Gagal menyimpan akun login.'
+    );
+  }
+
+  function saveFields() {
+    run(
+      async () => {
+        await api(`/api/v1/employees/${id}/fields`, { method: 'PUT', body: JSON.stringify({ values: fieldValues }) });
+      },
+      'Data khusus disimpan.',
+      'Gagal menyimpan data khusus.'
+    );
+  }
+
   function editMember(m: Member) {
     editingMember = m.id;
     memberForm = { ...m, birth_date: m.birth_date ?? '' };
@@ -206,7 +300,10 @@
   }
 
   onMount(() => {
-    if (canView) load();
+    if (canView) {
+      load();
+      loadRefs();
+    }
     else loading = false;
   });
 </script>
@@ -225,14 +322,115 @@
   {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
   {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
 
-  <div class="mt-5 flex gap-2">
+  <div class="mt-5 flex flex-wrap gap-2">
+    <button class="btn {tab === 'profile' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'profile')}>Data karyawan</button>
+    <button class="btn {tab === 'login' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'login')}>Akun login</button>
     <button class="btn {tab === 'docs' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'docs')}>Dokumen ({docs.length})</button>
     <button class="btn {tab === 'family' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'family')}>
       Keluarga & tanggungan ({family?.items.length ?? 0})
     </button>
+    <button class="btn {tab === 'fields' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'fields')}>
+      Data khusus ({fields.length})
+    </button>
   </div>
 
-  {#if tab === 'docs'}
+  {#if tab === 'profile'}
+    <form class="card card-pad mt-5 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveProfile(); }}>
+      <p class="card-title md:col-span-3">Data pribadi & kepegawaian</p>
+      <fieldset class="contents" disabled={!canEdit}>
+        <div><label class="label" for="p-no">Nomor karyawan</label><input class="input" id="p-no" bind:value={profile.employee_no} required /></div>
+        <div><label class="label" for="p-name">Nama lengkap</label><input class="input" id="p-name" bind:value={profile.name} required /></div>
+        <div><label class="label" for="p-nik">NIK</label><input class="input" id="p-nik" bind:value={profile.nik} maxlength="32" /></div>
+        <div><label class="label" for="p-email">Email</label><input class="input" id="p-email" type="email" bind:value={profile.email} /></div>
+        <div><label class="label" for="p-phone">Telepon</label><input class="input" id="p-phone" bind:value={profile.phone} /></div>
+        <div><label class="label" for="p-bplace">Tempat lahir</label><input class="input" id="p-bplace" bind:value={profile.birth_place} /></div>
+        <div><label class="label" for="p-bdate">Tanggal lahir</label><input class="input" id="p-bdate" type="date" bind:value={profile.birth_date} /></div>
+        <div>
+          <label class="label" for="p-gender">Jenis kelamin</label>
+          <select class="input" id="p-gender" bind:value={profile.gender}>
+            <option value="">Pilih…</option><option value="male">Laki-laki</option><option value="female">Perempuan</option>
+          </select>
+        </div>
+        <div><label class="label" for="p-marital">Status perkawinan</label><input class="input" id="p-marital" bind:value={profile.marital_status} placeholder="Kawin / Belum kawin" /></div>
+        <div class="md:col-span-3"><label class="label" for="p-addr">Alamat</label><input class="input" id="p-addr" bind:value={profile.address} /></div>
+        <div><label class="label" for="p-ptkp">Status PTKP</label><input class="input" id="p-ptkp" bind:value={profile.ptkp_status} placeholder="TK/0" /></div>
+        <div><label class="label" for="p-npwp">NPWP</label><input class="input" id="p-npwp" bind:value={profile.npwp} /></div>
+        <div><label class="label" for="p-kes">No. BPJS Kesehatan</label><input class="input" id="p-kes" bind:value={profile.bpjs_kesehatan} /></div>
+        <div><label class="label" for="p-tk">No. BPJS Ketenagakerjaan</label><input class="input" id="p-tk" bind:value={profile.bpjs_ketenagakerjaan} /></div>
+        <div>
+          <label class="label" for="p-branch">Cabang</label>
+          <select class="input" id="p-branch" bind:value={profile.branch_id}>
+            <option value="">—</option>{#each branches as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="p-dept">Departemen</label>
+          <select class="input" id="p-dept" bind:value={profile.department_id}>
+            <option value="">—</option>{#each departments as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="p-pos">Jabatan</label>
+          <select class="input" id="p-pos" bind:value={profile.position_id}>
+            <option value="">—</option>{#each positions as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="p-shift">Shift</label>
+          <select class="input" id="p-shift" bind:value={profile.shift_id}>
+            <option value="">—</option>{#each shifts as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="p-sup">Atasan langsung</label>
+          <select class="input" id="p-sup" bind:value={profile.supervisor_id}>
+            <option value="">—</option>{#each people as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="p-estatus">Status kepegawaian</label>
+          <select class="input" id="p-estatus" bind:value={profile.employment_status}>
+            <option value="permanent">Tetap</option><option value="contract">Kontrak</option><option value="intern">Magang</option><option value="daily">Harian</option>
+          </select>
+        </div>
+        <div><label class="label" for="p-join">Tanggal bergabung</label><input class="input" id="p-join" type="date" bind:value={profile.join_date} required /></div>
+        <div><label class="label" for="p-end">Tanggal berakhir</label><input class="input" id="p-end" type="date" bind:value={profile.end_date} /></div>
+      </fieldset>
+      <p class="text-xs text-muted md:col-span-3">
+        Untuk promosi/mutasi yang perlu dicatat di riwayat jabatan, pakai tombol "Riwayat jabatan" di daftar karyawan. Rekening & pajak punya tombol tersendiri di daftar karyawan.
+      </p>
+      {#if canEdit}<div class="md:col-span-3"><button class="btn btn-primary" disabled={busy}>Simpan data karyawan</button></div>{/if}
+    </form>
+  {:else if tab === 'login'}
+    <form class="card card-pad mt-5 grid max-w-2xl gap-3 md:grid-cols-2" onsubmit={(e) => { e.preventDefault(); saveLogin(); }}>
+      <div class="md:col-span-2">
+        <p class="card-title">Akun login aplikasi</p>
+        <p class="text-xs text-muted">
+          {#if login?.account_id}
+            Sudah punya akun{login.role ? ` (peran ${login.role === 'owner' ? 'Administrator' : login.role})` : ''}{login.email ? ` · ${login.email}` : ''}.
+            Kosongkan kata sandi bila tidak diganti; mengganti kata sandi mencabut sesi yang aktif.
+          {:else}
+            Belum punya akun. Buat username dan kata sandi di sini, tanpa email. Akun baru berperan <b>employee</b>; ubah peran di menu Anggota bila perlu.
+          {/if}
+        </p>
+      </div>
+      <fieldset class="contents" disabled={!canEdit || emp?.status !== 'active'}>
+        <div>
+          <label class="label" for="l-user">Username</label>
+          <input class="input" id="l-user" bind:value={loginForm.username} placeholder="mis. budi.s" autocomplete="off" required={!login?.account_id} />
+          <p class="mt-1 text-xs text-muted">3–50 karakter: huruf kecil, angka, titik, minus, garis bawah.</p>
+        </div>
+        <div>
+          <label class="label" for="l-pass">Kata sandi{login?.account_id ? ' baru' : ''}</label>
+          <input class="input" id="l-pass" type="password" minlength="8" autocomplete="new-password" bind:value={loginForm.password} required={!login?.account_id} />
+        </div>
+      </fieldset>
+      {#if emp?.status !== 'active'}<p class="text-sm text-muted md:col-span-2">Karyawan nonaktif tidak bisa dibuatkan akun.</p>{/if}
+      {#if canEdit && emp?.status === 'active'}
+        <div class="md:col-span-2"><button class="btn btn-primary" disabled={busy}>{login?.account_id ? 'Simpan perubahan' : 'Buat akun login'}</button></div>
+      {/if}
+    </form>
+  {:else if tab === 'docs'}
     {#if canEdit}
       <form class="card card-pad mt-5 grid gap-3 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); saveDoc(); }}>
         <p class="card-title md:col-span-4">{editingDoc ? 'Ubah dokumen' : 'Unggah dokumen'}</p>
@@ -285,6 +483,42 @@
         </tbody>
       </table>
     </div>
+  {:else if tab === 'fields'}
+    {#if fields.length === 0}
+      <p class="card card-pad mt-5 text-sm text-muted">
+        Belum ada field khusus untuk perusahaan ini. Atur di menu <a class="font-semibold hover:underline" href="/settings/fields">Field Karyawan</a>.
+      </p>
+    {:else}
+      <form class="card card-pad mt-5 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveFields(); }}>
+        <p class="card-title md:col-span-3">Data khusus perusahaan</p>
+        {#each fields as f (f.id)}
+          <div>
+            <label class="label" for={`cf-${f.id}`}>{f.label}{f.required ? ' *' : ''}</label>
+            {#if f.field_type === 'select'}
+              <select class="input" id={`cf-${f.id}`} bind:value={fieldValues[f.id]} disabled={!canEdit}>
+                <option value="">Pilih…</option>
+                {#each f.options as o (o)}<option value={o}>{o}</option>{/each}
+              </select>
+            {:else if f.field_type === 'date'}
+              <input class="input" id={`cf-${f.id}`} type="date" bind:value={fieldValues[f.id]} disabled={!canEdit} />
+            {:else if f.field_type === 'number'}
+              <input class="input" id={`cf-${f.id}`} type="number" step="any" bind:value={fieldValues[f.id]} disabled={!canEdit} />
+            {:else if f.field_type === 'file'}
+              <select class="input" id={`cf-${f.id}`} bind:value={fieldValues[f.id]} disabled={!canEdit}>
+                <option value="">— Tanpa dokumen —</option>
+                {#each docs as d (d.id)}<option value={d.id}>{docTypes[d.doc_type] ?? d.doc_type} — {d.title}</option>{/each}
+              </select>
+              <p class="mt-1 text-xs text-muted">Pilih dari dokumen karyawan (tab Dokumen).</p>
+            {:else}
+              <input class="input" id={`cf-${f.id}`} type="text" maxlength="500" bind:value={fieldValues[f.id]} disabled={!canEdit} />
+            {/if}
+          </div>
+        {/each}
+        {#if canEdit}
+          <div class="md:col-span-3"><button class="btn btn-primary" disabled={busy}>Simpan data khusus</button></div>
+        {/if}
+      </form>
+    {/if}
   {:else if family}
     <div class="card card-pad mt-5 grid gap-3 text-sm md:grid-cols-3">
       <div><p class="text-xs text-muted">Tanggungan (selain pasangan)</p><p class="text-lg font-bold">{family.dependents}</p></div>

@@ -4,11 +4,13 @@
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
   import InviteCard from '#lib/InviteCard.svelte';
+  import RolesEditor from '#lib/RolesEditor.svelte';
 
   type Member = {
     account_id: string;
     name: string;
     email: string;
+    username?: string;
     role_id: string;
     role: string;
     email_verified: boolean;
@@ -19,6 +21,11 @@
   let tab = $state<'anggota' | 'peran'>('anggota');
   let members = $state<Member[]>([]);
   let roles = $state<Role[]>([]);
+  let modules = $state<string[]>([]);
+  let actions = $state<string[]>([]);
+  const roleLabel = (n: string) => (n === 'owner' ? 'Administrator' : n);
+  // Akun karyawan tanpa email memakai email semu @tanpa-email.invalid.
+  const noEmail = (m: Member) => m.email.endsWith('@tanpa-email.invalid');
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
@@ -121,10 +128,12 @@
     try {
       const [m, r] = await Promise.all([
         api<{ items: Member[] }>('/api/v1/members'),
-        api<{ items: Role[] }>('/api/v1/roles')
+        api<{ items: Role[]; modules: string[]; actions: string[] }>('/api/v1/roles')
       ]);
       members = m.items;
       roles = r.items;
+      modules = r.modules;
+      actions = r.actions;
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memuat data.';
     } finally {
@@ -222,6 +231,10 @@
               </div>
             </td>
             <td>
+              {#if m.username}<p class="font-mono text-xs">@{m.username}</p>{/if}
+              {#if noEmail(m)}
+                <span class="text-xs text-muted">Tanpa email (login pakai username)</span>
+              {:else}
               <p>{m.email}</p>
               {#if m.email_verified}
                 <span class="badge badge-success">Terverifikasi</span>
@@ -231,6 +244,7 @@
                   <button class="btn btn-outline btn-sm ml-1" onclick={() => verifyEmail(m)}>Verifikasi manual</button>
                 {/if}
               {/if}
+              {/if}
             </td>
             <td>
               {#if auth.can('members', 'edit') && m.role !== 'owner' && m.account_id !== auth.me?.account.id}
@@ -238,7 +252,7 @@
                   {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
                 </select>
               {:else}
-                <span class="badge badge-primary">{m.role}</span>
+                <span class="badge badge-primary">{roleLabel(m.role)}</span>
               {/if}
             </td>
             <td>{fmtDate(m.joined_at)}</td>
@@ -255,21 +269,5 @@
     </table>
   </div>
 {:else}
-  <div class="mt-4 space-y-3">
-    {#each roles as r (r.id)}
-      <div class="card card-pad">
-        <div class="flex items-center justify-between gap-3">
-          <p class="font-bold">{r.name}</p>
-          {#if r.is_system}<span class="badge badge-neutral">peran sistem</span>{/if}
-        </div>
-        <div class="mt-3 flex flex-wrap gap-1.5">
-          {#each r.permissions as p (p)}
-            <span class="badge badge-primary">{p}</span>
-          {:else}
-            <span class="text-sm text-muted">Tidak ada izin.</span>
-          {/each}
-        </div>
-      </div>
-    {/each}
-  </div>
+  <RolesEditor bind:roles {modules} {actions} />
 {/if}

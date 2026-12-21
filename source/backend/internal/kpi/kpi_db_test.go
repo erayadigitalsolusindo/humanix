@@ -78,7 +78,7 @@ func TestKPIDB(t *testing.T) {
 	var emp1, emp2 uuid.UUID
 	if err := db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
 		var roleID uuid.UUID
-		if err := tx.QueryRow(ctx, `INSERT INTO roles (company_id, name, is_system) VALUES ($1,'admin_hr',true) RETURNING id`, co).Scan(&roleID); err != nil {
+		if err := tx.QueryRow(ctx, `WITH r AS (INSERT INTO roles (company_id, name, is_system) VALUES ($1,'admin_hr',true) RETURNING id), w AS (INSERT INTO role_permissions (role_id, company_id, module, action) SELECT id, $1, 'web', 'view' FROM r) SELECT id FROM r`, co).Scan(&roleID); err != nil {
 			return err
 		}
 		for _, a := range []string{"view", "create", "edit", "delete", "approve"} {

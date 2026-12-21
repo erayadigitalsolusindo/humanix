@@ -76,6 +76,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts", h.createPettyCashAccount)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/transactions", h.listPettyCashTxns)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts/{id}/transactions", h.createPettyCashTxn)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/petty-cash/transactions/{id}/post-to-ias", h.pettyCashToIAS)
 		// Mapping akun IAS
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/integration/ias/mapping", h.getMapping)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/integration/ias/mapping", h.setMapping)

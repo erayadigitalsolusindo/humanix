@@ -29,6 +29,7 @@
     pph21_dtp?: boolean;
   };
   type FaceRow = { employee_id: string; consent_at: string; updated_at: string };
+  type CustomField = { id: string; key: string; label: string; field_type: string };
   type Item = { id: string; name: string; code?: string };
   type CareerRecord = {
     id: string;
@@ -56,6 +57,8 @@
 
   let items = $state<Employee[]>([]);
   let faces = $state<Record<string, string>>({});
+  let customFields = $state<CustomField[]>([]);
+  let customValues = $state<Record<string, Record<string, string>>>({});
   let total = $state(0);
   let branches = $state<Item[]>([]);
   let departments = $state<Item[]>([]);
@@ -283,9 +286,14 @@
     error = '';
     try {
       const q = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-      const res = await api<{ items: Employee[]; total: number }>(`/api/v1/employees${q}`);
+      const [res, matrix] = await Promise.all([
+        api<{ items: Employee[]; total: number }>(`/api/v1/employees${q}`),
+        api<{ fields: CustomField[]; values: Record<string, Record<string, string>> }>('/api/v1/employee-fields/values').catch(() => ({ fields: [] as CustomField[], values: {} }))
+      ]);
       items = res.items;
       total = res.total;
+      customFields = matrix.fields ?? [];
+      customValues = matrix.values ?? {};
       await loadFaces();
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memuat karyawan.';
@@ -690,7 +698,11 @@
   <div class="table-wrap mt-5">
     <table class="table">
       <thead>
-        <tr><th>Nomor</th><th>Nama</th><th>Departemen</th><th>Jabatan</th><th>Shift</th><th>Bergabung</th><th>Rekening</th><th title="Boleh presensi di luar radius lokasi">WFH</th><th>Wajah</th><th>Perangkat</th><th>Status</th></tr>
+        <tr>
+          <th>Nomor</th><th>Nama</th><th>Departemen</th><th>Jabatan</th><th>Shift</th><th>Bergabung</th><th>Rekening</th><th title="Boleh presensi di luar radius lokasi">WFH</th><th>Wajah</th><th>Perangkat</th>
+          {#each customFields as f (f.id)}<th>{f.label}</th>{/each}
+          <th>Status</th>
+        </tr>
       </thead>
       <tbody>
         {#each items as emp (emp.id)}
@@ -743,12 +755,15 @@
                 <span class="text-xs text-muted">Belum</span>
               {/if}
             </td>
+            {#each customFields as f (f.id)}
+              <td>{customValues[emp.id]?.[f.key] || '—'}</td>
+            {/each}
             <td>
               <span class="badge {emp.status === 'active' ? 'badge-success' : 'badge-neutral'}">{emp.status === 'active' ? 'Aktif' : 'Nonaktif'}</span>
             </td>
           </tr>
         {:else}
-          <tr><td colspan="11" class="text-center text-muted">Belum ada karyawan.</td></tr>
+          <tr><td colspan={11 + customFields.length} class="text-center text-muted">Belum ada karyawan.</td></tr>
         {/each}
       </tbody>
     </table>

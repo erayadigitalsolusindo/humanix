@@ -141,6 +141,11 @@ func (s *Service) UpdateDocument(ctx context.Context, companyID, accountID, empl
 
 func (s *Service) DeleteDocument(ctx context.Context, companyID, accountID, employeeID, id uuid.UUID) error {
 	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		// Field khusus bertipe file yang menunjuk dokumen ini dikosongkan.
+		if _, err := tx.Exec(ctx, `UPDATE employee_field_values SET value='', updated_at=now() WHERE company_id=$1 AND employee_id=$2 AND value=$3`,
+			companyID, employeeID, id.String()); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM employee_documents WHERE company_id=$1 AND employee_id=$2 AND id=$3`, companyID, employeeID, id)
 		if err != nil {
 			return err

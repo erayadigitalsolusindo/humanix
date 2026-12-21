@@ -51,10 +51,14 @@ func TestRLSSTenantIsolation(t *testing.T) {
 
 	rows := []struct{ table, insert string }{
 		{"employee_documents", `INSERT INTO employee_documents (company_id, employee_id, doc_type, title, file_name, content) VALUES ($1,$2,'ktp','KTP','ktp.jpg','data:image/jpeg;base64,AA')`},
+		{"employee_field_defs", `INSERT INTO employee_field_defs (company_id, key, label) SELECT $1,'gelar','Gelar' WHERE $2::uuid IS NOT NULL`},
+		{"employee_field_values", `INSERT INTO employee_field_values (company_id, employee_id, field_id, value) VALUES ($1,$2,(SELECT id FROM employee_field_defs WHERE company_id=$1 LIMIT 1),'S.Kep')`},
 		{"employee_family_members", `INSERT INTO employee_family_members (company_id, employee_id, name, relation) VALUES ($1,$2,'Ani','child')`},
 		{"tax_withholders", `INSERT INTO tax_withholders (company_id, name, npwp) SELECT $1, 'Pemotong', '012345678901000' WHERE $2::uuid IS NOT NULL`},
 		{"notifications", `INSERT INTO notifications (company_id, account_id, kind, title) SELECT $1,(SELECT id FROM accounts ORDER BY created_at LIMIT 1),'test','Tes' WHERE $2::uuid IS NOT NULL`},
-		{"payroll_extra_lines", `INSERT INTO payroll_extra_lines (company_id, run_id, employee_id, code, name, amount)
+		{"teams", `INSERT INTO teams (company_id, name, leader_id) VALUES ($1,'Ruang Melati',$2)`},
+		{"team_members", `INSERT INTO team_members (company_id, team_id, employee_id) VALUES ($1,(SELECT id FROM teams WHERE company_id=$1 LIMIT 1),$2)`},
+		{"payroll_extra_lines",`INSERT INTO payroll_extra_lines (company_id, run_id, employee_id, code, name, amount)
 			VALUES ($1,(SELECT id FROM payroll_runs WHERE company_id=$1 AND run_type='extra' LIMIT 1),$2,'BONUS','Bonus',1000000)`},
 	}
 	err = WithCompany(ctx, app, coA, func(tx pgx.Tx) error {

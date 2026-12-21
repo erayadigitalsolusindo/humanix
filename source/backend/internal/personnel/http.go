@@ -45,10 +45,19 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(edit).Post("/api/v1/employees/{id}/family", h.createFamily)
 		r.With(edit).Put("/api/v1/employees/{id}/family/{memberID}", h.updateFamily)
 		r.With(edit).Delete("/api/v1/employees/{id}/family/{memberID}", h.deleteFamily)
+		// Field khusus karyawan per perusahaan.
+		r.With(view).Get("/api/v1/employee-fields", h.listFieldDefs)
+		r.With(view).Get("/api/v1/employee-fields/values", h.fieldMatrix)
+		r.With(edit).Post("/api/v1/employee-fields", h.createFieldDef)
+		r.With(edit).Put("/api/v1/employee-fields/{fieldID}", h.updateFieldDef)
+		r.With(edit).Delete("/api/v1/employee-fields/{fieldID}", h.deleteFieldDef)
+		r.With(view).Get("/api/v1/employees/{id}/fields", h.employeeFields)
+		r.With(edit).Put("/api/v1/employees/{id}/fields", h.setEmployeeFields)
 		// ESS: dokumen & keluarga milik sendiri (baca saja), cukup login; karyawan dari token.
 		r.Get("/api/mobile/v1/me/documents", h.myDocs)
 		r.Get("/api/mobile/v1/me/documents/{docID}/content", h.myDocContent)
 		r.Get("/api/mobile/v1/me/family", h.myFamily)
+		r.Get("/api/mobile/v1/me/fields", h.myFields)
 	})
 }
 
@@ -120,6 +129,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusNotFound, "HR-EMP-002", "Karyawan tidak ditemukan.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-EMP-102", "Dokumen atau anggota keluarga tidak ditemukan.", nil)
+	case errors.Is(err, ErrFieldNotFound):
+		httpx.Error(w, http.StatusNotFound, "HR-EMP-103", "Field khusus tidak ditemukan.", nil)
+	case errors.Is(err, ErrFieldConflict):
+		httpx.Error(w, http.StatusConflict, "HR-EMP-104", "Key field sudah dipakai.", nil)
 	default:
 		slog.Error("personnel", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
@@ -146,6 +159,123 @@ func ids(w http.ResponseWriter, r *http.Request, second string) (uuid.UUID, uuid
 
 func badBody(w http.ResponseWriter) {
 	httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+}
+
+func (h *Handler) listFieldDefs(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListFieldDefs(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) fieldMatrix(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	m, err := h.svc.FieldMatrix(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) createFieldDef(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in FieldDefInput
+	if err := httpx.Decode(r, &in); err != nil {
+		badBody(w)
+		return
+	}
+	f, err := h.svc.CreateFieldDef(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, f)
+}
+
+func (h *Handler) updateFieldDef(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "fieldID"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id field tidak valid.", nil)
+		return
+	}
+	var in FieldDefInput
+	if err := httpx.Decode(r, &in); err != nil {
+		badBody(w)
+		return
+	}
+	f, err := h.svc.UpdateFieldDef(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, f)
+}
+
+func (h *Handler) deleteFieldDef(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "fieldID"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id field tidak valid.", nil)
+		return
+	}
+	if err := h.svc.DeleteFieldDef(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) employeeFields(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	emp, _, ok := ids(w, r, "")
+	if !ok {
+		return
+	}
+	items, err := h.svc.EmployeeFields(r.Context(), p.CompanyID, emp)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) setEmployeeFields(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	emp, _, ok := ids(w, r, "")
+	if !ok {
+		return
+	}
+	var in struct {
+		Values map[string]string `json:"values"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		badBody(w)
+		return
+	}
+	items, err := h.svc.SetEmployeeFields(r.Context(), p.CompanyID, p.AccountID, emp, in.Values)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) myFields(w http.ResponseWriter, r *http.Request) {
+	co, emp, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.svc.EmployeeFields(r.Context(), co, emp)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) expiring(w http.ResponseWriter, r *http.Request) {

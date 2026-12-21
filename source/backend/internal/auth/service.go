@@ -27,7 +27,26 @@ var (
 	ErrBadCredentials = errors.New("email atau kata sandi salah")
 	ErrInvalidSession = errors.New("sesi tidak valid atau kedaluwarsa")
 	ErrNoAccess       = errors.New("tidak punya akses ke perusahaan ini")
+	ErrChannel        = errors.New("peran tidak diizinkan memakai aplikasi ini")
 )
+
+// Kanal klien: mobile dikenali dari header X-Device-ID (dikirim aplikasi mobile di semua permintaan).
+const (
+	ChannelWeb    = "web"
+	ChannelMobile = "mobile"
+)
+
+// ChannelOf menentukan kanal permintaan untuk izin web:view / mobile:view.
+func ChannelOf(r *http.Request) string {
+	if normalizeDeviceID(r.Header.Get("X-Device-ID")) != "" {
+		return ChannelMobile
+	}
+	return ChannelWeb
+}
+
+// accountByLoginSQL mencari akun lewat email (berisi @) atau username.
+const accountByLoginSQL = `SELECT id, name, email, password_hash, status, totp_enabled_at IS NOT NULL FROM accounts
+	WHERE lower(email) = $1 OR username = $1`
 
 type Service struct {
 	pool       *pgxpool.Pool
@@ -80,12 +99,18 @@ func (s *Service) Login(ctx context.Context, email, password string) (TokenPair,
 
 // LoginMFA seperti Login; akun dengan MFA TOTP aktif wajib menyertakan kode (ErrMFARequired bila kosong).
 func (s *Service) LoginMFA(ctx context.Context, email, password, totp string) (TokenPair, error) {
+	return s.LoginChannel(ctx, email, password, totp, "")
+}
+
+// LoginChannel seperti LoginMFA; login = email atau username. channel web/mobile mewajibkan izin web:view /
+// mobile:view di perusahaan bawaan (ErrChannel); "" = tanpa cek kanal.
+func (s *Service) LoginChannel(ctx context.Context, email, password, totp, channel string) (TokenPair, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var acc Account
 	var hash *string
 	var status string
 	var mfa bool
-	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status, totp_enabled_at IS NOT NULL FROM accounts WHERE lower(email) = $1`, email).
+	err := s.pool.QueryRow(ctx, accountByLoginSQL, email).
 		Scan(&acc.ID, &acc.Name, &acc.Email, &hash, &status, &mfa)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TokenPair{}, ErrBadCredentials
@@ -108,6 +133,15 @@ func (s *Service) LoginMFA(ctx context.Context, email, password, totp string) (T
 	cid, err := s.defaultCompany(ctx, acc.ID)
 	if err != nil {
 		return TokenPair{}, err
+	}
+	if channel != "" && cid != nil {
+		role, perms, err := s.loadRolePerms(ctx, *cid, acc.ID)
+		if err != nil {
+			return TokenPair{}, err
+		}
+		if !channelAllowed(role, perms, channel) {
+			return TokenPair{}, ErrChannel
+		}
 	}
 	sessionID, refresh, err := s.newSession(ctx, acc.ID, cid, "password")
 	if err != nil {
@@ -143,7 +177,7 @@ func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, 
 	var hash *string
 	var status string
 	var mfa bool
-	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status, totp_enabled_at IS NOT NULL FROM accounts WHERE lower(email) = $1`, email).
+	err := s.pool.QueryRow(ctx, accountByLoginSQL, email).
 		Scan(&m.Account.ID, &m.Account.Name, &m.Account.Email, &hash, &status, &mfa)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Member{}, ErrBadCredentials
@@ -384,9 +418,19 @@ func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.U
 		if !found {
 			return ErrNoAccess
 		}
+		if role == "owner" {
+			// owner = Administrator: selalu punya semua izin, termasuk modul katalog yang ditambah kemudian.
+			for _, p := range rbac.All() {
+				perms[p] = true
+			}
+		}
 		return nil
 	})
 	return role, perms, err
+}
+
+func channelAllowed(role string, perms map[rbac.Perm]bool, channel string) bool {
+	return role == "owner" || perms[rbac.Perm{Module: channel, Action: "view"}]
 }
 
 // Authenticate memverifikasi Bearer access token dan memuat izin peran untuk perusahaan di token.
@@ -440,6 +484,11 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 				return
 			}
 			p.CompanyID, p.Role, p.Perms = cid, role, perms
+			// Rute auth (me, logout, sesi) tetap boleh agar pengguna bisa keluar.
+			if !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") && !channelAllowed(role, perms, ChannelOf(r)) {
+				writeChannelErr(w, ChannelOf(r))
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
 	})
@@ -465,4 +514,12 @@ func Require(module, action string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func writeChannelErr(w http.ResponseWriter, channel string) {
+	app := "web"
+	if channel == ChannelMobile {
+		app = "mobile"
+	}
+	httpx.Error(w, http.StatusForbidden, "HR-AUTH-020", "Peran Anda tidak diizinkan memakai aplikasi "+app+". Hubungi admin HR.", nil)
 }

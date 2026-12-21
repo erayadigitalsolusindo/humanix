@@ -41,6 +41,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/bank", h.setBank)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/tax", h.setTax)
 		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/device", h.resetDevice)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/login", h.getLogin)
+		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/login", h.setLogin)
 		r.With(auth.Require("employees", "delete")).Delete("/api/v1/employees/{id}", h.deactivate)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/contracts", h.listContracts)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/contracts", h.createContract)
@@ -63,6 +65,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-EMP-003", "Nomor karyawan, NIK, atau nomor kontrak sudah dipakai.", nil)
 	case errors.Is(err, ErrNotLinked):
 		httpx.Error(w, http.StatusForbidden, "HR-EMP-004", "Akun Anda belum tertaut ke data karyawan. Hubungi admin HR.", nil)
+	case errors.Is(err, ErrUsernameTaken):
+		httpx.Error(w, http.StatusConflict, "HR-EMP-006", "Username sudah dipakai akun lain.", nil)
+	case errors.Is(err, ErrLoginLocked):
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-007", "Akun login ini berperan selain karyawan; ubah lewat menu Anggota.", nil)
 	case errors.Is(err, ErrInactive):
 		httpx.Error(w, http.StatusConflict, "HR-EMP-005", "Karyawan nonaktif tidak bisa dimutasi atau dipromosikan.", nil)
 	default:
@@ -457,4 +463,39 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 	if err := table.Write(w, q.Get("format"), "karyawan.csv", ExportColumns, rows); err != nil {
 		writeErr(w, err)
 	}
+}
+
+func (h *Handler) getLogin(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	li, err := h.svc.GetLogin(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, li)
+}
+
+func (h *Handler) setLogin(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in LoginInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	li, err := h.svc.SetLogin(r.Context(), p.CompanyID, p.AccountID, id, p.Can("members", "edit"), in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, li)
 }

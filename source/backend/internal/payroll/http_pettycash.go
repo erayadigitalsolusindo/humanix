@@ -95,3 +95,18 @@ func (h *Handler) bankTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
+
+func (h *Handler) pettyCashToIAS(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.PostPettyCashToIAS(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
+}

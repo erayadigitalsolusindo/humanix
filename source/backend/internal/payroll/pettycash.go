@@ -3,6 +3,7 @@ package payroll
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"eraya-hr/backend/internal/activity"
 	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/integration/ias"
 	"eraya-hr/backend/internal/platform/clock"
 	"eraya-hr/backend/internal/platform/validate"
 )
@@ -42,6 +44,10 @@ type PettyCashTxn struct {
 	Description string    `json:"description"`
 	Amount      int64     `json:"amount"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Jurnal IAS: none | draft | posted | reversed | failed.
+	IASStatus string `json:"ias_status"`
+	IASRef    string `json:"ias_ref,omitempty"`
+	IASError  string `json:"ias_error,omitempty"`
 }
 
 type PettyCashTxnInput struct {
@@ -137,7 +143,7 @@ func (s *Service) ListPettyCashTxns(ctx context.Context, companyID uuid.UUID, ac
 		if to != "" {
 			where += " AND t.txn_date <= " + add(to) + "::date"
 		}
-		rows, err := tx.Query(ctx, `SELECT t.id, t.account_id, a.name, t.type, to_char(t.txn_date,'YYYY-MM-DD'), t.category, t.description, t.amount, t.created_at
+		rows, err := tx.Query(ctx, `SELECT `+pettyTxnCols+`
 			FROM petty_cash_transactions t JOIN petty_cash_accounts a ON a.id=t.account_id
 			WHERE `+where+` ORDER BY t.txn_date DESC, t.created_at DESC LIMIT 500`, args...)
 		if err != nil {
@@ -146,7 +152,7 @@ func (s *Service) ListPettyCashTxns(ctx context.Context, companyID uuid.UUID, ac
 		defer rows.Close()
 		for rows.Next() {
 			var t PettyCashTxn
-			if err := rows.Scan(&t.ID, &t.AccountID, &t.AccountName, &t.Type, &t.Date, &t.Category, &t.Description, &t.Amount, &t.CreatedAt); err != nil {
+			if err := rows.Scan(pettyTxnDest(&t)...); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -208,9 +214,103 @@ func (s *Service) CreatePettyCashTxn(ctx context.Context, companyID, actor, acct
 		if err != nil {
 			return err
 		}
-		t.AccountID, t.AccountName, t.Type = acctID, acctName, in.Type
+		t.AccountID, t.AccountName, t.Type, t.IASStatus = acctID, acctName, in.Type, "none"
 		return activity.Log(ctx, tx, companyID, &actor, "pettycash.txn.create", "petty_cash_transaction", t.ID.String(),
 			map[string]any{"account_id": acctID, "type": t.Type, "amount": t.Amount})
 	})
 	return t, err
+}
+
+const pettyTxnCols = `t.id, t.account_id, a.name, t.type, to_char(t.txn_date,'YYYY-MM-DD'), t.category, t.description, t.amount, t.created_at,
+	t.ias_status, COALESCE(t.ias_ref,''), COALESCE(t.ias_error,'')`
+
+func pettyTxnDest(t *PettyCashTxn) []any {
+	return []any{&t.ID, &t.AccountID, &t.AccountName, &t.Type, &t.Date, &t.Category, &t.Description, &t.Amount, &t.CreatedAt,
+		&t.IASStatus, &t.IASRef, &t.IASError}
+}
+
+// pettyCashJournalLines: top up = debit kas kecil, kredit bank/kas sumber; pengeluaran = debit beban kas kecil,
+// kredit kas kecil. Nominal dalam sen.
+func pettyCashJournalLines(t PettyCashTxn, mapping map[string]string) ([]ias.JournalLine, error) {
+	debitKey, creditKey := "expense_petty_cash", "petty_cash"
+	if t.Type == "topup" {
+		debitKey, creditKey = "petty_cash", "petty_cash_source"
+	}
+	memo := t.AccountName + ": " + t.Description
+	lines := []ias.JournalLine{}
+	for _, k := range []string{debitKey, creditKey} {
+		code := strings.TrimSpace(mapping[k])
+		if code == "" {
+			return nil, fmt.Errorf("%w: %s", ErrMapping, k)
+		}
+		l := ias.JournalLine{AccountCode: code, Memo: memo}
+		if k == debitKey {
+			l.Debit = t.Amount * 100
+		} else {
+			l.Credit = t.Amount * 100
+		}
+		lines = append(lines, l)
+	}
+	return lines, nil
+}
+
+// PostPettyCashToIAS mengirim jurnal satu mutasi kas kecil sebagai draf ke IAS (ref KASKECIL/<id>).
+func (s *Service) PostPettyCashToIAS(ctx context.Context, companyID, accountID, id uuid.UUID) (PettyCashTxn, error) {
+	var t PettyCashTxn
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT `+pettyTxnCols+` FROM petty_cash_transactions t JOIN petty_cash_accounts a ON a.id=t.account_id
+			WHERE t.company_id=$1 AND t.id=$2`, companyID, id).Scan(pettyTxnDest(&t)...)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	if err != nil {
+		return t, err
+	}
+	if t.IASStatus == "draft" || t.IASStatus == "posted" {
+		return t, ErrInvalidState
+	}
+	iasClient, err := s.iasFor(ctx, companyID)
+	if err != nil {
+		return t, err
+	}
+	if iasClient == nil || !iasClient.Configured() {
+		return t, ErrNotConfigured
+	}
+	mapping, err := s.GetMapping(ctx, companyID)
+	if err != nil {
+		return t, err
+	}
+	lines, err := pettyCashJournalLines(t, mapping)
+	if err != nil {
+		return t, err
+	}
+	ref := "KASKECIL/" + t.ID.String()
+	label := "Pengeluaran"
+	if t.Type == "topup" {
+		label = "Top up"
+	}
+	j, postErr := iasClient.PostJournal(ctx, ias.JournalInput{Source: "eraya_hr", Ref: ref, Date: t.Date,
+		Memo: "Kas kecil " + t.AccountName + " - " + label + ": " + t.Description, Lines: lines})
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		if postErr != nil {
+			_, err := tx.Exec(ctx, `UPDATE petty_cash_transactions SET ias_status='failed', ias_ref=$3, ias_error=$4 WHERE company_id=$1 AND id=$2`,
+				companyID, id, ref, postErr.Error())
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE petty_cash_transactions SET ias_status=$3, ias_ref=$4, ias_journal_id=$5, ias_error=NULL WHERE company_id=$1 AND id=$2`,
+			companyID, id, j.Status, ref, j.ID); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "pettycash.txn.post_to_ias", "petty_cash_transaction", id.String(),
+			map[string]any{"ref": ref, "journal_id": j.ID})
+	})
+	if err == nil {
+		err = postErr
+	}
+	if err != nil {
+		return t, err
+	}
+	t.IASStatus, t.IASRef, t.IASError = j.Status, ref, ""
+	return t, nil
 }

@@ -175,6 +175,11 @@ func (s *Service) processWebhook(ctx context.Context, delivery, event, ref, numb
 		WHERE ias_ref=$2 AND ias_status IN ('draft','posted','reversed')`, status, ref); err != nil {
 		return false, err
 	}
+	// Jurnal kas kecil (ref KASKECIL/...).
+	if _, err := tx.Exec(ctx, `UPDATE petty_cash_transactions SET ias_status=$1
+		WHERE ias_ref=$2 AND ias_status IN ('draft','posted','reversed')`, status, ref); err != nil {
+		return false, err
+	}
 	// Jurnal balik pembatalan payroll (ref .../BATAL).
 	if _, err := tx.Exec(ctx, `UPDATE payroll_runs SET reversal_ias_status=$1, updated_at=now()
 		WHERE reversal_ias_ref=$2 AND reversal_ias_status IN ('draft','posted','reversed')`, status, ref); err != nil {

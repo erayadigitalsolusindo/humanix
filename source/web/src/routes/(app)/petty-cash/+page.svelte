@@ -21,7 +21,10 @@
     category: string;
     description: string;
     amount: number;
+    ias_status: string;
+    ias_error?: string;
   };
+  const iasLabels: Record<string, string> = { none: '—', draft: 'Draf IAS', posted: 'Diposting', reversed: 'Dibalik', failed: 'Gagal' };
 
   function localDate(): string {
     const d = new Date();
@@ -40,6 +43,23 @@
 
   const canView = $derived(auth.can('payroll', 'view'));
   const canCreate = $derived(auth.can('payroll', 'create'));
+  const canPost = $derived(auth.can('payroll', 'approve'));
+
+  async function postToIAS(t: Txn) {
+    busy = true;
+    error = '';
+    message = '';
+    try {
+      await api(`/api/v1/petty-cash/transactions/${t.id}/post-to-ias`, { method: 'POST' });
+      message = 'Jurnal kas kecil dikirim ke IAS sebagai draf.';
+      await load();
+    } catch (err) {
+      error = fail(err, 'Gagal mengirim jurnal ke IAS.');
+      await load();
+    } finally {
+      busy = false;
+    }
+  }
   const filteredTxns = $derived(filterAccount ? txns.filter((t) => t.account_id === filterAccount) : txns);
   const totalBalance = $derived(accounts.reduce((sum, a) => sum + a.balance, 0));
 
@@ -127,7 +147,10 @@
   <div>
     <p class="text-xs font-semibold text-muted">Payroll / Kas Kecil</p>
     <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Kas Kecil</h1>
-    <p class="mt-1 text-sm text-muted">Catat saldo awal, top up, dan pengeluaran kas kecil per dompet atau pemegang kas.</p>
+    <p class="mt-1 text-sm text-muted">
+      Catat saldo awal, top up, dan pengeluaran kas kecil per dompet atau pemegang kas. Jurnal ke IAS memakai mapping akun di
+      <a class="font-semibold hover:underline" href="/settings/ias#ias-mapping">Integrasi IAS</a>.
+    </p>
   </div>
   {#if canView}
     <div class="text-right">
@@ -212,7 +235,7 @@
   </div>
   <div class="table-wrap mt-3">
     <table class="table">
-      <thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th>Jumlah</th></tr></thead>
+      <thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th>Jumlah</th><th>Jurnal IAS</th></tr></thead>
       <tbody>
         {#each filteredTxns as t (t.id)}
           <tr>
@@ -222,9 +245,19 @@
             <td>{t.category || '—'}</td>
             <td>{t.description}</td>
             <td class="font-semibold">{t.type === 'topup' ? '+' : '−'} {rp(t.amount)}</td>
+            <td class="whitespace-nowrap">
+              {#if t.ias_status !== 'none'}
+                <span class="badge {t.ias_status === 'failed' ? 'badge-danger' : t.ias_status === 'posted' ? 'badge-success' : 'badge-neutral'}" title={t.ias_error ?? ''}>
+                  {iasLabels[t.ias_status] ?? t.ias_status}
+                </span>
+              {/if}
+              {#if canPost && (t.ias_status === 'none' || t.ias_status === 'failed' || t.ias_status === 'reversed')}
+                <button class="btn btn-ghost px-2 py-1 text-xs" disabled={busy} onclick={() => postToIAS(t)}>Kirim ke IAS</button>
+              {/if}
+            </td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="text-center text-muted">Belum ada mutasi kas kecil.</td></tr>
+          <tr><td colspan="7" class="text-center text-muted">Belum ada mutasi kas kecil.</td></tr>
         {/each}
       </tbody>
     </table>

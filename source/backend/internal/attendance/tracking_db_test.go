@@ -71,10 +71,10 @@ func TestClientVisitsDB(t *testing.T) {
 	// Peran: employee (attendance:view + create) dan manager (tambah attendance:approve).
 	var roleEmp, roleMgr uuid.UUID
 	if err := db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO roles (company_id, name, is_system) VALUES ($1,'employee',true) RETURNING id`, co).Scan(&roleEmp); err != nil {
+		if err := tx.QueryRow(ctx, `WITH r AS (INSERT INTO roles (company_id, name, is_system) VALUES ($1,'employee',true) RETURNING id), w AS (INSERT INTO role_permissions (role_id, company_id, module, action) SELECT id, $1, 'web', 'view' FROM r) SELECT id FROM r`, co).Scan(&roleEmp); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO roles (company_id, name, is_system) VALUES ($1,'manager',true) RETURNING id`, co).Scan(&roleMgr); err != nil {
+		if err := tx.QueryRow(ctx, `WITH r AS (INSERT INTO roles (company_id, name, is_system) VALUES ($1,'manager',true) RETURNING id), w AS (INSERT INTO role_permissions (role_id, company_id, module, action) SELECT id, $1, 'web', 'view' FROM r) SELECT id FROM r`, co).Scan(&roleMgr); err != nil {
 			return err
 		}
 		for _, p := range [][2]string{{"attendance", "view"}, {"attendance", "create"}} {
