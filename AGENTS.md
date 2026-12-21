@@ -44,6 +44,10 @@
 - Belum ada: webhook IAS nyata→HR (butuh HTTPS publik), notifikasi push FCM/APNs (butuh provider + kredensial), anti-spoof pasif & Play Integrity (butuh Play Console + proyek Google Cloud).
 - Migrasi: F0 `0001`–`0004`; F1 `0005_employees`, `0006_attendance`, `0007_leave`, `0008_time_tracker`; F2 `0009_payroll`, `0010_ias_credentials`, `0011_f2_completion`, `0012_webhook_inbox`; F3 `0013_bpjs`, `0014_approval_flows`, `0015_mobile_ess`, `0016_offline_attendance`, `0017_attendance_breaks`, `0018_work_anywhere`, `0019_mobile_approval_receipts`, `0020_cash_advance_approval`, `0021_bpjs_advanced`, `0022_shift_work_days`, `0023_backfill_work_minutes`, `0024_location_pings`, `0025_face_attendance`, `0026_attendance_settings`, `0027_device_binding`; F4 `0028_petty_cash`, `0029_employee_bank`, `0030_tracking_sessions`, `0031_api_clients` (semua tabel bertenant + RLS, diuji di `rls_test.go`; `api_clients` = tabel direktori).
 
+### Fitur PRD prioritas S (migrasi 0050+)
+
+- HR-EMP-04 + HR-EMP-05 — migrasi `0050_employee_documents_family` (`employee_documents`: jenis `ktp|npwp|kk|ijazah|kontrak|sertifikat|bpjs|lainnya`, nomor, terbit, kedaluwarsa, berkas data URL gambar/PDF maks ±3 MB; `employee_family_members`: hubungan `spouse|child|parent|sibling|other`, NIK, tanggungan PTKP, ditanggung BPJS Kes; RLS + uji di `internal/db/rls_s_test.go`). Modul `internal/personnel` (route didaftarkan lewat `cmd/api/modules_s.go`): `GET/POST /api/v1/employees/{id}/documents`, `PUT/DELETE …/documents/{docID}`, `GET …/documents/{docID}/content`, `GET /api/v1/employee-documents/expiring?days=` (employees:view/edit); `GET/POST /api/v1/employees/{id}/family`, `PUT/DELETE …/family/{memberID}` — GET memuat saran PTKP (tanggungan maks 3; wanita kawin = TK/0) dan saran peserta tambahan BPJS Kes (di luar pasangan + 3 anak), **informasi saja, hitung payroll tidak berubah**. Galat `HR-EMP-101|102`. Web: `/employees/{id}` (tab Dokumen & Keluarga; nama di daftar karyawan jadi tautan).
+
 ## Perintah penting
 
 ```bash

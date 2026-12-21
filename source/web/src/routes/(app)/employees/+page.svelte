@@ -388,7 +388,7 @@
           <tr>
             <td class="font-mono text-xs">{emp.employee_no}</td>
             <td>
-              <p class="font-medium">{emp.name}</p>
+              <a class="font-medium hover:underline" href="/employees/{emp.id}" title="Dokumen & keluarga">{emp.name}</a>
               <p class="text-xs text-muted">{emp.email ?? '—'}</p>
             </td>
             <td>{nameOf(departments, emp.department_id)}</td>

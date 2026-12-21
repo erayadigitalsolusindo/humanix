@@ -608,6 +608,24 @@ paths:
     post: { summary: "Tambah tugas dengan status/tenggat/klien/penanggung jawab (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/tasks/{id}:
     put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+  # --- Fitur PRD prioritas S (migrasi 0050+) ---
+  /api/v1/employees/{id}/documents:
+    get: { summary: "HR-EMP-04: daftar dokumen karyawan (metadata; expired = lewat tanggal kedaluwarsa WIB) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "404": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Unggah dokumen {doc_type: ktp|npwp|kk|ijazah|kontrak|sertifikat|bpjs|lainnya, title, doc_number?, issued_on?, expires_on?, notes?, file_name, content: data URL gambar/PDF maks ±3 MB} (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error", description: HR-EMP-101 }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/documents/{docID}:
+    put: { summary: "Ubah metadata dokumen; content kosong = berkas tetap (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error", description: HR-EMP-102 } } }
+    delete: { summary: "Hapus dokumen (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/documents/{docID}/content:
+    get: { summary: "Isi berkas dokumen {file_name, content: data URL} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{file_name, content}" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employee-documents/expiring:
+    get: { summary: "Dokumen karyawan aktif yang sudah/akan kedaluwarsa dalam ?days= hari (default 30, maks 365) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, days}" } } }
+  /api/v1/employees/{id}/family:
+    get: { summary: "HR-EMP-05: anggota keluarga + saran PTKP & peserta tambahan BPJS Kesehatan (informasi; payroll tetap memakai ptkp_status & bpjs_family_extra karyawan) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, dependents, current_ptkp, suggested_ptkp, current_bpjs_family_extra, suggested_bpjs_family_extra}" } } }
+    post: { summary: "Tambah anggota keluarga {name, relation: spouse|child|parent|sibling|other, nik? (16 digit), birth_date?, gender?, is_dependent, bpjs_covered, notes?} (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/family/{memberID}:
+    put: { summary: "Ubah anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus anggota keluarga (employees:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  # --- akhir fitur prioritas S ---
   /api/integrations/ias/webhook:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }
   # ---- end F2 ----
