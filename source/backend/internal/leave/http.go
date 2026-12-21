@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/platform/httpx"
@@ -31,16 +32,19 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("leave", "edit")).Post("/api/v1/leave-types", h.createType)
 		r.With(auth.Require("leave", "view")).Get("/api/v1/leave-requests", h.listRequests)
 		r.With(auth.Require("leave", "create")).Post("/api/v1/leave-requests", h.createRequest)
-		r.With(auth.Require("leave", "approve")).Post("/api/v1/leave-requests/{id}/approve", h.review(true))
-		r.With(auth.Require("leave", "approve")).Post("/api/v1/leave-requests/{id}/reject", h.review(false))
+		// Izin dicek di service: penyetuju tahap alur, atau leave:approve bila tanpa alur.
+		r.Post("/api/v1/leave-requests/{id}/approve", h.review(true))
+		r.Post("/api/v1/leave-requests/{id}/reject", h.review(false))
 		r.With(auth.Require("leave", "view")).Get("/api/v1/leave-balances", h.balances)
 		r.With(auth.Require("leave", "view")).Get("/api/mobile/v1/me/leave-balances", h.myBalances)
+		r.Post("/api/mobile/v1/me/leave-requests/{id}/cancel", h.cancelMine)
 	})
 }
 
 func writeErr(w http.ResponseWriter, err error) {
 	var ie *InputError
 	switch {
+	case approval.WriteError(w, err):
 	case errors.As(err, &ie):
 		httpx.Error(w, http.StatusBadRequest, "HR-LEV-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
 	case errors.Is(err, employee.ErrNotLinked):
@@ -132,7 +136,7 @@ func (h *Handler) review(approve bool) http.HandlerFunc {
 		}
 		var in reviewInput
 		_ = httpx.Decode(r, &in) // body opsional
-		item, err := h.svc.Review(r.Context(), p.CompanyID, p.AccountID, id, approve, in.Note)
+		item, err := h.svc.Review(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "leave"), approve, in.Note)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -185,4 +189,19 @@ func (h *Handler) myBalances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) cancelMine(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id pengajuan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.CancelMine(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
 }

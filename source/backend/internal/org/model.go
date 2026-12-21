@@ -3,6 +3,7 @@ package org
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,12 +43,14 @@ type BranchInput struct {
 }
 
 type Department struct {
-	ID        uuid.UUID  `json:"id"`
-	ParentID  *uuid.UUID `json:"parent_id"`
-	Code      string     `json:"code"`
-	Name      string     `json:"name"`
-	IsActive  bool       `json:"is_active"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID       uuid.UUID  `json:"id"`
+	ParentID *uuid.UUID `json:"parent_id"`
+	Code     string     `json:"code"`
+	Name     string     `json:"name"`
+	IsActive bool       `json:"is_active"`
+	// WorkAnywhere: seluruh karyawan departemen boleh presensi di luar geofence (WFH).
+	WorkAnywhere bool      `json:"work_anywhere"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type DepartmentInput struct {
@@ -79,6 +82,7 @@ type Shift struct {
 	BreakMinutes         int       `json:"break_minutes"`
 	LateToleranceMinutes int       `json:"late_tolerance_minutes"`
 	CrossesMidnight      bool      `json:"crosses_midnight"`
+	WorkDays             []int     `json:"work_days"` // ISO 1=Senin .. 7=Minggu
 	IsActive             bool      `json:"is_active"`
 	CreatedAt            time.Time `json:"created_at"`
 }
@@ -89,6 +93,37 @@ type ShiftInput struct {
 	EndTime              string `json:"end_time"`
 	BreakMinutes         int    `json:"break_minutes"`
 	LateToleranceMinutes int    `json:"late_tolerance_minutes"`
+	WorkDays             []int  `json:"work_days"` // kosong = Senin–Jumat
+}
+
+// DefaultWorkDays dipakai bila karyawan tanpa shift (Senin–Jumat).
+var DefaultWorkDays = []int{1, 2, 3, 4, 5}
+
+// IsWorkday: apakah tanggal d termasuk hari kerja (ISO 1=Senin..7=Minggu). days kosong = Senin–Jumat.
+func IsWorkday(days []int, d time.Time) bool {
+	if len(days) == 0 {
+		days = DefaultWorkDays
+	}
+	iso := int(d.Weekday())
+	if iso == 0 {
+		iso = 7
+	}
+	return slices.Contains(days, iso)
+}
+
+// normalizeWorkDays memvalidasi, mengurutkan, dan membuang duplikat. Kosong = Senin–Jumat.
+func normalizeWorkDays(days []int) ([]int, bool) {
+	if len(days) == 0 {
+		return slices.Clone(DefaultWorkDays), true
+	}
+	for _, d := range days {
+		if d < 1 || d > 7 {
+			return nil, false
+		}
+	}
+	out := slices.Clone(days)
+	slices.Sort(out)
+	return slices.Compact(out), true
 }
 
 type Holiday struct {

@@ -34,6 +34,9 @@ type Employee struct {
 	NPWP                string     `json:"npwp,omitempty"`
 	BPJSKesehatan       string     `json:"bpjs_kesehatan,omitempty"`
 	BPJSKetenagakerjaan string     `json:"bpjs_ketenagakerjaan,omitempty"`
+	BankName            string     `json:"bank_name,omitempty"`
+	BankAccountNo       string     `json:"bank_account_no,omitempty"`
+	BankAccountName     string     `json:"bank_account_name,omitempty"`
 	BranchID            *uuid.UUID `json:"branch_id"`
 	DepartmentID        *uuid.UUID `json:"department_id"`
 	PositionID          *uuid.UUID `json:"position_id"`
@@ -48,6 +51,8 @@ type Employee struct {
 	EndDate             *string    `json:"end_date,omitempty"`
 	Status              string     `json:"status"`
 	AccountID           *uuid.UUID `json:"account_id"`
+	WorkAnywhere        bool       `json:"work_anywhere"`
+	DeviceBoundAt       *time.Time `json:"device_bound_at"`
 	CreatedAt           time.Time  `json:"created_at"`
 }
 
@@ -66,6 +71,9 @@ type EmployeeInput struct {
 	NPWP                string     `json:"npwp"`
 	BPJSKesehatan       string     `json:"bpjs_kesehatan"`
 	BPJSKetenagakerjaan string     `json:"bpjs_ketenagakerjaan"`
+	BankName            string     `json:"bank_name"`
+	BankAccountNo       string     `json:"bank_account_no"`
+	BankAccountName     string     `json:"bank_account_name"`
 	BranchID            *uuid.UUID `json:"branch_id"`
 	DepartmentID        *uuid.UUID `json:"department_id"`
 	PositionID          *uuid.UUID `json:"position_id"`
@@ -75,6 +83,13 @@ type EmployeeInput struct {
 	JoinDate            string     `json:"join_date"`
 	EndDate             string     `json:"end_date"`
 	Status              string     `json:"status"`
+}
+
+// BankInput: rekening bank karyawan untuk ekspor transfer gaji.
+type BankInput struct {
+	BankName        string `json:"bank_name"`
+	BankAccountNo   string `json:"bank_account_no"`
+	BankAccountName string `json:"bank_account_name"`
 }
 
 type Contract struct {
@@ -118,6 +133,8 @@ type EmployeeRef struct {
 	Email        string
 	DepartmentID *uuid.UUID
 	ShiftID      *uuid.UUID
+	// WorkAnywhere: karyawan atau departemennya boleh presensi di luar geofence (WFH).
+	WorkAnywhere bool
 }
 
 type ImportReport struct {

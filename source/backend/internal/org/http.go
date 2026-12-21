@@ -30,10 +30,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/branches", h.createBranch)
 		r.With(auth.Require("organization", "view")).Get("/api/v1/departments", h.listDepartments)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/departments", h.createDepartment)
+		r.With(auth.Require("organization", "edit")).Put("/api/v1/departments/{id}/work-anywhere", h.setDepartmentWorkAnywhere)
 		r.With(auth.Require("organization", "view")).Get("/api/v1/positions", h.listPositions)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/positions", h.createPosition)
 		r.With(auth.Require("organization", "view")).Get("/api/v1/shifts", h.listShifts)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/shifts", h.createShift)
+		r.With(auth.Require("organization", "edit")).Put("/api/v1/shifts/{id}/work-days", h.setShiftWorkDays)
 		r.With(auth.Require("organization", "view")).Get("/api/v1/holidays", h.listHolidays)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/holidays", h.createHoliday)
 		r.With(auth.Require("organization", "view")).Get("/api/v1/attendance-locations", h.listLocations)
@@ -89,6 +91,28 @@ func (h *Handler) listDepartments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) setDepartmentWorkAnywhere(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id departemen tidak valid.", nil)
+		return
+	}
+	var in struct {
+		WorkAnywhere bool `json:"work_anywhere"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.SetDepartmentWorkAnywhere(r.Context(), p.CompanyID, p.AccountID, id, in.WorkAnywhere)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
 }
 
 func (h *Handler) createDepartment(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +178,28 @@ func (h *Handler) createShift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) setShiftWorkDays(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id shift tidak valid.", nil)
+		return
+	}
+	var in struct {
+		WorkDays []int `json:"work_days"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.SetShiftWorkDays(r.Context(), p.CompanyID, p.AccountID, id, in.WorkDays)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
 }
 
 func (h *Handler) listHolidays(w http.ResponseWriter, r *http.Request) {

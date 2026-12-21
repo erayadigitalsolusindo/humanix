@@ -15,11 +15,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"eraya-hr/backend/internal/activity"
+	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/integration/ias"
 	"eraya-hr/backend/internal/notify"
+	"eraya-hr/backend/internal/org"
 	"eraya-hr/backend/internal/platform/clock"
+	"eraya-hr/backend/internal/platform/money"
 	"eraya-hr/backend/internal/platform/validate"
 )
 
@@ -295,13 +298,17 @@ func (s *Service) CreateOvertime(ctx context.Context, companyID, accountID uuid.
 			return err
 		}
 		o.EmployeeName = empName
+		if err := approval.Start(ctx, tx, companyID, approval.TypeOvertime, o.ID, in.EmployeeID, fmt.Sprintf("Lembur %s %.1f jam: %s", in.Date, in.Hours, in.Reason)); err != nil {
+			return err
+		}
 		return activity.Log(ctx, tx, companyID, &accountID, "payroll.overtime.create", "overtime_request", o.ID.String(), map[string]any{"employee_id": in.EmployeeID, "hours": in.Hours})
 	})
 	return o, err
 }
 
 // ReviewOvertime menyetujui/menolak lembur; saat disetujui, upah lembur dihitung dari gaji pokok (komponen GP / total tetap).
-func (s *Service) ReviewOvertime(ctx context.Context, companyID, accountID, overtimeID uuid.UUID, approve bool) (Overtime, error) {
+func (s *Service) ReviewOvertime(ctx context.Context, companyID, overtimeID uuid.UUID, a approval.Actor, approve bool) (Overtime, error) {
+	accountID := a.AccountID
 	status := "rejected"
 	if approve {
 		status = "approved"
@@ -321,12 +328,19 @@ func (s *Service) ReviewOvertime(ctx context.Context, companyID, accountID, over
 		if cur != "pending" {
 			return ErrInvalidState
 		}
+		done, err := approval.Decide(ctx, tx, companyID, a, approval.TypeOvertime, overtimeID, approve, "")
+		if err != nil {
+			return err
+		}
+		if !done {
+			o, err = scanOvertime(tx.QueryRow(ctx, `SELECT o.id, o.employee_id, e.name, to_char(o.date,'YYYY-MM-DD'), o.hours::float8, o.reason, o.status, o.amount, o.created_at
+				FROM overtime_requests o JOIN employees e ON e.id=o.employee_id WHERE o.company_id=$1 AND o.id=$2`, companyID, overtimeID))
+			return err
+		}
 		var amount int64
 		if approve {
-			var wage int64
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(esc.amount) FILTER (WHERE c.code='GP'), SUM(esc.amount) FILTER (WHERE c.type='earning' AND c.is_fixed), 0)
-				FROM employee_salary_components esc JOIN payroll_components c ON c.id=esc.component_id
-				WHERE esc.company_id=$1 AND esc.employee_id=$2`, companyID, empID).Scan(&wage); err != nil {
+			wage, err := baseWage(ctx, tx, companyID, empID)
+			if err != nil {
 				return err
 			}
 			amount = OvertimePay(wage, hours)
@@ -356,7 +370,7 @@ func scanOvertime(row pgx.Row) (Overtime, error) {
 func (s *Service) ListAdvances(ctx context.Context, companyID uuid.UUID) ([]CashAdvance, error) {
 	out := []CashAdvance{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT a.id, a.employee_id, e.name, a.amount, a.monthly_deduction, a.remaining, COALESCE(a.note,''), a.status, a.created_at
+		rows, err := tx.Query(ctx, `SELECT a.id, a.employee_id, e.name, a.amount, a.monthly_deduction, a.remaining, COALESCE(a.note,''), a.status, COALESCE(a.review_note,''), a.created_at
 			FROM cash_advances a JOIN employees e ON e.id=a.employee_id WHERE a.company_id=$1 ORDER BY a.created_at DESC LIMIT 200`, companyID)
 		if err != nil {
 			return err
@@ -364,7 +378,7 @@ func (s *Service) ListAdvances(ctx context.Context, companyID uuid.UUID) ([]Cash
 		defer rows.Close()
 		for rows.Next() {
 			var a CashAdvance
-			if err := rows.Scan(&a.ID, &a.EmployeeID, &a.EmployeeName, &a.Amount, &a.MonthlyDeduction, &a.Remaining, &a.Note, &a.Status, &a.CreatedAt); err != nil {
+			if err := rows.Scan(&a.ID, &a.EmployeeID, &a.EmployeeName, &a.Amount, &a.MonthlyDeduction, &a.Remaining, &a.Note, &a.Status, &a.ReviewNote, &a.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, a)
@@ -374,7 +388,13 @@ func (s *Service) ListAdvances(ctx context.Context, companyID uuid.UUID) ([]Cash
 	return out, err
 }
 
+// CreateAdvance mencatat kasbon oleh HR: langsung aktif (dipotong di payroll berikutnya).
 func (s *Service) CreateAdvance(ctx context.Context, companyID, accountID uuid.UUID, in CashAdvanceInput) (CashAdvance, error) {
+	return s.createAdvance(ctx, companyID, accountID, in, false)
+}
+
+// createAdvance: pending=true untuk pengajuan karyawan (ESS) — menunggu approval, belum dipotong.
+func (s *Service) createAdvance(ctx context.Context, companyID, accountID uuid.UUID, in CashAdvanceInput, pending bool) (CashAdvance, error) {
 	in.Note = strings.TrimSpace(in.Note)
 	e := validate.Errors{}
 	if in.EmployeeID == uuid.Nil {
@@ -402,18 +422,68 @@ func (s *Service) CreateAdvance(ctx context.Context, companyID, accountID uuid.U
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO cash_advances (company_id, employee_id, amount, monthly_deduction, remaining, note, created_by)
-			VALUES ($1,$2,$3,$4,$3,NULLIF($5,''),$6)
+		status := "active"
+		if pending {
+			status = "pending"
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO cash_advances (company_id, employee_id, amount, monthly_deduction, remaining, note, created_by, status)
+			VALUES ($1,$2,$3,$4,$3,NULLIF($5,''),$6,$7)
 			RETURNING id, employee_id, amount, monthly_deduction, remaining, COALESCE(note,''), status, created_at`,
-			companyID, in.EmployeeID, in.Amount, in.MonthlyDeduction, in.Note, accountID).Scan(
+			companyID, in.EmployeeID, in.Amount, in.MonthlyDeduction, in.Note, accountID, status).Scan(
 			&a.ID, &a.EmployeeID, &a.Amount, &a.MonthlyDeduction, &a.Remaining, &a.Note, &a.Status, &a.CreatedAt)
 		if err != nil {
 			return err
 		}
 		a.EmployeeName = empName
+		if pending {
+			if err := approval.Start(ctx, tx, companyID, approval.TypeCashAdvance, a.ID, in.EmployeeID,
+				fmt.Sprintf("Kasbon %s, cicilan %s/bulan", money.Format(in.Amount), money.Format(in.MonthlyDeduction))); err != nil {
+				return err
+			}
+		}
 		return activity.Log(ctx, tx, companyID, &accountID, "payroll.advance.create", "cash_advance", a.ID.String(), map[string]any{"employee_id": in.EmployeeID, "amount": in.Amount})
 	})
 	return a, err
+}
+
+// ReviewAdvance memutus kasbon pending (ESS). Disetujui = aktif, dipotong mulai payroll berikutnya.
+func (s *Service) ReviewAdvance(ctx context.Context, companyID, id uuid.UUID, a approval.Actor, approve bool, note string) (CashAdvance, error) {
+	status := "rejected"
+	if approve {
+		status = "active"
+	}
+	var out CashAdvance
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var cur string
+		var empID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT status, employee_id FROM cash_advances WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, id).Scan(&cur, &empID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if cur != "pending" {
+			return ErrInvalidState
+		}
+		done, err := approval.Decide(ctx, tx, companyID, a, approval.TypeCashAdvance, id, approve, note)
+		if err != nil {
+			return err
+		}
+		if done {
+			if _, err := tx.Exec(ctx, `UPDATE cash_advances SET status=$1, reviewed_by=$2, reviewed_at=now(), review_note=NULLIF($3,''), updated_at=now() WHERE company_id=$4 AND id=$5`,
+				status, a.AccountID, strings.TrimSpace(note), companyID, id); err != nil {
+				return err
+			}
+			if err := activity.Log(ctx, tx, companyID, &a.AccountID, "payroll.advance."+status, "cash_advance", id.String(), map[string]any{"employee_id": empID}); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRow(ctx, `SELECT a.id, a.employee_id, e.name, a.amount, a.monthly_deduction, a.remaining, COALESCE(a.note,''), a.status, COALESCE(a.review_note,''), a.created_at
+			FROM cash_advances a JOIN employees e ON e.id=a.employee_id WHERE a.company_id=$1 AND a.id=$2`, companyID, id).
+			Scan(&out.ID, &out.EmployeeID, &out.EmployeeName, &out.Amount, &out.MonthlyDeduction, &out.Remaining, &out.Note, &out.Status, &out.ReviewNote, &out.CreatedAt)
+	})
+	return out, err
 }
 
 // ---- Payroll run ----
@@ -545,12 +615,11 @@ func periodBounds(period string) (start, end time.Time) {
 
 func dateStr(t time.Time) string { return t.Format("2006-01-02") }
 
-// countWorkdays menghitung hari kerja Senin–Jumat antara start..end (inklusif) di luar hari libur.
-func countWorkdays(start, end time.Time, holidays map[string]bool) int {
+// countWorkdays menghitung hari kerja shift (workDays ISO; kosong = Senin–Jumat) antara start..end (inklusif) di luar hari libur.
+func countWorkdays(start, end time.Time, workDays []int, holidays map[string]bool) int {
 	n := 0
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
-		wd := d.Weekday()
-		if wd == time.Saturday || wd == time.Sunday {
+		if !org.IsWorkday(workDays, d) {
 			continue
 		}
 		if holidays[dateStr(d)] {
@@ -611,6 +680,8 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			name, ptkp string
 			joinDate   time.Time
 			kes, tk    bool
+			birth      *time.Time
+			family     int
 		}
 		bpjs := DefaultBPJSSettings
 		if err := loadBPJSSettings(ctx, tx, companyID, &bpjs); err != nil {
@@ -619,7 +690,8 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 		var emps []empRow
 		// Kepesertaan BPJS ditandai dengan nomor kartu yang terisi di data karyawan.
 		erows, err := tx.Query(ctx, `SELECT e.id, e.name, COALESCE(e.ptkp_status,''), e.join_date,
-				COALESCE(btrim(e.bpjs_kesehatan),'') <> '', COALESCE(btrim(e.bpjs_ketenagakerjaan),'') <> ''
+				COALESCE(btrim(e.bpjs_kesehatan),'') <> '', COALESCE(btrim(e.bpjs_ketenagakerjaan),'') <> '',
+				e.birth_date, e.bpjs_family_extra
 			FROM employees e
 			WHERE e.company_id=$1 AND e.status='active' AND e.join_date <= $2::date
 			ORDER BY e.name`, companyID, dateStr(end))
@@ -628,7 +700,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 		}
 		for erows.Next() {
 			var er empRow
-			if err := erows.Scan(&er.id, &er.name, &er.ptkp, &er.joinDate, &er.kes, &er.tk); err != nil {
+			if err := erows.Scan(&er.id, &er.name, &er.ptkp, &er.joinDate, &er.kes, &er.tk, &er.birth, &er.family); err != nil {
 				erows.Close()
 				return err
 			}
@@ -641,7 +713,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 
 		todayStr := clock.Now().In(clock.Jakarta()).Format("2006-01-02")
 		today, _ := time.Parse("2006-01-02", todayStr)
-		workdays := countWorkdays(start, end, holidays)
+		workdays := countWorkdays(start, end, nil, holidays)
 		elapsedEnd := end
 		if runType == "monthly" && today.Before(end) {
 			elapsedEnd = today
@@ -705,7 +777,11 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 					companyID, em.id, dateStr(start), dateStr(end)).Scan(&overtime); err != nil {
 					return err
 				}
-				// Kehadiran & cuti untuk potongan alpa.
+				// Kehadiran & cuti untuk potongan alpa, memakai hari kerja shift karyawan.
+				var workDays []int
+				if err := tx.QueryRow(ctx, `SELECT sh.work_days FROM employees e LEFT JOIN shifts sh ON sh.id=e.shift_id WHERE e.company_id=$1 AND e.id=$2`, companyID, em.id).Scan(&workDays); err != nil {
+					return err
+				}
 				present := 0
 				if err := tx.QueryRow(ctx, `SELECT count(*) FROM attendance_records WHERE company_id=$1 AND employee_id=$2 AND date BETWEEN $3::date AND $4::date AND check_in_at IS NOT NULL`,
 					companyID, em.id, dateStr(start), dateStr(elapsedEnd)).Scan(&present); err != nil {
@@ -733,7 +809,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 						de = elapsedEnd
 					}
 					if !de.Before(ds) {
-						leaveDays += countWorkdays(ds, de, holidays)
+						leaveDays += countWorkdays(ds, de, workDays, holidays)
 					}
 				}
 				lrows.Close()
@@ -747,7 +823,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				}
 				empElapsedWorkdays := 0
 				if !elapsedEnd.Before(effStart) {
-					empElapsedWorkdays = countWorkdays(effStart, elapsedEnd, holidays)
+					empElapsedWorkdays = countWorkdays(effStart, elapsedEnd, workDays, holidays)
 				}
 				alpa := empElapsedWorkdays - present - leaveDays
 				if alpa < 0 {
@@ -812,11 +888,35 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				if err := rrows.Err(); err != nil {
 					return err
 				}
+				// Insentif live tracking (HR-ATT-11): jarak tempuh & kunjungan klien pada periode ini.
+				var perKm, perVisit int64
+				if err := tx.QueryRow(ctx, `SELECT incentive_per_km, incentive_per_visit FROM tracking_settings WHERE company_id=$1`, companyID).Scan(&perKm, &perVisit); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+				if perKm > 0 || perVisit > 0 {
+					var distM float64
+					var visits int
+					if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(distance_m),0)::float8 FROM tracking_sessions
+						WHERE company_id=$1 AND employee_id=$2 AND (start_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN $3::date AND $4::date`,
+						companyID, em.id, dateStr(start), dateStr(end)).Scan(&distM); err != nil {
+						return err
+					}
+					if err := tx.QueryRow(ctx, `SELECT count(*) FROM client_visits
+						WHERE company_id=$1 AND employee_id=$2 AND (arrived_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN $3::date AND $4::date`,
+						companyID, em.id, dateStr(start), dateStr(end)).Scan(&visits); err != nil {
+						return err
+					}
+					km := distM / 1000
+					incentive := int64(math.Round(km*float64(perKm))) + int64(visits)*perVisit
+					if incentive > 0 {
+						earnings = append(earnings, CalcEarning{Code: "INS", Name: "Insentif live tracking", Amount: incentive, Note: fmt.Sprintf("%.1f km, %d kunjungan", km, visits)})
+					}
+				}
 				res = CalcMonthly(MonthlyInput{
 					Period: period, BaseSalary: monthlyWage, Earnings: earnings, Overtime: overtime,
 					Deductions: deductions, Kasbon: kasbon, Reimbursements: reimbs, AlpaDays: alpa, Workdays: empElapsedWorkdays,
 					PTKP: ptkp, YTDGross: ytdGross, YTDPPh: ytdPPh, YTDPension: ytdPension,
-					BPJSKes: em.kes, BPJSTK: em.tk, BPJS: bpjs,
+					BPJSKes: em.kes, BPJSTK: em.tk, BPJS: bpjs, BPJSFamily: em.family, BirthDate: em.birth,
 				})
 			}
 

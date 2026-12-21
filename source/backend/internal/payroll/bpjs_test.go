@@ -13,7 +13,7 @@ func bpjsSample(period string) MonthlyInput {
 
 func TestCalcBPJSRates(t *testing.T) {
 	got := map[string]int64{}
-	for _, b := range CalcBPJS(15_000_000, true, true, DefaultBPJSSettings) {
+	for _, b := range CalcBPJS(15_000_000, true, true, DefaultBPJSSettings, 0, false) {
 		got[b.Kind+":"+b.Code] = b.Amount
 	}
 	want := map[string]int64{
@@ -30,10 +30,10 @@ func TestCalcBPJSRates(t *testing.T) {
 			t.Errorf("%s = %d, ingin %d", k, got[k], v)
 		}
 	}
-	if n := len(CalcBPJS(15_000_000, false, false, DefaultBPJSSettings)); n != 0 {
+	if n := len(CalcBPJS(15_000_000, false, false, DefaultBPJSSettings, 0, false)); n != 0 {
 		t.Fatalf("tanpa kepesertaan harus kosong, dapat %d", n)
 	}
-	if n := len(CalcBPJS(15_000_000, true, false, DefaultBPJSSettings)); n != 2 {
+	if n := len(CalcBPJS(15_000_000, true, false, DefaultBPJSSettings, 0, false)); n != 2 {
 		t.Fatalf("hanya Kesehatan harus 2 baris, dapat %d", n)
 	}
 }

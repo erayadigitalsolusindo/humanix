@@ -18,12 +18,17 @@
     { href: '/employees', label: 'Karyawan', icon: 'users' },
     { href: '/org', label: 'Organisasi', icon: 'building' },
     { href: '/attendance', label: 'Rekap Kehadiran', icon: 'clock' },
+    { href: '/tracking', label: 'Live Tracking', icon: 'map' },
     { href: '/leave', label: 'Cuti & Izin', icon: 'calendar' },
+    { href: '/approvals', label: 'Persetujuan', icon: 'check' },
     { href: '/payroll', label: 'Payroll', icon: 'wallet' },
+    { href: '/petty-cash', label: 'Kas Kecil', icon: 'wallet' },
     { href: '/reports', label: 'Laporan Payroll', icon: 'layers' },
     { href: '/tasks', label: 'Klien & Tugas', icon: 'timer' },
+    { href: '/announcements', label: 'Pengumuman', icon: 'alert' },
     { href: '/members', label: 'Anggota & Peran', icon: 'shield' },
-    { href: '/settings/ias', label: 'Integrasi IAS', icon: 'plug' }
+    { href: '/settings/ias', label: 'Integrasi IAS', icon: 'plug' },
+    { href: '/settings/api', label: 'REST API', icon: 'plug' }
   ];
 
   function toggleTheme() {

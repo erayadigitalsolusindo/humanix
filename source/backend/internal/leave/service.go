@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"eraya-hr/backend/internal/activity"
+	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/notify"
@@ -276,6 +277,10 @@ func (s *Service) CreateRequest(ctx context.Context, companyID, accountID uuid.U
 		if err := tx.QueryRow(ctx, `SELECT name FROM employees WHERE id=$1`, employeeID).Scan(&req.EmployeeName); err != nil {
 			return err
 		}
+		summary := fmt.Sprintf("%s %s s.d. %s (%d hari): %s", typeName, req.StartDate, req.EndDate, days, in.Reason)
+		if err := approval.Start(ctx, tx, companyID, approval.TypeLeave, req.ID, employeeID, summary); err != nil {
+			return err
+		}
 		return activity.Log(ctx, tx, companyID, &accountID, "leave.request.create", "leave_request", req.ID.String(), map[string]any{"employee_id": employeeID, "days": days})
 	})
 	return req, err
@@ -322,7 +327,9 @@ func (s *Service) ListRequests(ctx context.Context, companyID, accountID uuid.UU
 }
 
 // Review menyetujui atau menolak pengajuan (hanya yang masih pending).
-func (s *Service) Review(ctx context.Context, companyID, accountID, requestID uuid.UUID, approve bool, note string) (Request, error) {
+// Dengan alur bertingkat, persetujuan tahap non-akhir hanya mencatat tahap; status tetap pending.
+func (s *Service) Review(ctx context.Context, companyID, requestID uuid.UUID, a approval.Actor, approve bool, note string) (Request, error) {
+	accountID := a.AccountID
 	status := "rejected"
 	if approve {
 		status = "approved"
@@ -345,42 +352,48 @@ func (s *Service) Review(ctx context.Context, companyID, accountID, requestID uu
 		if cur != "pending" {
 			return ErrNotPending
 		}
-		if approve {
-			// Validasi ulang saat approval: bentrok dengan cuti approved lain dan sisa kuota.
-			var overlap bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_requests WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND id<>$3 AND start_date <= $5::date AND end_date >= $4::date)`,
-				companyID, empID, requestID, startDate, endDate).Scan(&overlap); err != nil {
-				return err
-			}
-			if overlap {
-				return ErrOverlap
-			}
-			var quota float64
-			if err := tx.QueryRow(ctx, `SELECT annual_quota_days FROM leave_types WHERE company_id=$1 AND id=$2`, companyID, typeID).Scan(&quota); err != nil {
-				return err
-			}
-			if quota > 0 {
-				sdt, _ := time.Parse("2006-01-02", startDate)
-				edt, _ := time.Parse("2006-01-02", endDate)
-				for y := sdt.Year(); y <= edt.Year(); y++ {
-					used, err := usedDaysInYear(ctx, tx, companyID, empID, typeID, y, &requestID)
-					if err != nil {
-						return err
-					}
-					if used+float64(yearPortionDays(sdt, edt, y)) > quota {
-						return ErrInsufficientQuota
+		done, err := approval.Decide(ctx, tx, companyID, a, approval.TypeLeave, requestID, approve, note)
+		if err != nil {
+			return err
+		}
+		if done {
+			if approve {
+				// Validasi ulang saat approval: bentrok dengan cuti approved lain dan sisa kuota.
+				var overlap bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_requests WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND id<>$3 AND start_date <= $5::date AND end_date >= $4::date)`,
+					companyID, empID, requestID, startDate, endDate).Scan(&overlap); err != nil {
+					return err
+				}
+				if overlap {
+					return ErrOverlap
+				}
+				var quota float64
+				if err := tx.QueryRow(ctx, `SELECT annual_quota_days FROM leave_types WHERE company_id=$1 AND id=$2`, companyID, typeID).Scan(&quota); err != nil {
+					return err
+				}
+				if quota > 0 {
+					sdt, _ := time.Parse("2006-01-02", startDate)
+					edt, _ := time.Parse("2006-01-02", endDate)
+					for y := sdt.Year(); y <= edt.Year(); y++ {
+						used, err := usedDaysInYear(ctx, tx, companyID, empID, typeID, y, &requestID)
+						if err != nil {
+							return err
+						}
+						if used+float64(yearPortionDays(sdt, edt, y)) > quota {
+							return ErrInsufficientQuota
+						}
 					}
 				}
 			}
+			if _, err := tx.Exec(ctx, `UPDATE leave_requests SET status=$1, reviewed_by=$2, reviewed_at=now(), review_note=NULLIF($3,'') WHERE company_id=$4 AND id=$5`,
+				status, accountID, strings.TrimSpace(note), companyID, requestID); err != nil {
+				return err
+			}
+			if err := activity.Log(ctx, tx, companyID, &accountID, "leave.request."+status, "leave_request", requestID.String(), map[string]any{"employee_id": empID, "days": days}); err != nil {
+				return err
+			}
+			_ = tx.QueryRow(ctx, `SELECT COALESCE(email,'') FROM employees WHERE id=$1`, empID).Scan(&empEmail)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE leave_requests SET status=$1, reviewed_by=$2, reviewed_at=now(), review_note=NULLIF($3,'') WHERE company_id=$4 AND id=$5`,
-			status, accountID, strings.TrimSpace(note), companyID, requestID); err != nil {
-			return err
-		}
-		if err := activity.Log(ctx, tx, companyID, &accountID, "leave.request."+status, "leave_request", requestID.String(), map[string]any{"employee_id": empID, "days": days}); err != nil {
-			return err
-		}
-		_ = tx.QueryRow(ctx, `SELECT COALESCE(email,'') FROM employees WHERE id=$1`, empID).Scan(&empEmail)
 		return tx.QueryRow(ctx, `SELECT r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days, r.reason, r.status, COALESCE(r.review_note,''), r.created_at
 			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id WHERE r.company_id=$1 AND r.id=$2`, companyID, requestID).
 			Scan(&req.ID, &req.EmployeeID, &req.EmployeeName, &req.LeaveTypeID, &req.LeaveTypeName, &req.StartDate, &req.EndDate, &req.Days, &req.Reason, &req.Status, &req.ReviewNote, &req.CreatedAt)
@@ -406,3 +419,38 @@ func (s *Service) PendingCount(ctx context.Context, companyID uuid.UUID) (int, e
 
 // PendingCorrectionCount dihitung di sini? Tidak: dasbor memanggil attendance.
 var _ = isUnique
+
+// CancelMine membatalkan cuti pending milik karyawan akun ini; tahap approval pending ikut cancelled.
+func (s *Service) CancelMine(ctx context.Context, companyID, accountID, requestID uuid.UUID) (Request, error) {
+	ref, err := s.emp.ResolveForAccount(ctx, companyID, accountID)
+	if err != nil {
+		return Request{}, err
+	}
+	var req Request
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var cur string
+		err := tx.QueryRow(ctx, `SELECT status FROM leave_requests WHERE company_id=$1 AND id=$2 AND employee_id=$3 FOR UPDATE`, companyID, requestID, ref.ID).Scan(&cur)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if cur != "pending" {
+			return ErrNotPending
+		}
+		if _, err := tx.Exec(ctx, `UPDATE leave_requests SET status='cancelled' WHERE company_id=$1 AND id=$2`, companyID, requestID); err != nil {
+			return err
+		}
+		if err := approval.Cancel(ctx, tx, companyID, approval.TypeLeave, requestID); err != nil {
+			return err
+		}
+		if err := activity.Log(ctx, tx, companyID, &accountID, "leave.request.cancel", "leave_request", requestID.String(), map[string]any{"employee_id": ref.ID}); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days, r.reason, r.status, COALESCE(r.review_note,''), r.created_at
+			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id WHERE r.company_id=$1 AND r.id=$2`, companyID, requestID).
+			Scan(&req.ID, &req.EmployeeID, &req.EmployeeName, &req.LeaveTypeID, &req.LeaveTypeName, &req.StartDate, &req.EndDate, &req.Days, &req.Reason, &req.Status, &req.ReviewNote, &req.CreatedAt)
+	})
+	return req, err
+}

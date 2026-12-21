@@ -150,6 +150,18 @@ func TestRLSF1TenantIsolation(t *testing.T) {
 		if _, err := tx.Exec(ctx, `INSERT INTO attendance_records (company_id, employee_id, date) VALUES ($1,$2,'2026-12-01')`, coA, empID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO attendance_breaks (company_id, employee_id, date, reason) VALUES ($1,$2,'2026-12-01','ibadah')`, coA, empID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO face_templates (company_id, employee_id, template, consent_at) VALUES ($1,$2,'\x00',now())`, coA, empID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO attendance_settings (company_id, face_required) VALUES ($1,true)`, coA); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO location_pings (company_id, employee_id, latitude, longitude) VALUES ($1,$2,-7.05,110.43)`, coA, empID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO attendance_corrections (company_id, employee_id, date, reason) VALUES ($1,$2,'2026-12-01','lupa')`, coA, empID); err != nil {
 			return err
 		}
@@ -166,7 +178,7 @@ func TestRLSF1TenantIsolation(t *testing.T) {
 		t.Fatalf("insert F1 rows: %v", err)
 	}
 
-	tables := []string{"employees", "employee_contracts", "attendance_locations", "holidays", "attendance_records", "attendance_corrections", "leave_types", "leave_requests", "time_entries"}
+	tables := []string{"employees", "employee_contracts", "attendance_locations", "holidays", "attendance_records", "attendance_breaks", "location_pings", "face_templates", "attendance_settings", "attendance_corrections", "leave_types", "leave_requests", "time_entries"}
 	count := func(co uuid.UUID) map[string]int {
 		t.Helper()
 		out := map[string]int{}
@@ -235,6 +247,14 @@ func TestRLSF2TenantIsolation(t *testing.T) {
 		}
 	}
 
+	var accX, accY uuid.UUID
+	for _, dst := range []*uuid.UUID{&accX, &accY} {
+		if err := owner.QueryRow(ctx, `INSERT INTO accounts (email, name) VALUES ($1, 'RLS Akun') RETURNING id`, uuid.NewString()+"@rls.test").Scan(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer owner.Exec(ctx, `DELETE FROM accounts WHERE id IN ($1,$2)`, accX, accY)
+
 	err = WithCompany(ctx, app, coA, func(tx pgx.Tx) error {
 		var empID, compID, runID, itemID, advID uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, name, email) VALUES ($1,'E001','Karyawan A','a@contoh.id') RETURNING id`, coA).Scan(&empID); err != nil {
@@ -283,6 +303,44 @@ func TestRLSF2TenantIsolation(t *testing.T) {
 		if _, err := tx.Exec(ctx, `INSERT INTO bpjs_settings (company_id, jkk_rate) VALUES ($1,0.54)`, coA); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO approval_flow_steps (company_id, request_type, step_no, approver_kind, approver_role) VALUES ($1,'leave',1,'role','admin_hr')`, coA); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO approval_steps (company_id, request_type, request_id, employee_id, step_no, approver_kind, approver_role) VALUES ($1,'leave',gen_random_uuid(),$2,1,'role','admin_hr')`, coA, empID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO approval_delegations (company_id, from_account_id, to_account_id, start_date, end_date) VALUES ($1,$2,$3,'2026-12-01','2026-12-31')`, coA, accX, accY); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO announcements (company_id, title, body) VALUES ($1,'Pengumuman A','isi')`, coA); err != nil {
+			return err
+		}
+		// 0015: status cancelled diterima untuk pengajuan yang dibatalkan pengaju.
+		if _, err := tx.Exec(ctx, `UPDATE overtime_requests SET status='cancelled' WHERE company_id=$1`, coA); err != nil {
+			return err
+		}
+		// 0028: kas kecil.
+		var pcAcctID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO petty_cash_accounts (company_id, name, opening_balance) VALUES ($1,'Kas Kecil',500000) RETURNING id`, coA).Scan(&pcAcctID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO petty_cash_transactions (company_id, account_id, type, description, amount) VALUES ($1,$2,'expense','ATK',25000)`, coA, pcAcctID); err != nil {
+			return err
+		}
+		// 0030: live tracking F4 (sesi selesai agar tidak bentrok indeks unik sesi aktif).
+		var trackSessID uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO tracking_sessions (company_id, employee_id, status, end_at) VALUES ($1,$2,'ended',now()) RETURNING id`, coA, empID).Scan(&trackSessID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO tracking_points (company_id, session_id, employee_id, latitude, longitude, recorded_at) VALUES ($1,$2,$3,-7.05,110.43,now())`, coA, trackSessID, empID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO client_visits (company_id, employee_id, client_id, session_id, arrived_at) VALUES ($1,$2,$3,$4,now())`, coA, empID, clientID, trackSessID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO tracking_settings (company_id, incentive_per_km) VALUES ($1,500)`, coA); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -304,8 +362,18 @@ func TestRLSF2TenantIsolation(t *testing.T) {
 		"tasks":                      "company_id",
 		"payroll_a1_slips":           "company_id",
 		"bpjs_settings":              "company_id",
+		"approval_flow_steps":        "company_id",
+		"approval_steps":             "company_id",
+		"approval_delegations":       "company_id",
+		"announcements":              "company_id",
+		"petty_cash_accounts":        "company_id",
+		"petty_cash_transactions":    "company_id",
+		"tracking_sessions":          "company_id",
+		"tracking_points":            "company_id",
+		"client_visits":              "company_id",
+		"tracking_settings":          "company_id",
 	}
-	wantA := map[string]int{"payroll_components": 1, "employee_salary_components": 1, "payroll_runs": 2, "payroll_items": 1, "overtime_requests": 1, "cash_advances": 1, "ias_account_mappings": 1, "ias_credentials": 1, "reimbursements": 1, "clients": 1, "tasks": 1, "payroll_a1_slips": 1, "bpjs_settings": 1}
+	wantA := map[string]int{"payroll_components": 1, "employee_salary_components": 1, "payroll_runs": 2, "payroll_items": 1, "overtime_requests": 1, "cash_advances": 1, "ias_account_mappings": 1, "ias_credentials": 1, "reimbursements": 1, "clients": 1, "tasks": 1, "payroll_a1_slips": 1, "bpjs_settings": 1, "approval_flow_steps": 1, "approval_steps": 1, "approval_delegations": 1, "announcements": 1, "petty_cash_accounts": 1, "petty_cash_transactions": 1, "tracking_sessions": 1, "tracking_points": 1, "client_visits": 1, "tracking_settings": 1}
 	for tbl, col := range tables {
 		count := func(co *uuid.UUID) int {
 			var n int

@@ -16,7 +16,23 @@ func (e *InputError) Error() string { return "input tidak valid" }
 var (
 	ErrEmailTaken     = errors.New("email sudah terdaftar")
 	ErrNoOrganization = errors.New("akun belum terhubung ke organisasi")
+	ErrOwnerRole      = errors.New("peran owner tidak bisa diberikan atau diubah")
+	ErrSelfRole       = errors.New("tidak boleh mengubah peran sendiri")
+	ErrMemberNotFound = errors.New("anggota tidak ditemukan")
+	ErrAlreadyMember  = errors.New("akun sudah menjadi anggota perusahaan ini")
 )
+
+// MemberInput menambah anggota; name/password hanya dipakai bila akun dengan email itu belum ada.
+type MemberInput struct {
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+type RoleInput struct {
+	Role string `json:"role"`
+}
 
 type BootstrapInput struct {
 	Email        string

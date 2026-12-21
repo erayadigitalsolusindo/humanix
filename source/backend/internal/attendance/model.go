@@ -17,7 +17,12 @@ var (
 	ErrNotFound          = errors.New("data tidak ditemukan")
 	ErrConflict          = errors.New("data sudah ada")
 	ErrInvalidState      = errors.New("status data tidak mengizinkan aksi ini")
+	ErrOnBreak           = errors.New("sedang istirahat")
+	ErrNoBreak           = errors.New("tidak sedang istirahat")
 	ErrNoSelfie          = errors.New("selfie wajib diisi")
+	ErrTrackingActive    = errors.New("sesi live tracking masih aktif")
+	ErrNoTrackingSession = errors.New("tidak ada sesi live tracking aktif")
+	ErrVisitOpen         = errors.New("masih ada kunjungan yang terbuka")
 )
 
 type InputError struct{ Fields map[string]string }
@@ -41,6 +46,12 @@ type PunchInput struct {
 	AccuracyM float64 `json:"accuracy_m"`
 	Selfie    string  `json:"selfie"`
 	Note      string  `json:"note"`
+	// CapturedAt diisi aplikasi untuk presensi yang direkam saat offline lalu dikirim belakangan.
+	CapturedAt *time.Time `json:"captured_at"`
+	// FaceEmbedding: embedding SFace 128 dimensi dari wajah yang lolos liveness di HP (wajib bila sudah daftar wajah).
+	FaceEmbedding []float32 `json:"face_embedding"`
+	// IsMocked: aplikasi mendeteksi lokasi palsu (mock location / fake GPS) → ditolak.
+	IsMocked bool `json:"is_mocked"`
 }
 
 type Record struct {
@@ -63,13 +74,40 @@ type Record struct {
 	LocationName      string     `json:"location_name,omitempty"`
 	Source            string     `json:"source"`
 	Note              string     `json:"note,omitempty"`
+	// WFH: masuk di luar radius lokasi yang diterima karena izin bebas lokasi.
+	WFH bool `json:"wfh"`
+	// Skor kemiripan wajah (cosine SFace) saat masuk/pulang; null = tanpa verifikasi wajah.
+	CheckInFaceScore  *float64 `json:"check_in_face_score"`
+	CheckOutFaceScore *float64 `json:"check_out_face_score"`
 }
 
 type TodayInfo struct {
+	Date   string     `json:"date"`
+	Shift  *ShiftInfo `json:"shift,omitempty"`
+	Record *Record    `json:"record,omitempty"`
+	// WorkAnywhere: boleh presensi di luar radius lokasi (WFH).
+	WorkAnywhere bool `json:"work_anywhere"`
+	// FaceRequired: perusahaan mewajibkan verifikasi wajah.
+	FaceRequired bool       `json:"face_required"`
+	Breaks       []Break    `json:"breaks"`
+	Locations    []Location `json:"locations"`
+}
+
+// BreakReasons: alasan istirahat yang diizinkan (sama dengan CHECK di migrasi 0017).
+var BreakReasons = []string{"ibadah", "makan", "pribadi", "lainnya"}
+
+type BreakInput struct {
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+}
+
+type Break struct {
+	ID        uuid.UUID  `json:"id"`
 	Date      string     `json:"date"`
-	Shift     *ShiftInfo `json:"shift,omitempty"`
-	Record    *Record    `json:"record,omitempty"`
-	Locations []Location `json:"locations"`
+	Reason    string     `json:"reason"`
+	Note      string     `json:"note,omitempty"`
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
 type ShiftInfo struct {
@@ -97,6 +135,8 @@ type Correction struct {
 	Reason       string     `json:"reason"`
 	Status       string     `json:"status"`
 	ReviewNote   string     `json:"review_note,omitempty"`
+	HasAttach    bool       `json:"has_attachment"`
+	Attachment   string     `json:"attachment,omitempty"` // hanya di detail milik sendiri
 	CreatedAt    time.Time  `json:"created_at"`
 }
 
@@ -106,6 +146,7 @@ type CorrectionInput struct {
 	CheckInAt  *time.Time `json:"check_in_at"`
 	CheckOutAt *time.Time `json:"check_out_at"`
 	Reason     string     `json:"reason"`
+	Attachment string     `json:"attachment"`
 }
 
 type Summary struct {

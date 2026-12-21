@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
   type Tab = 'runs' | 'salary' | 'components' | 'overtime' | 'advances' | 'bpjs' | 'mapping';
-  type BPJSSettings = { jkk_rate: number; kes_wage_cap: number; jp_wage_cap: number };
+  type BPJSSettings = { jkk_rate: number; kes_wage_cap: number; jp_wage_cap: number; min_wage: number; jp_max_age: number };
 
   type Employee = { id: string; name: string; employee_no: string; ptkp_status?: string; status: string };
   type Component = { id: string; code: string; name: string; type: string; is_fixed: boolean; is_taxable: boolean };
@@ -23,7 +24,7 @@
   };
   type RunDetail = { run: Run; items: Item[] };
   type Overtime = { id: string; employee_name: string; date: string; hours: number; reason: string; status: string; amount: number };
-  type Advance = { id: string; employee_name: string; amount: number; monthly_deduction: number; remaining: number; note: string; status: string };
+  type Advance = { id: string; employee_name: string; amount: number; monthly_deduction: number; remaining: number; note: string; status: string; review_note?: string };
 
   let tab = $state<Tab>('runs');
   let loading = $state(true);
@@ -37,7 +38,7 @@
   let overtime = $state<Overtime[]>([]);
   let advances = $state<Advance[]>([]);
   let mapping = $state<Record<string, string>>({});
-  let bpjs = $state<BPJSSettings>({ jkk_rate: 0.24, kes_wage_cap: 12000000, jp_wage_cap: 10547400 });
+  let bpjs = $state<BPJSSettings>({ jkk_rate: 0.24, kes_wage_cap: 12000000, jp_wage_cap: 10547400, min_wage: 0, jp_max_age: 59 });
   let detail = $state<RunDetail | null>(null);
 
   let runForm = $state({ period: new Date().toISOString().slice(0, 7), run_type: 'monthly' });
@@ -46,6 +47,7 @@
   let advForm = $state({ employee_id: '', amount: 1000000, monthly_deduction: 250000, note: '' });
   let salaryEmp = $state('');
   let salaryAmounts = $state<Record<string, number>>({});
+  let salaryFamily = $state(0);
 
   const canView = $derived(auth.can('payroll', 'view'));
   const canCreate = $derived(auth.can('payroll', 'create'));
@@ -178,7 +180,8 @@
     if (!salaryEmp) return;
     error = '';
     try {
-      const res = await api<{ items: { component_id: string; amount: number }[] }>(`/api/v1/employees/${salaryEmp}/salary`);
+      const res = await api<{ items: { component_id: string; amount: number }[]; bpjs_family_extra: number }>(`/api/v1/employees/${salaryEmp}/salary`);
+      salaryFamily = res.bpjs_family_extra ?? 0;
       const next: Record<string, number> = {};
       for (const c of components) next[c.id] = 0;
       for (const it of res.items) next[it.component_id] = it.amount;
@@ -193,7 +196,7 @@
       const items = components
         .filter((c) => (salaryAmounts[c.id] ?? 0) > 0)
         .map((c) => ({ component_id: c.id, amount: Number(salaryAmounts[c.id]) || 0 }));
-      await api(`/api/v1/employees/${salaryEmp}/salary`, { method: 'PUT', body: JSON.stringify({ items }) });
+      await api(`/api/v1/employees/${salaryEmp}/salary`, { method: 'PUT', body: JSON.stringify({ items, bpjs_family_extra: Number(salaryFamily) || 0 }) });
     }, 'Komponen gaji karyawan disimpan.');
   }
 
@@ -215,9 +218,10 @@
 
   function reviewOvertime(id: string, approve: boolean) {
     return act(async () => {
-      await api(`/api/v1/overtime-requests/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
+      const res = await api<{ status: string }>(`/api/v1/overtime-requests/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
       await load();
-    }, approve ? 'Lembur disetujui dan upah dihitung.' : 'Lembur ditolak.');
+      message = res.status === 'pending' ? 'Tahap disetujui; menunggu persetujuan tahap berikutnya.' : approve ? 'Lembur disetujui dan upah dihitung.' : 'Lembur ditolak.';
+    });
   }
 
   function createAdvance() {
@@ -231,6 +235,21 @@
     }, 'Kasbon karyawan dicatat. Cicilan dipotong otomatis di payroll.');
   }
 
+  function reviewAdvance(id: string, approve: boolean) {
+    return act(async () => {
+      await api(`/api/v1/cash-advances/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
+      await load();
+    }, approve ? 'Keputusan kasbon disimpan. Bila tahap terakhir, kasbon aktif dan dipotong di payroll berikutnya.' : 'Kasbon ditolak.');
+  }
+
+  const advStatus: Record<string, [string, string]> = {
+    pending: ['Menunggu', 'badge-warning'],
+    active: ['Aktif', 'badge-primary'],
+    paid: ['Lunas', 'badge-success'],
+    rejected: ['Ditolak', 'badge-danger'],
+    cancelled: ['Batal', 'badge-neutral']
+  };
+
   function saveMapping() {
     return act(async () => {
       mapping = await api<Record<string, string>>('/api/v1/integration/ias/mapping', { method: 'PUT', body: JSON.stringify(mapping) });
@@ -241,7 +260,10 @@
     return act(async () => {
       bpjs = await api<BPJSSettings>('/api/v1/payroll/bpjs-settings', {
         method: 'PUT',
-        body: JSON.stringify({ jkk_rate: Number(bpjs.jkk_rate), kes_wage_cap: Number(bpjs.kes_wage_cap), jp_wage_cap: Number(bpjs.jp_wage_cap) })
+        body: JSON.stringify({
+          jkk_rate: Number(bpjs.jkk_rate), kes_wage_cap: Number(bpjs.kes_wage_cap), jp_wage_cap: Number(bpjs.jp_wage_cap),
+          min_wage: Number(bpjs.min_wage) || 0, jp_max_age: Number(bpjs.jp_max_age)
+        })
       });
     }, 'Parameter BPJS disimpan. Hitung ulang payroll draf agar iuran terbaru dipakai.');
   }
@@ -268,6 +290,25 @@
   const iasLabel: Record<string, string> = {
     none: 'Belum dikirim', draft: 'Draf di IAS', posted: 'Terposting', reversed: 'Dibalik', failed: 'Gagal kirim'
   };
+
+  async function downloadTransfer(id: string, runNo: string, format: 'csv' | 'xlsx') {
+    error = '';
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/payroll-runs/${id}/bank-transfer?format=${format}`, {
+        headers: { Authorization: `Bearer ${getAccessToken() ?? ''}` }
+      });
+      if (!res.ok) throw new Error('Gagal mengunduh transfer bank. Pastikan payroll sudah final.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `transfer-bank-${runNo}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Gagal mengunduh transfer bank.';
+    }
+  }
 
   onMount(() => {
     if (canView) load();
@@ -346,6 +387,10 @@
                 {/if}
                 {#if r.ias_status !== 'none' && canView}
                   <button class="btn btn-ghost" onclick={() => refreshIAS(r.id)} disabled={busy}>Cek status IAS</button>
+                {/if}
+                {#if r.status === 'finalized' && canView}
+                  <button class="btn btn-outline" onclick={() => downloadTransfer(r.id, r.run_no, 'csv')} disabled={busy} title="Ekspor daftar transfer gaji (CSV)">Transfer CSV</button>
+                  <button class="btn btn-ghost" onclick={() => downloadTransfer(r.id, r.run_no, 'xlsx')} disabled={busy} title="Ekspor daftar transfer gaji (Excel)">Excel</button>
                 {/if}
                 <button class="btn btn-ghost" onclick={() => openRun(r.id)} disabled={busy}>Lihat</button>
               </td>
@@ -430,6 +475,11 @@
                 oninput={(e) => (salaryAmounts[c.id] = Number((e.currentTarget as HTMLInputElement).value))} />
             </div>
           {/each}
+          <div>
+            <label class="label" for="sal-family">Anggota keluarga tambahan BPJS Kesehatan</label>
+            <input class="input" id="sal-family" type="number" min="0" max="10" step="1" bind:value={salaryFamily} />
+            <p class="mt-1 text-xs text-muted">Di luar 5 tanggungan; iuran 1% per orang dipotong dari gaji.</p>
+          </div>
         </div>
         {#if canEdit}
           <button class="btn btn-primary mt-4" onclick={saveSalary} disabled={busy || !salaryEmp}>Simpan komponen gaji</button>
@@ -505,7 +555,7 @@
               <td>{o.hours}</td>
               <td>{o.reason}</td>
               <td>{rp(o.amount)}</td>
-              <td><span class="badge {o.status === 'approved' ? 'badge-success' : o.status === 'rejected' ? 'badge-danger' : 'badge-neutral'}">{o.status}</span></td>
+              <td><span class="badge {o.status === 'approved' ? 'badge-success' : o.status === 'rejected' ? 'badge-danger' : 'badge-neutral'}">{o.status}</span><ApprovalSteps type="overtime" id={o.id} /></td>
               <td class="space-x-1 whitespace-nowrap">
                 {#if o.status === 'pending' && canApprove}
                   <button class="btn btn-primary" onclick={() => reviewOvertime(o.id, true)} disabled={busy}>Setujui</button>
@@ -538,7 +588,7 @@
     {/if}
     <div class="table-wrap mt-4">
       <table class="table">
-        <thead><tr><th>Karyawan</th><th>Kasbon</th><th>Cicilan/bln</th><th>Sisa</th><th>Catatan</th><th>Status</th></tr></thead>
+        <thead><tr><th>Karyawan</th><th>Kasbon</th><th>Cicilan/bln</th><th>Sisa</th><th>Catatan</th><th>Status</th><th>Aksi</th></tr></thead>
         <tbody>
           {#each advances as a (a.id)}
             <tr>
@@ -546,11 +596,17 @@
               <td>{rp(a.amount)}</td>
               <td>{rp(a.monthly_deduction)}</td>
               <td class="font-semibold">{rp(a.remaining)}</td>
-              <td>{a.note || '—'}</td>
-              <td><span class="badge {a.status === 'active' ? 'badge-primary' : 'badge-neutral'}">{a.status === 'active' ? 'Aktif' : a.status === 'paid' ? 'Lunas' : 'Batal'}</span></td>
+              <td>{a.note || '—'}{a.review_note ? ` · ${a.review_note}` : ''}</td>
+              <td><span class="badge {advStatus[a.status]?.[1] ?? 'badge-neutral'}">{advStatus[a.status]?.[0] ?? a.status}</span><ApprovalSteps type="cash_advance" id={a.id} /></td>
+              <td class="space-x-1">
+                {#if a.status === 'pending'}
+                  <button class="btn btn-primary" onclick={() => reviewAdvance(a.id, true)} disabled={busy}>Setujui</button>
+                  <button class="btn btn-outline" onclick={() => reviewAdvance(a.id, false)} disabled={busy}>Tolak</button>
+                {/if}
+              </td>
             </tr>
           {:else}
-            <tr><td colspan="6" class="text-center text-muted">Belum ada kasbon.</td></tr>
+            <tr><td colspan="7" class="text-center text-muted">Belum ada kasbon.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -562,6 +618,8 @@
         Iuran dihitung dari gaji pokok + tunjangan tetap untuk karyawan yang nomor BPJS-nya terisi di data karyawan.
         Kesehatan 1% karyawan + 4% perusahaan; JHT 2% + 3,7%; JP 1% + 2%; JKM 0,3%; JKK sesuai kelompok risiko.
         Batas upah JP disesuaikan BPJS setiap Maret, jadi perbarui di sini bila ada pengumuman baru.
+        Upah di bawah UMK dihitung sebesar UMK. JP berhenti diiur setelah karyawan mencapai usia pensiun (dari tanggal lahir).
+        JKP dibiayai pemerintah dan rekomposisi JKK/JKM, jadi tidak memotong gaji (ditandai di laporan BPJS).
       </p>
       <div>
         <label class="label" for="bpjs-jkk">Tarif JKK (%)</label>
@@ -576,6 +634,14 @@
       <div>
         <label class="label" for="bpjs-jp">Batas upah Jaminan Pensiun</label>
         <input class="input" id="bpjs-jp" type="number" min="1" bind:value={bpjs.jp_wage_cap} disabled={!canEdit} />
+      </div>
+      <div>
+        <label class="label" for="bpjs-umk">UMK (dasar upah minimum, 0 = tidak diatur)</label>
+        <input class="input" id="bpjs-umk" type="number" min="0" bind:value={bpjs.min_wage} disabled={!canEdit} />
+      </div>
+      <div>
+        <label class="label" for="bpjs-age">Usia pensiun JP (tahun)</label>
+        <input class="input" id="bpjs-age" type="number" min="56" max="65" bind:value={bpjs.jp_max_age} disabled={!canEdit} />
       </div>
       {#if canEdit}
         <div class="md:col-span-3"><button class="btn btn-primary" onclick={saveBPJS} disabled={busy}>Simpan parameter BPJS</button></div>

@@ -38,12 +38,18 @@ func validateEmployee(in *EmployeeInput) validate.Errors {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.NIK = strings.TrimSpace(in.NIK)
+	in.BankName = strings.TrimSpace(in.BankName)
+	in.BankAccountNo = strings.TrimSpace(in.BankAccountNo)
+	in.BankAccountName = strings.TrimSpace(in.BankAccountName)
 	e := validate.Errors{}
 	validate.Required(e, "employee_no", in.EmployeeNo)
 	validate.Required(e, "name", in.Name)
 	validate.MaxLen(e, "employee_no", in.EmployeeNo, 40)
 	validate.MaxLen(e, "name", in.Name, 150)
 	validate.MaxLen(e, "nik", in.NIK, 32)
+	validate.MaxLen(e, "bank_name", in.BankName, 80)
+	validate.MaxLen(e, "bank_account_no", in.BankAccountNo, 40)
+	validate.MaxLen(e, "bank_account_name", in.BankAccountName, 150)
 	if in.Email != "" && !validate.Email(in.Email) {
 		e.Add("email", "format email tidak valid")
 	}
@@ -85,7 +91,8 @@ const employeeCols = `id, employee_no, COALESCE(nik,''), name, COALESCE(email,''
 	COALESCE(birth_place,''), to_char(birth_date,'YYYY-MM-DD'), COALESCE(gender,''), COALESCE(marital_status,''),
 	COALESCE(ptkp_status,''), COALESCE(npwp,''), COALESCE(bpjs_kesehatan,''), COALESCE(bpjs_ketenagakerjaan,''),
 	branch_id, department_id, position_id, shift_id, supervisor_id,
-	employment_status, to_char(join_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), status, account_id, created_at`
+	employment_status, to_char(join_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), status, account_id, work_anywhere, device_bound_at,
+	COALESCE(bank_name,''), COALESCE(bank_account_no,''), COALESCE(bank_account_name,''), created_at`
 
 func scanEmployee(row pgx.Row) (Employee, error) {
 	var x Employee
@@ -93,7 +100,8 @@ func scanEmployee(row pgx.Row) (Employee, error) {
 	err := row.Scan(&x.ID, &x.EmployeeNo, &x.NIK, &x.Name, &x.Email, &x.Phone, &x.Address,
 		&x.BirthPlace, &birthDate, &x.Gender, &x.MaritalStatus, &x.PTKPStatus, &x.NPWP, &x.BPJSKesehatan,
 		&x.BPJSKetenagakerjaan, &x.BranchID, &x.DepartmentID, &x.PositionID, &x.ShiftID, &x.SupervisorID,
-		&x.EmploymentStatus, &x.JoinDate, &endDate, &x.Status, &x.AccountID, &x.CreatedAt)
+		&x.EmploymentStatus, &x.JoinDate, &endDate, &x.Status, &x.AccountID, &x.WorkAnywhere, &x.DeviceBoundAt,
+		&x.BankName, &x.BankAccountNo, &x.BankAccountName, &x.CreatedAt)
 	if err == nil {
 		x.BirthDate = birthDate
 		x.EndDate = endDate
@@ -140,11 +148,12 @@ func (s *Service) Create(ctx context.Context, companyID, accountID uuid.UUID, in
 		if err := validateRefs(ctx, tx, companyID, in); err != nil {
 			return err
 		}
-		row := tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, nik, name, email, phone, address, birth_place, birth_date, gender, marital_status, ptkp_status, npwp, bpjs_kesehatan, bpjs_ketenagakerjaan, branch_id, department_id, position_id, shift_id, supervisor_id, employment_status, join_date, end_date, status)
-			VALUES ($1,$2,NULLIF($3,''),$4,NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,'')::date,NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),$16,$17,$18,$19,$20,$21,$22::date,NULLIF($23,'')::date,$24)
+		row := tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, nik, name, email, phone, address, birth_place, birth_date, gender, marital_status, ptkp_status, npwp, bpjs_kesehatan, bpjs_ketenagakerjaan, branch_id, department_id, position_id, shift_id, supervisor_id, employment_status, join_date, end_date, status, bank_name, bank_account_no, bank_account_name)
+			VALUES ($1,$2,NULLIF($3,''),$4,NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,'')::date,NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,''),NULLIF($14,''),NULLIF($15,''),$16,$17,$18,$19,$20,$21,$22::date,NULLIF($23,'')::date,$24,NULLIF($25,''),NULLIF($26,''),NULLIF($27,''))
 			RETURNING `+employeeCols,
 			companyID, in.EmployeeNo, in.NIK, in.Name, in.Email, in.Phone, in.Address, in.BirthPlace, in.BirthDate, in.Gender, in.MaritalStatus, in.PTKPStatus, in.NPWP, in.BPJSKesehatan, in.BPJSKetenagakerjaan,
-			in.BranchID, in.DepartmentID, in.PositionID, in.ShiftID, in.SupervisorID, in.EmploymentStatus, in.JoinDate, in.EndDate, in.Status)
+			in.BranchID, in.DepartmentID, in.PositionID, in.ShiftID, in.SupervisorID, in.EmploymentStatus, in.JoinDate, in.EndDate, in.Status,
+			in.BankName, in.BankAccountNo, in.BankAccountName)
 		emp, err = scanEmployee(row)
 		if err != nil {
 			return err
@@ -240,10 +249,11 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 		if err := validateRefs(ctx, tx, companyID, in); err != nil {
 			return err
 		}
-		row := tx.QueryRow(ctx, `UPDATE employees SET employee_no=$3, nik=NULLIF($4,''), name=$5, email=NULLIF($6,''), phone=NULLIF($7,''), address=NULLIF($8,''), birth_place=NULLIF($9,''), birth_date=NULLIF($10,'')::date, gender=NULLIF($11,''), marital_status=NULLIF($12,''), ptkp_status=NULLIF($13,''), npwp=NULLIF($14,''), bpjs_kesehatan=NULLIF($15,''), bpjs_ketenagakerjaan=NULLIF($16,''), branch_id=$17, department_id=$18, position_id=$19, shift_id=$20, supervisor_id=$21, employment_status=$22, join_date=$23::date, end_date=NULLIF($24,'')::date, status=$25, updated_at=now()
+		row := tx.QueryRow(ctx, `UPDATE employees SET employee_no=$3, nik=NULLIF($4,''), name=$5, email=NULLIF($6,''), phone=NULLIF($7,''), address=NULLIF($8,''), birth_place=NULLIF($9,''), birth_date=NULLIF($10,'')::date, gender=NULLIF($11,''), marital_status=NULLIF($12,''), ptkp_status=NULLIF($13,''), npwp=NULLIF($14,''), bpjs_kesehatan=NULLIF($15,''), bpjs_ketenagakerjaan=NULLIF($16,''), branch_id=$17, department_id=$18, position_id=$19, shift_id=$20, supervisor_id=$21, employment_status=$22, join_date=$23::date, end_date=NULLIF($24,'')::date, status=$25, bank_name=NULLIF($26,''), bank_account_no=NULLIF($27,''), bank_account_name=NULLIF($28,''), updated_at=now()
 			WHERE company_id=$1 AND id=$2 RETURNING `+employeeCols,
 			companyID, id, in.EmployeeNo, in.NIK, in.Name, in.Email, in.Phone, in.Address, in.BirthPlace, in.BirthDate, in.Gender, in.MaritalStatus, in.PTKPStatus, in.NPWP, in.BPJSKesehatan, in.BPJSKetenagakerjaan,
-			in.BranchID, in.DepartmentID, in.PositionID, in.ShiftID, in.SupervisorID, in.EmploymentStatus, in.JoinDate, in.EndDate, in.Status)
+			in.BranchID, in.DepartmentID, in.PositionID, in.ShiftID, in.SupervisorID, in.EmploymentStatus, in.JoinDate, in.EndDate, in.Status,
+			in.BankName, in.BankAccountNo, in.BankAccountName)
 		var err error
 		emp, err = scanEmployee(row)
 		if err != nil {
@@ -260,9 +270,38 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 	return emp, err
 }
 
+// SetBank mengubah rekening bank karyawan saja (tanpa mengubah data kepegawaian lain).
+func (s *Service) SetBank(ctx context.Context, companyID, accountID, id uuid.UUID, in BankInput) (Employee, error) {
+	in.BankName = strings.TrimSpace(in.BankName)
+	in.BankAccountNo = strings.TrimSpace(in.BankAccountNo)
+	in.BankAccountName = strings.TrimSpace(in.BankAccountName)
+	e := validate.Errors{}
+	validate.MaxLen(e, "bank_name", in.BankName, 80)
+	validate.MaxLen(e, "bank_account_no", in.BankAccountNo, 40)
+	validate.MaxLen(e, "bank_account_name", in.BankAccountName, 150)
+	if !e.OK() {
+		return Employee{}, &InputError{Fields: e}
+	}
+	var emp Employee
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var err error
+		emp, err = scanEmployee(tx.QueryRow(ctx, `UPDATE employees SET bank_name=NULLIF($3,''), bank_account_no=NULLIF($4,''), bank_account_name=NULLIF($5,''), updated_at=now()
+			WHERE company_id=$1 AND id=$2 RETURNING `+employeeCols,
+			companyID, id, in.BankName, in.BankAccountNo, in.BankAccountName))
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "employee.bank.set", "employee", id.String(), map[string]any{"bank_name": in.BankName})
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Employee{}, ErrNotFound
+	}
+	return emp, err
+}
+
 func (s *Service) Deactivate(ctx context.Context, companyID, accountID, id uuid.UUID) error {
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE employees SET status='inactive', updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
+		tag, err := tx.Exec(ctx, `UPDATE employees SET status='inactive', device_id=NULL, device_bound_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
 		if err != nil {
 			return err
 		}
@@ -567,13 +606,14 @@ func (s *Service) ResolveForAccount(ctx context.Context, companyID, accountID uu
 	var ref EmployeeRef
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var linked bool
-		err := tx.QueryRow(ctx, `SELECT id, name, COALESCE(email,''), department_id, shift_id, account_id IS NOT NULL FROM employees WHERE company_id=$1 AND account_id=$2 AND status='active' LIMIT 1`, companyID, accountID).
-			Scan(&ref.ID, &ref.Name, &ref.Email, &ref.DepartmentID, &ref.ShiftID, &linked)
+		err := tx.QueryRow(ctx, `SELECT e.id, e.name, COALESCE(e.email,''), e.department_id, e.shift_id, e.account_id IS NOT NULL, `+workAnywhereExpr+`
+			FROM employees e WHERE e.company_id=$1 AND e.account_id=$2 AND e.status='active' LIMIT 1`, companyID, accountID).
+			Scan(&ref.ID, &ref.Name, &ref.Email, &ref.DepartmentID, &ref.ShiftID, &linked, &ref.WorkAnywhere)
 		if errors.Is(err, pgx.ErrNoRows) {
-			err = tx.QueryRow(ctx, `SELECT e.id, e.name, COALESCE(e.email,''), e.department_id, e.shift_id, e.account_id IS NOT NULL
+			err = tx.QueryRow(ctx, `SELECT e.id, e.name, COALESCE(e.email,''), e.department_id, e.shift_id, e.account_id IS NOT NULL, `+workAnywhereExpr+`
 				FROM employees e JOIN accounts a ON a.id = $2 AND lower(a.email) = lower(COALESCE(e.email,''))
 				WHERE e.company_id=$1 AND e.status='active' LIMIT 1`, companyID, accountID).
-				Scan(&ref.ID, &ref.Name, &ref.Email, &ref.DepartmentID, &ref.ShiftID, &linked)
+				Scan(&ref.ID, &ref.Name, &ref.Email, &ref.DepartmentID, &ref.ShiftID, &linked, &ref.WorkAnywhere)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotLinked
 			}
@@ -591,6 +631,88 @@ func (s *Service) ResolveForAccount(ctx context.Context, companyID, accountID uu
 		return nil
 	})
 	return ref, err
+}
+
+// LoginEmail mengembalikan email login untuk nomor induk karyawan aktif: email akun tertaut,
+// atau email karyawan bila belum tertaut. ErrNotFound bila tidak ada.
+func (s *Service) LoginEmail(ctx context.Context, companyID uuid.UUID, employeeNo string) (string, error) {
+	var email string
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT COALESCE((SELECT a.email FROM accounts a WHERE a.id = e.account_id), e.email, '')
+			FROM employees e WHERE e.company_id=$1 AND lower(e.employee_no)=lower($2) AND e.status='active'`,
+			companyID, strings.TrimSpace(employeeNo)).Scan(&email)
+	})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && email == "") {
+		return "", ErrNotFound
+	}
+	return email, err
+}
+
+// workAnywhereExpr: izin WFH dari karyawan sendiri atau departemennya (alias tabel karyawan = e).
+const workAnywhereExpr = `(e.work_anywhere OR COALESCE((SELECT d.work_anywhere FROM departments d WHERE d.company_id = e.company_id AND d.id = e.department_id), false))`
+
+// SetWorkAnywhere mengizinkan/mencabut presensi bebas lokasi (WFH) untuk satu karyawan.
+func (s *Service) SetWorkAnywhere(ctx context.Context, companyID, accountID, id uuid.UUID, on bool) (Employee, error) {
+	var emp Employee
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var err error
+		emp, err = scanEmployee(tx.QueryRow(ctx, `UPDATE employees SET work_anywhere=$3, updated_at=now() WHERE company_id=$1 AND id=$2 RETURNING `+employeeCols, companyID, id, on))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "employee.work_anywhere", "employee", id.String(), map[string]any{"work_anywhere": on})
+	})
+	return emp, err
+}
+
+// ResetDevice melepas ikatan perangkat karyawan agar bisa presensi dari perangkat baru (HR-ATT-04).
+func (s *Service) ResetDevice(ctx context.Context, companyID, accountID, id uuid.UUID) error {
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE employees SET device_id=NULL, device_bound_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "employee.device.reset", "employee", id.String(), map[string]any{})
+	})
+}
+
+// MyPhoto membaca foto profil karyawan (data URL; kosong bila belum ada).
+func (s *Service) MyPhoto(ctx context.Context, companyID, id uuid.UUID) (string, error) {
+	var photo string
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT COALESCE(photo,'') FROM employees WHERE company_id=$1 AND id=$2`, companyID, id).Scan(&photo)
+	})
+	return photo, err
+}
+
+// SetMyPhoto mengganti foto profil karyawan milik akun; photo kosong = hapus.
+func (s *Service) SetMyPhoto(ctx context.Context, companyID, accountID uuid.UUID, photo string) error {
+	photo = strings.TrimSpace(photo)
+	e := validate.Errors{}
+	if photo != "" && !strings.HasPrefix(photo, "data:image/") {
+		e.Add("photo", "foto harus berupa data URL gambar")
+	} else if len(photo) > 700_000 {
+		e.Add("photo", "ukuran foto terlalu besar (maks 700 KB)")
+	}
+	if !e.OK() {
+		return &InputError{Fields: e}
+	}
+	ref, err := s.ResolveForAccount(ctx, companyID, accountID)
+	if err != nil {
+		return err
+	}
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE employees SET photo=NULLIF($3,''), updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, ref.ID, photo); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "employee.photo", "employee", ref.ID.String(), map[string]any{"removed": photo == ""})
+	})
 }
 
 // GetRef dipakai modul lain untuk membaca data karyawan lewat service (bukan query langsung).

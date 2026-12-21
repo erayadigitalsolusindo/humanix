@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/integration/ias"
@@ -36,11 +37,15 @@ func (h *Handler) Routes(r chi.Router) {
 		// Lembur
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/overtime-requests", h.listOvertime)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/overtime-requests", h.createOvertime)
-		r.With(auth.Require("payroll", "approve")).Post("/api/v1/overtime-requests/{id}/approve", h.reviewOvertime(true))
-		r.With(auth.Require("payroll", "approve")).Post("/api/v1/overtime-requests/{id}/reject", h.reviewOvertime(false))
+		// Izin approve/reject lembur & reimbursement dicek di service: penyetuju tahap alur, atau payroll:approve bila tanpa alur.
+		r.Post("/api/v1/overtime-requests/{id}/approve", h.reviewOvertime(true))
+		r.Post("/api/v1/overtime-requests/{id}/reject", h.reviewOvertime(false))
 		// Kasbon
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/cash-advances", h.listAdvances)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/cash-advances", h.createAdvance)
+		// Kasbon ESS: izin dicek di service (penyetuju tahap, atau payroll:approve bila tanpa alur).
+		r.Post("/api/v1/cash-advances/{id}/approve", h.reviewAdvance(true))
+		r.Post("/api/v1/cash-advances/{id}/reject", h.reviewAdvance(false))
 		// Run payroll
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs", h.listRuns)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/payroll-runs", h.createRun)
@@ -49,6 +54,13 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/finalize", h.finalize)
 		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/post-to-ias", h.postToIAS)
 		r.With(auth.Require("payroll", "view")).Post("/api/v1/payroll-runs/{id}/refresh-ias", h.refreshIAS)
+		// Ekspor transfer bank run final (JSON pratinjau; format=csv|xlsx berkas siap unggah ke bank).
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}/bank-transfer", h.bankTransfer)
+		// Kas kecil (petty cash).
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/accounts", h.listPettyCashAccounts)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts", h.createPettyCashAccount)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/transactions", h.listPettyCashTxns)
+		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts/{id}/transactions", h.createPettyCashTxn)
 		// Mapping akun IAS
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/integration/ias/mapping", h.getMapping)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/integration/ias/mapping", h.setMapping)
@@ -65,11 +77,24 @@ func (h *Handler) Routes(r chi.Router) {
 		// Reimbursement (web)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/reimbursements", h.listReimbursements)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/reimbursements", h.createReimbursement)
-		r.With(auth.Require("payroll", "approve")).Post("/api/v1/reimbursements/{id}/approve", h.reviewReimbursement(true))
-		r.With(auth.Require("payroll", "approve")).Post("/api/v1/reimbursements/{id}/reject", h.reviewReimbursement(false))
+		r.Get("/api/v1/reimbursements/{id}/attachments", h.reimbursementAttachments)
+		r.Post("/api/v1/reimbursements/{id}/approve", h.reviewReimbursement(true))
+		r.Post("/api/v1/reimbursements/{id}/reject", h.reviewReimbursement(false))
 		// Reimbursement ESS mobile: cukup login, dibatasi ke karyawan sendiri
 		r.Get("/api/mobile/v1/me/reimbursements", h.myReimbursements)
 		r.Post("/api/mobile/v1/me/reimbursements", h.createMyReimbursement)
+		r.Post("/api/mobile/v1/me/reimbursements/{id}/cancel", h.cancelMy(h.svc.CancelMyReimbursement))
+		// Lembur & kasbon ESS: karyawan dari token, tanpa izin payroll:create
+		r.Get("/api/mobile/v1/me/overtime-requests", h.myOvertime)
+		r.Post("/api/mobile/v1/me/overtime-requests", h.createMyOvertime)
+		r.Post("/api/mobile/v1/me/overtime-requests/{id}/cancel", h.cancelMy(h.svc.CancelMyOvertime))
+		r.Get("/api/mobile/v1/me/overtime-estimate", h.myOvertimeEstimate)
+		r.Get("/api/mobile/v1/me/cash-advances", h.myAdvances)
+		r.Post("/api/mobile/v1/me/cash-advances", h.createMyAdvance)
+		r.Post("/api/mobile/v1/me/cash-advances/{id}/cancel", h.cancelMy(h.svc.CancelMyAdvance))
+		r.Get("/api/mobile/v1/me/cash-advance-estimate", h.myAdvanceEstimate)
+		r.Get("/api/mobile/v1/me/a1", h.myA1)
+		r.Get("/api/mobile/v1/me/a1/{year}/pdf", h.myA1PDF)
 		// Laporan payroll + ekspor CSV
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-reports/{report}", h.report)
 		// Bukti potong 1721-A1
@@ -84,8 +109,11 @@ func writeErr(w http.ResponseWriter, err error) {
 	var ie *InputError
 	var apiErr *ias.APIError
 	switch {
+	case approval.WriteError(w, err):
 	case errors.As(err, &ie):
 		httpx.Error(w, http.StatusBadRequest, "HR-PAY-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
+	case errors.Is(err, employee.ErrNotLinked):
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-004", "Akun Anda belum tertaut ke data karyawan. Hubungi admin HR.", nil)
 	case errors.Is(err, ErrNotFound), errors.Is(err, employee.ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-PAY-002", "Data tidak ditemukan.", nil)
 	case errors.Is(err, ErrConflict):
@@ -100,6 +128,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-PAY-007", "Reimbursement sudah diproses.", nil)
 	case errors.Is(err, ErrA1NotIssued):
 		httpx.Error(w, http.StatusConflict, "HR-PAY-008", "Nomor bukti potong A1 belum diterbitkan. Klik Terbitkan nomor A1 terlebih dahulu.", nil)
+	case errors.Is(err, ErrInsufficientBalance):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-PAY-009", "Saldo kas kecil tidak cukup untuk pengeluaran ini.", nil)
 	case errors.Is(err, ErrNotConfigured), errors.Is(err, ias.ErrNotConfigured):
 		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-001", "Kredensial IAS belum diatur di server.", nil)
 	case errors.As(err, &apiErr):
@@ -153,7 +183,12 @@ func (h *Handler) getSalary(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	family, err := h.svc.GetBPJSFamily(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "bpjs_family_extra": family})
 }
 
 func (h *Handler) setSalary(w http.ResponseWriter, r *http.Request) {
@@ -164,18 +199,30 @@ func (h *Handler) setSalary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Items []SalaryItemInput `json:"items"`
+		Items           []SalaryItemInput `json:"items"`
+		BPJSFamilyExtra *int              `json:"bpjs_family_extra"` // opsional; nil = tidak diubah
 	}
 	if err := httpx.Decode(r, &in); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
+	}
+	if in.BPJSFamilyExtra != nil {
+		if err := h.svc.SetBPJSFamily(r.Context(), p.CompanyID, p.AccountID, id, *in.BPJSFamilyExtra); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	items, err := h.svc.SetSalary(r.Context(), p.CompanyID, p.AccountID, id, in.Items)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	family, err := h.svc.GetBPJSFamily(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items, "bpjs_family_extra": family})
 }
 
 func (h *Handler) listOvertime(w http.ResponseWriter, r *http.Request) {
@@ -211,7 +258,7 @@ func (h *Handler) reviewOvertime(approve bool) http.HandlerFunc {
 			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id lembur tidak valid.", nil)
 			return
 		}
-		item, err := h.svc.ReviewOvertime(r.Context(), p.CompanyID, p.AccountID, id, approve)
+		item, err := h.svc.ReviewOvertime(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "payroll"), approve)
 		if err != nil {
 			writeErr(w, err)
 			return

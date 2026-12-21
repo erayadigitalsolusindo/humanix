@@ -81,8 +81,13 @@ func Error(w http.ResponseWriter, status int, code, message string, details map[
 const maxBody = 1 << 20 // 1 MB
 
 // Decode membaca body JSON (maks 1 MB, field asing ditolak supaya salah ketik cepat ketahuan).
-func Decode(r *http.Request, dst any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
+func Decode(r *http.Request, dst any) error { return decode(r, dst, maxBody) }
+
+// DecodeLarge seperti Decode tetapi maks 4 MB, untuk body berisi beberapa foto (data URL).
+func DecodeLarge(r *http.Request, dst any) error { return decode(r, dst, 4<<20) }
+
+func decode(r *http.Request, dst any, limit int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return err

@@ -31,12 +31,7 @@ class LeaveRepository {
     return _asMap(
       await _api.post(
         '/api/v1/leave-requests',
-        body: {
-          'leave_type_id': leaveTypeId,
-          'start_date': startDate,
-          'end_date': endDate,
-          'reason': reason,
-        },
+        body: {'leave_type_id': leaveTypeId, 'start_date': startDate, 'end_date': endDate, 'reason': reason},
       ),
     );
   }

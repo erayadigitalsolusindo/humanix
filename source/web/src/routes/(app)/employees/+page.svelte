@@ -15,11 +15,18 @@
     employment_status: string;
     join_date: string;
     status: string;
+    work_anywhere: boolean;
+    device_bound_at?: string | null;
+    bank_name?: string;
+    bank_account_no?: string;
+    bank_account_name?: string;
   };
+  type FaceRow = { employee_id: string; consent_at: string; updated_at: string };
   type Item = { id: string; name: string; code?: string };
   type ImportReport = { total: number; valid: number; imported: number; errors: { row: number; fields: string[] }[] };
 
   let items = $state<Employee[]>([]);
+  let faces = $state<Record<string, string>>({});
   let total = $state(0);
   let departments = $state<Item[]>([]);
   let positions = $state<Item[]>([]);
@@ -42,14 +49,91 @@
     shift_id: '',
     employment_status: 'permanent',
     join_date: new Date().toISOString().slice(0, 10),
-    ptkp_status: ''
+    ptkp_status: '',
+    bank_name: '',
+    bank_account_no: '',
+    bank_account_name: ''
   });
 
   let csv = $state('');
   let report = $state<ImportReport | null>(null);
   let showImport = $state(false);
+  let bankEdit = $state<{ id: string; name: string; bank_name: string; bank_account_no: string; bank_account_name: string } | null>(null);
 
   const canCreate = $derived(auth.can('employees', 'create'));
+  const canEdit = $derived(auth.can('employees', 'edit'));
+
+  // WFH: izinkan presensi di luar radius lokasi untuk karyawan ini.
+  async function toggleWorkAnywhere(emp: Employee) {
+    error = '';
+    try {
+      const res = await api<Employee>(`/api/v1/employees/${emp.id}/work-anywhere`, {
+        method: 'PUT',
+        body: JSON.stringify({ work_anywhere: !emp.work_anywhere })
+      });
+      emp.work_anywhere = res.work_anywhere;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal mengubah izin WFH.';
+    }
+  }
+
+  function openBankEdit(emp: Employee) {
+    bankEdit = {
+      id: emp.id,
+      name: emp.name,
+      bank_name: emp.bank_name ?? '',
+      bank_account_no: emp.bank_account_no ?? '',
+      bank_account_name: emp.bank_account_name ?? ''
+    };
+    message = '';
+    error = '';
+  }
+
+  async function saveBank() {
+    if (!bankEdit) return;
+    busy = true;
+    error = '';
+    message = '';
+    try {
+      const res = await api<Employee>(`/api/v1/employees/${bankEdit.id}/bank`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          bank_name: bankEdit.bank_name,
+          bank_account_no: bankEdit.bank_account_no,
+          bank_account_name: bankEdit.bank_account_name
+        })
+      });
+      const i = items.findIndex((e) => e.id === bankEdit!.id);
+      if (i >= 0) {
+        items[i] = {
+          ...items[i],
+          bank_name: res.bank_name,
+          bank_account_no: res.bank_account_no,
+          bank_account_name: res.bank_account_name
+        };
+      }
+      message = `Rekening ${bankEdit.name} disimpan.`;
+      bankEdit = null;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal menyimpan rekening karyawan.';
+      if (err instanceof ApiError && err.details?.fields) {
+        error += ' ' + Object.entries(err.details.fields as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join('; ');
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function loadFaces() {
+    try {
+      const res = await api<{ items: FaceRow[] }>('/api/v1/attendance/faces');
+      const m: Record<string, string> = {};
+      for (const f of res.items) m[f.employee_id] = f.updated_at;
+      faces = m;
+    } catch {
+      faces = {};
+    }
+  }
 
   async function load() {
     loading = true;
@@ -59,10 +143,39 @@
       const res = await api<{ items: Employee[]; total: number }>(`/api/v1/employees${q}`);
       items = res.items;
       total = res.total;
+      await loadFaces();
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memuat karyawan.';
     } finally {
       loading = false;
+    }
+  }
+
+  // Hapus templat wajah karyawan (mis. karyawan keluar / ganti perangkat): karyawan daftar ulang di aplikasi.
+  async function deleteFace(emp: Employee) {
+    if (!confirm(`Hapus data wajah ${emp.name}? Karyawan harus mendaftar ulang wajah di aplikasi.`)) return;
+    error = '';
+    message = '';
+    try {
+      await api(`/api/v1/employees/${emp.id}/face`, { method: 'DELETE' });
+      await loadFaces();
+      message = `Data wajah ${emp.name} dihapus.`;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal menghapus data wajah.';
+    }
+  }
+
+  // Lepas ikatan perangkat karyawan agar bisa presensi dari perangkat baru (HR-ATT-04).
+  async function resetDevice(emp: Employee) {
+    if (!confirm(`Reset ikatan perangkat ${emp.name}? Karyawan bisa presensi dari perangkat baru.`)) return;
+    error = '';
+    message = '';
+    try {
+      await api(`/api/v1/employees/${emp.id}/device`, { method: 'DELETE' });
+      await load();
+      message = `Ikatan perangkat ${emp.name} direset.`;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal mereset ikatan perangkat.';
     }
   }
 
@@ -104,7 +217,7 @@
       });
       message = 'Karyawan ditambahkan.';
       showForm = false;
-      form = { ...form, employee_no: '', name: '', email: '', phone: '', nik: '' };
+      form = { ...form, employee_no: '', name: '', email: '', phone: '', nik: '', bank_name: '', bank_account_no: '', bank_account_name: '' };
       await load();
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal menambah karyawan.';
@@ -208,7 +321,29 @@
         </select>
       </div>
       <div><label class="label" for="e-join">Tanggal bergabung</label><input class="input" id="e-join" type="date" bind:value={form.join_date} /></div>
+      <div><label class="label" for="e-bank">Nama bank</label><input class="input" id="e-bank" bind:value={form.bank_name} placeholder="BCA / BRI / Mandiri" /></div>
+      <div><label class="label" for="e-acc">Nomor rekening</label><input class="input" id="e-acc" bind:value={form.bank_account_no} /></div>
+      <div><label class="label" for="e-accname">Nama pemilik rekening</label><input class="input" id="e-accname" bind:value={form.bank_account_name} placeholder="Sesuai buku tabungan" /></div>
       <div class="flex items-end"><button class="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan'}</button></div>
+    </form>
+  </div>
+{/if}
+
+{#if bankEdit && canEdit}
+  <div class="card card-pad mt-5">
+    <div class="flex items-center justify-between gap-2">
+      <p class="card-title">Ubah rekening bank · {bankEdit.name}</p>
+      <button class="btn btn-ghost" onclick={() => (bankEdit = null)}>Tutup</button>
+    </div>
+    <p class="mt-1 text-sm text-muted">Rekening dipakai untuk ekspor transfer gaji pada payroll final.</p>
+    <form class="mt-4 grid gap-4 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveBank(); }}>
+      <div><label class="label" for="bk-bank">Nama bank</label><input class="input" id="bk-bank" bind:value={bankEdit.bank_name} placeholder="BCA / BRI / Mandiri" /></div>
+      <div><label class="label" for="bk-acc">Nomor rekening</label><input class="input" id="bk-acc" bind:value={bankEdit.bank_account_no} /></div>
+      <div><label class="label" for="bk-name">Nama pemilik rekening</label><input class="input" id="bk-name" bind:value={bankEdit.bank_account_name} placeholder="Sesuai buku tabungan" /></div>
+      <div class="flex gap-2 md:col-span-3">
+        <button class="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan rekening'}</button>
+        <button class="btn btn-outline" type="button" onclick={() => (bankEdit = null)}>Batal</button>
+      </div>
     </form>
   </div>
 {/if}
@@ -246,7 +381,7 @@
   <div class="table-wrap mt-5">
     <table class="table">
       <thead>
-        <tr><th>Nomor</th><th>Nama</th><th>Departemen</th><th>Jabatan</th><th>Shift</th><th>Bergabung</th><th>Status</th></tr>
+        <tr><th>Nomor</th><th>Nama</th><th>Departemen</th><th>Jabatan</th><th>Shift</th><th>Bergabung</th><th>Rekening</th><th title="Boleh presensi di luar radius lokasi">WFH</th><th>Wajah</th><th>Perangkat</th><th>Status</th></tr>
       </thead>
       <tbody>
         {#each items as emp (emp.id)}
@@ -261,11 +396,46 @@
             <td>{nameOf(shifts, emp.shift_id)}</td>
             <td>{emp.join_date}</td>
             <td>
+              {#if emp.bank_account_no}
+                <p class="font-mono text-xs">{emp.bank_account_no}</p>
+                <p class="text-xs text-muted">{emp.bank_name || '—'}{emp.bank_account_name ? ` · ${emp.bank_account_name}` : ''}</p>
+              {:else}
+                <span class="text-xs text-muted">—</span>
+              {/if}
+              {#if canEdit}
+                <button class="btn btn-outline mt-1 px-2 py-0.5 text-xs" onclick={() => openBankEdit(emp)} title="Ubah rekening bank karyawan">Edit</button>
+              {/if}
+            </td>
+            <td>
+              <input type="checkbox" checked={emp.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(emp)} aria-label="WFH {emp.name}" />
+            </td>
+            <td>
+              {#if faces[emp.id]}
+                <span class="badge badge-success">Terdaftar</span>
+                {#if canEdit}
+                  <button class="btn btn-outline ml-1 px-2 py-0.5 text-xs" onclick={() => deleteFace(emp)} title="Hapus templat wajah karyawan">Hapus</button>
+                {/if}
+              {:else}
+                <span class="text-xs text-muted">—</span>
+              {/if}
+            </td>
+            <td>
+              {#if emp.device_bound_at}
+                <span class="badge badge-success">Terikat</span>
+                <span class="block text-xs text-muted">sejak {new Date(emp.device_bound_at).toLocaleDateString('id-ID')}</span>
+                {#if canEdit}
+                  <button class="btn btn-outline mt-1 px-2 py-0.5 text-xs" onclick={() => resetDevice(emp)} title="Lepas ikatan perangkat agar karyawan bisa presensi dari perangkat baru">Reset</button>
+                {/if}
+              {:else}
+                <span class="text-xs text-muted">Belum</span>
+              {/if}
+            </td>
+            <td>
               <span class="badge {emp.status === 'active' ? 'badge-success' : 'badge-neutral'}">{emp.status === 'active' ? 'Aktif' : 'Nonaktif'}</span>
             </td>
           </tr>
         {:else}
-          <tr><td colspan="7" class="text-center text-muted">Belum ada karyawan.</td></tr>
+          <tr><td colspan="11" class="text-center text-muted">Belum ada karyawan.</td></tr>
         {/each}
       </tbody>
     </table>

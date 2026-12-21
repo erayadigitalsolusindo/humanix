@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
 
   type RecordItem = {
@@ -20,7 +21,11 @@
     work_minutes: number;
     location_name?: string;
     source: string;
+    wfh?: boolean;
+    check_in_face_score?: number | null;
+    check_out_face_score?: number | null;
   };
+  type Settings = { face_required: boolean; face_threshold: number };
   type Correction = {
     id: string;
     employee_id: string;
@@ -43,6 +48,8 @@
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
+  let settings = $state<Settings>({ face_required: false, face_threshold: 0.363 });
+  let savingSettings = $state(false);
 
   let corr = $state({ employee_id: '', date: new Date().toISOString().slice(0, 10), check_in: '08:00', check_out: '16:00', reason: '' });
 
@@ -63,12 +70,14 @@
     error = '';
     try {
       const q = `?from=${from}&to=${to}`;
-      const [a, c] = await Promise.all([
+      const [a, c, st] = await Promise.all([
         api<{ items: RecordItem[] }>(`/api/v1/attendance${q}`),
-        api<{ items: Correction[] }>('/api/v1/attendance-corrections')
+        api<{ items: Correction[] }>('/api/v1/attendance-corrections'),
+        api<Settings>('/api/v1/attendance-settings')
       ]);
       records = a.items;
       corrections = c.items;
+      settings = st;
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memuat kehadiran.';
     } finally {
@@ -87,6 +96,30 @@
       }
     }
   });
+
+  async function saveSettings() {
+    savingSettings = true;
+    error = '';
+    message = '';
+    try {
+      settings = await api<Settings>('/api/v1/attendance-settings', {
+        method: 'PUT',
+        body: JSON.stringify({ face_required: settings.face_required, face_threshold: Number(settings.face_threshold) })
+      });
+      message = 'Pengaturan presensi disimpan.';
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan presensi.';
+    } finally {
+      savingSettings = false;
+    }
+  }
+
+  // Skor di bawah ambang+0,05 ditandai: bahan kalibrasi (pemilik wajah yang nyaris ditolak).
+  function faceBadge(score?: number | null): { text: string; cls: string } | null {
+    if (score == null) return null;
+    const near = score < Number(settings.face_threshold) + 0.05;
+    return { text: score.toFixed(2), cls: near ? 'badge-warning' : 'badge-success' };
+  }
 
   function toIso(date: string, time: string): string | null {
     if (!date || !time) return null;
@@ -123,11 +156,11 @@
     busy = true;
     error = '';
     try {
-      await api(`/api/v1/attendance-corrections/${id}/${approve ? 'approve' : 'reject'}`, {
+      const res = await api<{ status: string }>(`/api/v1/attendance-corrections/${id}/${approve ? 'approve' : 'reject'}`, {
         method: 'POST',
         body: JSON.stringify({ note: '' })
       });
-      message = approve ? 'Koreksi disetujui dan diterapkan.' : 'Koreksi ditolak.';
+      message = res.status === 'pending' ? 'Tahap disetujui; menunggu persetujuan tahap berikutnya.' : approve ? 'Koreksi disetujui dan diterapkan.' : 'Koreksi ditolak.';
       await load();
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memproses koreksi.';
@@ -155,6 +188,25 @@
 
 {#if canEdit}
   <div class="card card-pad mt-5">
+    <p class="card-title">Pengaturan presensi wajah</p>
+    <form class="mt-4 grid items-end gap-4 md:grid-cols-6" onsubmit={(e) => { e.preventDefault(); saveSettings(); }}>
+      <label class="flex items-start gap-2 text-sm md:col-span-3">
+        <input type="checkbox" class="mt-1" bind:checked={settings.face_required} />
+        <span>
+          <span class="font-semibold">Wajib verifikasi wajah</span>
+          <span class="block text-xs text-muted">Karyawan yang belum mendaftarkan wajah di aplikasi tidak bisa absen.</span>
+        </span>
+      </label>
+      <div class="md:col-span-2">
+        <label class="label" for="s-thr">Ambang kecocokan wajah (0,20–0,90)</label>
+        <input class="input" id="s-thr" type="number" min="0.2" max="0.9" step="0.01" bind:value={settings.face_threshold} required />
+        <p class="mt-1 text-xs text-muted">Naikkan bila wajah orang lain lolos; turunkan bila pemilik wajah sering ditolak. Awal: 0,363.</p>
+      </div>
+      <div><button class="btn btn-primary w-full" disabled={savingSettings}>Simpan</button></div>
+    </form>
+  </div>
+
+  <div class="card card-pad mt-5">
     <p class="card-title">Ajukan koreksi presensi</p>
     <form class="mt-4 grid gap-3 md:grid-cols-6" onsubmit={(e) => { e.preventDefault(); createCorrection(); }}>
       <div class="md:col-span-2">
@@ -180,7 +232,7 @@
   <div class="table-wrap mt-3">
     <table class="table">
       <thead>
-        <tr><th>Tanggal</th><th>Karyawan</th><th>Shift</th><th>Masuk</th><th>Pulang</th><th>Terlambat</th><th>Kerja</th><th>Lokasi</th><th>Sumber</th></tr>
+        <tr><th>Tanggal</th><th>Karyawan</th><th>Shift</th><th>Masuk</th><th>Pulang</th><th>Terlambat</th><th>Kerja</th><th>Lokasi</th><th title="Skor kemiripan wajah masuk / pulang">Wajah</th><th>Sumber</th></tr>
       </thead>
       <tbody>
         {#each records as r (r.id)}
@@ -198,11 +250,19 @@
             </td>
             <td>{r.late_minutes ? `${r.late_minutes} mnt` : '—'}</td>
             <td>{fmtDuration(r.work_minutes)}</td>
-            <td>{r.location_name || '—'}</td>
+            <td>
+              {#if r.wfh}<span class="badge badge-info" title="Presensi di luar radius kantor (izin WFH / bebas lokasi)">WFH</span>{:else}{r.location_name || '—'}{/if}
+            </td>
+            <td>
+              {#each [faceBadge(r.check_in_face_score), faceBadge(r.check_out_face_score)] as b, i (i)}
+                {#if b}<span class="badge {b.cls} mr-1" title={i === 0 ? 'Masuk' : 'Pulang'}>{b.text}</span>{/if}
+              {/each}
+              {#if r.check_in_face_score == null && r.check_out_face_score == null}—{/if}
+            </td>
             <td><span class="badge badge-neutral">{r.source}</span></td>
           </tr>
         {:else}
-          <tr><td colspan="9" class="text-center text-muted">Belum ada catatan kehadiran pada rentang ini.</td></tr>
+          <tr><td colspan="10" class="text-center text-muted">Belum ada catatan kehadiran pada rentang ini.</td></tr>
         {/each}
       </tbody>
     </table>
@@ -222,6 +282,7 @@
           <td class="max-w-xs truncate">{c.reason}</td>
           <td>
             <span class="badge {c.status === 'approved' ? 'badge-success' : c.status === 'rejected' ? 'badge-danger' : 'badge-warning'}">{c.status}</span>
+            <ApprovalSteps type="attendance_correction" id={c.id} />
           </td>
           <td>
             {#if c.status === 'pending' && canApprove}

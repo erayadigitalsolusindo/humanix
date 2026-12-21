@@ -3,7 +3,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
-import '../home/home_page.dart';
+import '../../core/ui/theme.dart';
+import '../../core/ui/widgets.dart';
+import '../shell/shell_page.dart';
 import 'auth_repository.dart';
 
 class LoginPage extends StatefulWidget {
@@ -42,9 +44,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await _repo.login(email, password);
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const HomePage()),
-      );
+      await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const ShellPage()));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -81,12 +81,12 @@ class _LoginPageState extends State<LoginPage> {
                       height: 56,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF6C5CE7),
-                        borderRadius: BorderRadius.circular(16),
+                        gradient: context.tk.emberGradient,
+                        borderRadius: BorderRadius.circular(18),
                       ),
-                      child: const Text(
+                      child: Text(
                         'E',
-                        style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900),
+                        style: TextStyle(color: context.tk.onEmber, fontSize: 26, fontWeight: FontWeight.w900),
                       ),
                     ),
                   ),
@@ -140,22 +140,9 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             onSubmitted: (_) => _submit(),
                           ),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEB5757).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(_error!, style: const TextStyle(color: Color(0xFFEB5757))),
-                            ),
-                          ],
+                          if (_error != null) ...[const SizedBox(height: 12), Banner2(_error!)],
                           const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: _busy ? null : _submit,
-                            child: Text(_busy ? 'Memproses…' : 'Masuk'),
-                          ),
+                          PrimaryButton('Masuk', busy: _busy, onPressed: _submit),
                           const SizedBox(height: 16),
                           Row(
                             children: [

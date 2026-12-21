@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/platform/httpx"
@@ -31,15 +32,49 @@ func (h *Handler) Routes(r chi.Router) {
 		// Mobile / ESS
 		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/attendance/check-in", h.checkIn)
 		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/attendance/check-out", h.checkOut)
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/attendance/break-start", h.breakStart)
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/attendance/break-end", h.breakEnd)
 		r.With(auth.Require("attendance", "view")).Get("/api/mobile/v1/attendance/today", h.today)
+		// Absensi wajah: daftar/lihat/hapus wajah sendiri; HR menghapus saat karyawan keluar.
+		r.Get("/api/mobile/v1/me/face", h.myFace)
+		r.Put("/api/mobile/v1/me/face", h.enrollFace)
+		r.Delete("/api/mobile/v1/me/face", h.deleteMyFace)
+		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/face", h.deleteFace)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/attendance/faces", h.listFaces)
+		// Pengaturan presensi per perusahaan (wajib wajah, ambang wajah).
+		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance-settings", h.getSettings)
+		r.With(auth.Require("attendance", "edit")).Put("/api/v1/attendance-settings", h.setSettings)
+		// Live tracking: posisi berkala selama jam kerja; dilihat atasan/HR (attendance:approve).
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/attendance/location", h.recordLocation)
+		r.With(auth.Require("attendance", "approve")).Get("/api/v1/attendance/live", h.live)
+		// Live tracking F4: sesi mobile, titik rute, kunjungan klien, laporan, insentif.
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/tracking/sessions", h.startTracking)
+		r.With(auth.Require("attendance", "create")).Patch("/api/mobile/v1/tracking/sessions/{id}", h.endTracking)
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/tracking/sessions/{id}/points", h.addTrackingPoints)
+		r.Get("/api/mobile/v1/me/tracking/active", h.activeTracking)
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/tracking/visits", h.startVisit)
+		r.With(auth.Require("attendance", "create")).Post("/api/mobile/v1/tracking/visits/{id}/end", h.endVisit)
+		r.With(auth.Require("attendance", "approve")).Get("/api/v1/tracking/live", h.liveTracking)
+		r.With(auth.Require("attendance", "view")).Get("/api/v1/tracking/sessions", h.listTrackingSessions)
+		r.With(auth.Require("attendance", "view")).Get("/api/v1/tracking/sessions/{id}/route", h.trackingRoute)
+		r.With(auth.Require("attendance", "view")).Get("/api/v1/tracking/reports", h.trackingReport)
+		r.With(auth.Require("attendance", "view")).Get("/api/v1/tracking/settings", h.getTrackingSettings)
+		r.With(auth.Require("attendance", "edit")).Put("/api/v1/tracking/settings", h.setTrackingSettings)
 		r.With(auth.Require("attendance", "view")).Get("/api/mobile/v1/me/attendance", h.myHistory)
 		// Web admin
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance", h.recap)
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/dashboard/summary", h.summary)
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance-corrections", h.listCorrections)
+		// ESS "/me": karyawan dari token, cukup login
+		r.Get("/api/mobile/v1/me/attendance-corrections", h.myCorrections)
+		r.Post("/api/mobile/v1/me/attendance-corrections", h.createMyCorrection)
+		r.Get("/api/mobile/v1/me/attendance-corrections/{id}", h.myCorrection)
+		r.Post("/api/mobile/v1/me/attendance-corrections/{id}/cancel", h.cancelMyCorrection)
+		r.Get("/api/mobile/v1/me/calendar", h.myCalendar)
 		r.With(auth.Require("attendance", "edit")).Post("/api/v1/attendance-corrections", h.createCorrection)
-		r.With(auth.Require("attendance", "approve")).Post("/api/v1/attendance-corrections/{id}/approve", h.reviewCorrection(true))
-		r.With(auth.Require("attendance", "approve")).Post("/api/v1/attendance-corrections/{id}/reject", h.reviewCorrection(false))
+		// Izin dicek di service: penyetuju tahap alur, atau attendance:approve bila tanpa alur.
+		r.Post("/api/v1/attendance-corrections/{id}/approve", h.reviewCorrection(true))
+		r.Post("/api/v1/attendance-corrections/{id}/reject", h.reviewCorrection(false))
 		// Time tracker dasar
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/time-entries", h.listTimers)
 		r.With(auth.Require("attendance", "create")).Post("/api/v1/time-entries", h.startTimer)
@@ -51,6 +86,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	var ie *InputError
 	var ge *GeofenceError
 	switch {
+	case approval.WriteError(w, err):
 	case errors.As(err, &ie):
 		httpx.Error(w, http.StatusBadRequest, "HR-ATT-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
 	case errors.As(err, &ge):
@@ -65,6 +101,28 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-ATT-002", "Anda sudah presensi pulang hari ini.", nil)
 	case errors.Is(err, ErrNotCheckedIn):
 		httpx.Error(w, http.StatusConflict, "HR-ATT-002", "Belum ada presensi masuk hari ini.", nil)
+	case errors.Is(err, ErrOnBreak):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-006", "Anda sedang istirahat. Selesaikan dulu istirahat sebelumnya.", nil)
+	case errors.Is(err, ErrNoBreak):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-007", "Anda tidak sedang istirahat.", nil)
+	case errors.Is(err, ErrMockLocation):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-008", "Lokasi palsu (fake GPS) terdeteksi. Matikan aplikasi lokasi palsu lalu coba lagi.", nil)
+	case errors.Is(err, ErrFaceRequired):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-009", "Verifikasi wajah wajib. Perbarui aplikasi lalu coba lagi.", nil)
+	case errors.Is(err, ErrFaceMismatch):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-010", "Wajah tidak cocok dengan data terdaftar. Coba lagi dengan cahaya cukup.", nil)
+	case errors.Is(err, ErrFaceNotEnrolled):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-012", "Perusahaan mewajibkan verifikasi wajah. Daftarkan wajah Anda di aplikasi (Akun → Daftar wajah).", nil)
+	case errors.Is(err, ErrNoConsent):
+		httpx.Error(w, http.StatusBadRequest, "HR-ATT-011", "Persetujuan penggunaan data wajah wajib dicentang.", nil)
+	case errors.Is(err, ErrDeviceMismatch):
+		httpx.Error(w, http.StatusUnprocessableEntity, "HR-ATT-013", "Perangkat ini tidak terdaftar untuk karyawan ini. Minta HR mereset ikatan perangkat.", nil)
+	case errors.Is(err, ErrTrackingActive):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-014", "Masih ada sesi live tracking aktif. Akhiri dulu sebelum memulai sesi baru.", nil)
+	case errors.Is(err, ErrNoTrackingSession):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-015", "Mulai sesi live tracking terlebih dahulu.", nil)
+	case errors.Is(err, ErrVisitOpen):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-016", "Masih ada kunjungan klien yang belum diakhiri.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-ATT-004", "Data tidak ditemukan.", nil)
 	case errors.Is(err, ErrInvalidState):
@@ -107,6 +165,31 @@ func (h *Handler) checkOut(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, rec)
 }
 
+func (h *Handler) breakStart(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in BreakInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	b, err := h.svc.StartBreak(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, b)
+}
+
+func (h *Handler) breakEnd(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	b, err := h.svc.EndBreak(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, b)
+}
+
 func (h *Handler) today(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
 	info, err := h.svc.Today(r.Context(), p.CompanyID, p.AccountID)
@@ -119,7 +202,8 @@ func (h *Handler) today(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) myHistory(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
-	items, err := h.svc.MyHistory(r.Context(), p.CompanyID, p.AccountID, strings.TrimSpace(r.URL.Query().Get("month")))
+	items, err := h.svc.MyHistory(r.Context(), p.CompanyID, p.AccountID, strings.TrimSpace(r.URL.Query().Get("month")),
+		strings.TrimSpace(r.URL.Query().Get("from")), strings.TrimSpace(r.URL.Query().Get("to")))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -166,7 +250,17 @@ func (h *Handler) summary(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) listCorrections(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
-	items, err := h.svc.ListCorrections(r.Context(), p.CompanyID, strings.TrimSpace(r.URL.Query().Get("status")))
+	// Tanpa approve (dan bukan staf HR pemegang employees:view) hanya boleh melihat koreksi milik sendiri.
+	var own *uuid.UUID
+	if !p.Can("attendance", "approve") && !p.Can("employees", "view") {
+		id, err := h.svc.myEmployeeID(r.Context(), p.CompanyID, p.AccountID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		own = &id
+	}
+	items, err := h.svc.ListCorrections(r.Context(), p.CompanyID, strings.TrimSpace(r.URL.Query().Get("status")), own)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -203,7 +297,7 @@ func (h *Handler) reviewCorrection(approve bool) http.HandlerFunc {
 		}
 		var in reviewInput
 		_ = httpx.Decode(r, &in) // body opsional
-		item, err := h.svc.ReviewCorrection(r.Context(), p.CompanyID, p.AccountID, id, approve, in.Note)
+		item, err := h.svc.ReviewCorrection(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "attendance"), approve, in.Note)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -261,3 +355,109 @@ func (h *Handler) listTimers(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = time.Now
+
+func (h *Handler) recordLocation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in LocationInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.RecordLocation(r.Context(), p.CompanyID, p.AccountID, in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.Live(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) myFace(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	st, err := h.svc.FaceStatus(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) enrollFace(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in FaceEnrollInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.EnrollFace(r.Context(), p.CompanyID, p.AccountID, in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) deleteMyFace(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if err := h.svc.DeleteMyFace(r.Context(), p.CompanyID, p.AccountID); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listFaces(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.ListFaces(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) deleteFace(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	if err := h.svc.DeleteFace(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	st, err := h.svc.GetSettings(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) setSettings(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in Settings
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	st, err := h.svc.SetSettings(r.Context(), p.CompanyID, p.AccountID, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}

@@ -27,10 +27,16 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees", h.list)
+		// ESS: data karyawan sendiri (baca saja), cukup login
+		r.Get("/api/mobile/v1/me/profile", h.myProfile)
+		r.Put("/api/mobile/v1/me/photo", h.setMyPhoto)
 		r.With(auth.Require("employees", "create")).Post("/api/v1/employees", h.create)
 		r.With(auth.Require("employees", "create")).Post("/api/v1/employees/import", h.importCSV)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}", h.get)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}", h.update)
+		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/work-anywhere", h.setWorkAnywhere)
+		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/bank", h.setBank)
+		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/device", h.resetDevice)
 		r.With(auth.Require("employees", "delete")).Delete("/api/v1/employees/{id}", h.deactivate)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/contracts", h.listContracts)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/contracts", h.createContract)
@@ -109,6 +115,62 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) setWorkAnywhere(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in struct {
+		WorkAnywhere bool `json:"work_anywhere"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.SetWorkAnywhere(r.Context(), p.CompanyID, p.AccountID, id, in.WorkAnywhere)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) setBank(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in BankInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.SetBank(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) resetDevice(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.ResetDevice(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
@@ -202,4 +264,43 @@ func (h *Handler) importCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, rep)
+}
+
+func (h *Handler) myProfile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	ref, err := h.svc.ResolveForAccount(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	e, err := h.svc.Get(r.Context(), p.CompanyID, ref.ID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	photo, err := h.svc.MyPhoto(r.Context(), p.CompanyID, ref.ID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, struct {
+		Employee
+		Photo string `json:"photo"`
+	}{e, photo})
+}
+
+func (h *Handler) setMyPhoto(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in struct {
+		Photo string `json:"photo"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.SetMyPhoto(r.Context(), p.CompanyID, p.AccountID, in.Photo); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

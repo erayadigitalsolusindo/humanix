@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import ApprovalSteps from '#lib/ApprovalSteps.svelte';
   import Icon from '#lib/Icon.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
@@ -11,9 +12,9 @@
   type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number };
   type OvertimeRow = { employee_name: string; requests: number; hours: number; amount: number };
   type CostRow = { period: string; items: number; gross: number; pph: number; net: number; bpjs_company: number };
-  type BPJSRow = { period: string; employee_name: string; wage: number; kes_employee: number; kes_company: number; jht_employee: number; jht_company: number; jkk: number; jkm: number; jp_employee: number; jp_company: number; total_employee: number; total_company: number };
+  type BPJSRow = { period: string; employee_name: string; wage: number; kes_employee: number; kes_company: number; jht_employee: number; jht_company: number; jkk: number; jkm: number; jp_employee: number; jp_company: number; kes_family: number; total_employee: number; total_company: number; jkp_eligible: boolean };
   type A1Row = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; number: string; months: number; gross: number; biaya_jabatan: number; net: number; pkp: number; pph_terutang: number; pph_withheld: number; net_pay: number };
-  type Reimb = { id: string; employee_id: string; employee_name: string; category: string; expense_date: string; amount: number; note?: string; status: string; review_note?: string };
+  type Reimb = { id: string; employee_id: string; employee_name: string; category: string; expense_date: string; amount: number; note?: string; status: string; review_note?: string; attachment_count?: number };
 
   function localDate(d = new Date()): string {
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -35,6 +36,19 @@
   let bpjs = $state<BPJSRow[]>([]);
   let a1 = $state<A1Row[]>([]);
   let reimbs = $state<Reimb[]>([]);
+  // Foto nota per reimbursement, dimuat saat tombol "Nota" diklik.
+  let notes = $state<Record<string, string[]>>({});
+  async function toggleNotes(id: string) {
+    if (notes[id]) {
+      delete notes[id];
+      return;
+    }
+    try {
+      notes[id] = (await api<{ items: string[] }>(`/api/v1/reimbursements/${id}/attachments`)).items;
+    } catch (e) {
+      error = e instanceof ApiError ? e.message : 'Gagal memuat foto nota.';
+    }
+  }
   let employees = $state<Employee[]>([]);
 
   let reimbForm = $state({ employee_id: '', category: '', expense_date: localDate(), amount: 0, note: '' });
@@ -137,9 +151,10 @@
 
   function reviewReimb(id: string, approve: boolean) {
     return act(async () => {
-      await api(`/api/v1/reimbursements/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
+      const res = await api<{ status: string }>(`/api/v1/reimbursements/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
       await load();
-    }, approve ? 'Reimbursement disetujui.' : 'Reimbursement ditolak.');
+      message = res.status === 'pending' ? 'Tahap disetujui; menunggu persetujuan tahap berikutnya.' : approve ? 'Reimbursement disetujui.' : 'Reimbursement ditolak.';
+    });
   }
 
   function issueA1() {
@@ -178,7 +193,7 @@
   <div class="card mt-5">
     <div class="card-head">
       <p class="card-title">Ringkasan gaji ({year})</p>
-      <button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/summary?year=${year}&format=csv`, `laporan-ringkasan-gaji-${year}.csv`)}>Unduh CSV</button>
+      <span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/summary?year=${year}&format=csv`, `laporan-ringkasan-gaji-${year}.csv`)}>Unduh CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/summary?year=${year}&format=xlsx`, `laporan-ringkasan-gaji-${year}.xlsx`)}>Unduh Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/summary?year=${year}&format=pdf`, `laporan-ringkasan-gaji-${year}.pdf`)}>Unduh PDF</button></span>
     </div>
     <div class="table-wrap">
       <table class="table">
@@ -196,7 +211,7 @@
 
   <div class="mt-4 grid gap-4 lg:grid-cols-2">
     <div class="card">
-      <div class="card-head"><p class="card-title">Biaya tenaga kerja per bulan</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/cost?year=${year}&format=csv`, `biaya-tenaga-kerja-${year}.csv`)}>CSV</button></div>
+      <div class="card-head"><p class="card-title">Biaya tenaga kerja per bulan</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/cost?year=${year}&format=csv`, `biaya-tenaga-kerja-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/cost?year=${year}&format=xlsx`, `biaya-tenaga-kerja-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/cost?year=${year}&format=pdf`, `biaya-tenaga-kerja-${year}.pdf`)}>PDF</button></span></div>
       <div class="table-wrap">
         <table class="table">
           <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th><th>BPJS perusahaan</th></tr></thead>
@@ -212,7 +227,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><p class="card-title">Per departemen</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/departments?year=${year}&format=csv`, `laporan-per-departemen-${year}.csv`)}>CSV</button></div>
+      <div class="card-head"><p class="card-title">Per departemen</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/departments?year=${year}&format=csv`, `laporan-per-departemen-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/departments?year=${year}&format=xlsx`, `laporan-per-departemen-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/departments?year=${year}&format=pdf`, `laporan-per-departemen-${year}.pdf`)}>PDF</button></span></div>
       <div class="table-wrap">
         <table class="table">
           <thead><tr><th>Departemen</th><th>Karyawan</th><th>Bruto</th><th>PPh 21</th><th>Bersih</th></tr></thead>
@@ -228,7 +243,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><p class="card-title">Rekap PPh 21 per karyawan</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=csv`, `rekap-pph21-${year}.csv`)}>CSV</button></div>
+      <div class="card-head"><p class="card-title">Rekap PPh 21 per karyawan</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=csv`, `rekap-pph21-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=xlsx`, `rekap-pph21-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=pdf`, `rekap-pph21-${year}.pdf`)}>PDF</button></span></div>
       <div class="table-wrap">
         <table class="table">
           <thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Bruto</th><th>PPh 21</th></tr></thead>
@@ -244,7 +259,7 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><p class="card-title">Rekap lembur</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/overtime?year=${year}&format=csv`, `rekap-lembur-${year}.csv`)}>CSV</button></div>
+      <div class="card-head"><p class="card-title">Rekap lembur</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/overtime?year=${year}&format=csv`, `rekap-lembur-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/overtime?year=${year}&format=xlsx`, `rekap-lembur-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/overtime?year=${year}&format=pdf`, `rekap-lembur-${year}.pdf`)}>PDF</button></span></div>
       <div class="table-wrap">
         <table class="table">
           <thead><tr><th>Karyawan</th><th>Pengajuan</th><th>Jam</th><th>Upah</th></tr></thead>
@@ -261,20 +276,20 @@
   </div>
 
   <div class="card mt-4">
-    <div class="card-head"><p class="card-title">Rekap iuran BPJS ({year})</p><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/bpjs?year=${year}&format=csv`, `rekap-bpjs-${year}.csv`)}>CSV</button></div>
+    <div class="card-head"><p class="card-title">Rekap iuran BPJS ({year})</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/bpjs?year=${year}&format=csv`, `rekap-bpjs-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/bpjs?year=${year}&format=xlsx`, `rekap-bpjs-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/bpjs?year=${year}&format=pdf`, `rekap-bpjs-${year}.pdf`)}>PDF</button></span></div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Periode</th><th>Karyawan</th><th>Upah</th><th>Kes (K/P)</th><th>JHT (K/P)</th><th>JKK</th><th>JKM</th><th>JP (K/P)</th><th>Total karyawan</th><th>Total perusahaan</th></tr></thead>
+        <thead><tr><th>Periode</th><th>Karyawan</th><th>Upah</th><th>Kes (K/P)</th><th>JHT (K/P)</th><th>JKK</th><th>JKM</th><th>JP (K/P)</th><th>Total karyawan</th><th>Total perusahaan</th><th title="Jaminan Kehilangan Pekerjaan: iuran dibayar pemerintah + rekomposisi JKK/JKM, tidak memotong gaji">JKP</th></tr></thead>
         <tbody>
           {#each bpjs as b, i (i)}
             <tr>
               <td class="font-mono text-xs">{b.period}</td><td>{b.employee_name}</td><td>{rp(b.wage)}</td>
-              <td>{rp(b.kes_employee)} / {rp(b.kes_company)}</td><td>{rp(b.jht_employee)} / {rp(b.jht_company)}</td>
+              <td>{rp(b.kes_employee)} / {rp(b.kes_company)}{#if b.kes_family > 0}<span class="block text-xs text-muted">+ keluarga {rp(b.kes_family)}</span>{/if}</td><td>{rp(b.jht_employee)} / {rp(b.jht_company)}</td>
               <td>{rp(b.jkk)}</td><td>{rp(b.jkm)}</td><td>{rp(b.jp_employee)} / {rp(b.jp_company)}</td>
-              <td>{rp(b.total_employee)}</td><td class="font-semibold">{rp(b.total_company)}</td>
+              <td>{rp(b.total_employee)}</td><td class="font-semibold">{rp(b.total_company)}</td><td>{b.jkp_eligible ? 'Peserta' : '-'}</td>
             </tr>
           {:else}
-            <tr><td colspan="10" class="text-center text-muted">Belum ada iuran BPJS di payroll final. Isi nomor BPJS karyawan agar iuran dihitung.</td></tr>
+            <tr><td colspan="11" class="text-center text-muted">Belum ada iuran BPJS di payroll final. Isi nomor BPJS karyawan agar iuran dihitung.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -291,6 +306,7 @@
           <span class="text-xs text-muted">Semua nomor A1 sudah diterbitkan</span>
         {/if}
         <button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-a1/csv?year=${year}`, `1721-A1-${year}.csv`)} disabled={busy}>Unduh CSV</button>
+        <button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-a1/csv?year=${year}&format=xlsx`, `1721-A1-${year}.xlsx`)} disabled={busy}>Unduh Excel</button>
       </div>
     </div>
     <div class="table-wrap">
@@ -352,10 +368,22 @@
           {#each reimbs as r (r.id)}
             <tr>
               <td>{r.employee_name}</td>
-              <td>{r.category}</td>
+              <td>
+                {r.category}
+                {#if r.attachment_count}
+                  <button class="btn btn-outline ml-1 px-2 py-0.5 text-xs" onclick={() => toggleNotes(r.id)}>Nota ({r.attachment_count})</button>
+                  {#if notes[r.id]}
+                    <div class="mt-2 flex flex-wrap gap-2">
+                      {#each notes[r.id] as src, i (i)}
+                        <a href={src} download="nota-{r.id}-{i + 1}.jpg" title="Unduh nota {i + 1}"><img {src} alt="Nota {i + 1}" class="h-40 rounded border border-line object-contain" /></a>
+                      {/each}
+                    </div>
+                  {/if}
+                {/if}
+              </td>
               <td>{r.expense_date}</td>
               <td>{rp(r.amount)}</td>
-              <td><span class="badge {r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-neutral'}">{r.status}</span></td>
+              <td><span class="badge {r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-neutral'}">{r.status}</span><ApprovalSteps type="reimbursement" id={r.id} /></td>
               <td class="text-xs text-muted">{r.note || '—'}{r.review_note ? ` · ${r.review_note}` : ''}</td>
               <td class="space-x-1">
                 {#if r.status === 'pending' && canApprove}

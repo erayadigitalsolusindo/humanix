@@ -88,14 +88,14 @@ func (s *Service) CreateBranch(ctx context.Context, companyID, accountID uuid.UU
 func (s *Service) ListDepartments(ctx context.Context, companyID uuid.UUID) ([]Department, error) {
 	out := []Department{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, parent_id, code, name, is_active, created_at FROM departments WHERE company_id = $1 ORDER BY name`, companyID)
+		rows, err := tx.Query(ctx, `SELECT id, parent_id, code, name, is_active, work_anywhere, created_at FROM departments WHERE company_id = $1 ORDER BY name`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var d Department
-			if err := rows.Scan(&d.ID, &d.ParentID, &d.Code, &d.Name, &d.IsActive, &d.CreatedAt); err != nil {
+			if err := rows.Scan(&d.ID, &d.ParentID, &d.Code, &d.Name, &d.IsActive, &d.WorkAnywhere, &d.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, d)
@@ -127,8 +127,8 @@ func (s *Service) CreateDepartment(ctx context.Context, companyID, accountID uui
 			}
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO departments (company_id, parent_id, code, name) VALUES ($1,$2,$3,$4)
-			RETURNING id, parent_id, code, name, is_active, created_at`, companyID, in.ParentID, in.Code, in.Name).
-			Scan(&d.ID, &d.ParentID, &d.Code, &d.Name, &d.IsActive, &d.CreatedAt); err != nil {
+			RETURNING id, parent_id, code, name, is_active, work_anywhere, created_at`, companyID, in.ParentID, in.Code, in.Name).
+			Scan(&d.ID, &d.ParentID, &d.Code, &d.Name, &d.IsActive, &d.WorkAnywhere, &d.CreatedAt); err != nil {
 			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "org.department.create", "department", d.ID.String(), map[string]any{"code": d.Code})
@@ -136,6 +136,24 @@ func (s *Service) CreateDepartment(ctx context.Context, companyID, accountID uui
 	if isUnique(err) {
 		return Department{}, ErrConflict
 	}
+	return d, err
+}
+
+// SetDepartmentWorkAnywhere mengizinkan/mencabut presensi bebas lokasi (WFH) untuk satu departemen.
+func (s *Service) SetDepartmentWorkAnywhere(ctx context.Context, companyID, accountID, id uuid.UUID, on bool) (Department, error) {
+	var d Department
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE departments SET work_anywhere=$3 WHERE company_id=$1 AND id=$2
+			RETURNING id, parent_id, code, name, is_active, work_anywhere, created_at`, companyID, id, on).
+			Scan(&d.ID, &d.ParentID, &d.Code, &d.Name, &d.IsActive, &d.WorkAnywhere, &d.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "org.department.work_anywhere", "department", id.String(), map[string]any{"work_anywhere": on})
+	})
 	return d, err
 }
 
@@ -197,17 +215,43 @@ func (s *Service) CreatePosition(ctx context.Context, companyID, accountID uuid.
 
 // ---- Shift ----
 
+const shiftCols = `id, name, to_char(start_time,'HH24:MI'), to_char(end_time,'HH24:MI'), break_minutes, late_tolerance_minutes, crosses_midnight, work_days, is_active, created_at`
+
+func shiftDest(sh *Shift) []any {
+	return []any{&sh.ID, &sh.Name, &sh.StartTime, &sh.EndTime, &sh.BreakMinutes, &sh.LateToleranceMinutes, &sh.CrossesMidnight, &sh.WorkDays, &sh.IsActive, &sh.CreatedAt}
+}
+
+// SetShiftWorkDays mengubah hari kerja shift yang sudah ada.
+func (s *Service) SetShiftWorkDays(ctx context.Context, companyID, accountID, id uuid.UUID, workDays []int) (Shift, error) {
+	days, ok := normalizeWorkDays(workDays)
+	if !ok {
+		return Shift{}, &InputError{Fields: map[string]string{"work_days": "berisi angka 1 (Senin) sampai 7 (Minggu)"}}
+	}
+	var sh Shift
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `UPDATE shifts SET work_days=$3::smallint[] WHERE company_id=$1 AND id=$2 RETURNING `+shiftCols, companyID, id, days).Scan(shiftDest(&sh)...)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "org.shift.work_days", "shift", id.String(), map[string]any{"work_days": days})
+	})
+	return sh, err
+}
+
 func (s *Service) ListShifts(ctx context.Context, companyID uuid.UUID) ([]Shift, error) {
 	out := []Shift{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, name, to_char(start_time,'HH24:MI'), to_char(end_time,'HH24:MI'), break_minutes, late_tolerance_minutes, crosses_midnight, is_active, created_at FROM shifts WHERE company_id = $1 ORDER BY name`, companyID)
+		rows, err := tx.Query(ctx, `SELECT `+shiftCols+` FROM shifts WHERE company_id = $1 ORDER BY name`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var sh Shift
-			if err := rows.Scan(&sh.ID, &sh.Name, &sh.StartTime, &sh.EndTime, &sh.BreakMinutes, &sh.LateToleranceMinutes, &sh.CrossesMidnight, &sh.IsActive, &sh.CreatedAt); err != nil {
+			if err := rows.Scan(shiftDest(&sh)...); err != nil {
 				return err
 			}
 			out = append(out, sh)
@@ -234,16 +278,20 @@ func (s *Service) CreateShift(ctx context.Context, companyID, accountID uuid.UUI
 	if in.LateToleranceMinutes < 0 {
 		e.Add("late_tolerance_minutes", "tidak boleh negatif")
 	}
+	days, ok := normalizeWorkDays(in.WorkDays)
+	if !ok {
+		e.Add("work_days", "berisi angka 1 (Senin) sampai 7 (Minggu)")
+	}
 	if !e.OK() {
 		return Shift{}, &InputError{Fields: e}
 	}
 	var sh Shift
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO shifts (company_id, name, start_time, end_time, break_minutes, late_tolerance_minutes)
-			VALUES ($1,$2,$3::time,$4::time,$5,$6)
-			RETURNING id, name, to_char(start_time,'HH24:MI'), to_char(end_time,'HH24:MI'), break_minutes, late_tolerance_minutes, crosses_midnight, is_active, created_at`,
-			companyID, in.Name, in.StartTime, in.EndTime, in.BreakMinutes, in.LateToleranceMinutes).
-			Scan(&sh.ID, &sh.Name, &sh.StartTime, &sh.EndTime, &sh.BreakMinutes, &sh.LateToleranceMinutes, &sh.CrossesMidnight, &sh.IsActive, &sh.CreatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO shifts (company_id, name, start_time, end_time, break_minutes, late_tolerance_minutes, work_days)
+			VALUES ($1,$2,$3::time,$4::time,$5,$6,$7::smallint[])
+			RETURNING `+shiftCols,
+			companyID, in.Name, in.StartTime, in.EndTime, in.BreakMinutes, in.LateToleranceMinutes, days).
+			Scan(shiftDest(&sh)...); err != nil {
 			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "org.shift.create", "shift", sh.ID.String(), map[string]any{"name": sh.Name})
@@ -258,8 +306,8 @@ func (s *Service) CreateShift(ctx context.Context, companyID, accountID uuid.UUI
 func (s *Service) ShiftByID(ctx context.Context, companyID, shiftID uuid.UUID) (Shift, error) {
 	var sh Shift
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id, name, to_char(start_time,'HH24:MI'), to_char(end_time,'HH24:MI'), break_minutes, late_tolerance_minutes, crosses_midnight, is_active, created_at FROM shifts WHERE company_id = $1 AND id = $2`, companyID, shiftID).
-			Scan(&sh.ID, &sh.Name, &sh.StartTime, &sh.EndTime, &sh.BreakMinutes, &sh.LateToleranceMinutes, &sh.CrossesMidnight, &sh.IsActive, &sh.CreatedAt)
+		return tx.QueryRow(ctx, `SELECT `+shiftCols+` FROM shifts WHERE company_id = $1 AND id = $2`, companyID, shiftID).
+			Scan(shiftDest(&sh)...)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Shift{}, ErrNotFound

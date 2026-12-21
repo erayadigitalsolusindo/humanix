@@ -1,4 +1,5 @@
 import '../../core/network/api_client.dart';
+import '../../core/session.dart';
 import '../../core/storage/token_store.dart';
 
 class AuthRepository {
@@ -10,16 +11,9 @@ class AuthRepository {
 
   Future<Map<String, dynamic>> login(String email, String password) async {
     final data = _asMap(
-      await _api.post(
-        '/api/v1/auth/login',
-        body: {'email': email, 'password': password},
-        auth: false,
-      ),
+      await _api.post('/api/v1/auth/login', body: {'email': email, 'password': password}, auth: false),
     );
-    await TokenStore.saveTokens(
-      data['access_token'] as String?,
-      data['refresh_token'] as String?,
-    );
+    await TokenStore.saveTokens(data['access_token'] as String?, data['refresh_token'] as String?);
     return loadMe();
   }
 
@@ -31,6 +25,7 @@ class AuthRepository {
       email: account['email'] as String?,
       roleName: me['role'] as String?,
     );
+    Session.permissions = ((me['permissions'] as List?) ?? const []).map((e) => '$e').toList();
     return me;
   }
 
@@ -55,5 +50,6 @@ class AuthRepository {
       }
     }
     await TokenStore.clear();
+    Session.reset();
   }
 }

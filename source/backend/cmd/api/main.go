@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"eraya-hr/backend/internal/announcement"
+	"eraya-hr/backend/internal/approval"
 	"eraya-hr/backend/internal/attendance"
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/config"
@@ -23,6 +25,7 @@ import (
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/directory"
 	"eraya-hr/backend/internal/employee"
+	"eraya-hr/backend/internal/extapi"
 	"eraya-hr/backend/internal/integration/ias"
 	"eraya-hr/backend/internal/leave"
 	"eraya-hr/backend/internal/notify"
@@ -91,6 +94,7 @@ func run() error {
 	empSvc := employee.New(pool)
 	empH := employee.NewHandler(empSvc, authSvc)
 	attSvc := attendance.New(pool, orgSvc, empSvc)
+	attSvc.SetFaceKey(cfg.SecretKey)
 	attH := attendance.NewHandler(attSvc, authSvc)
 	mailer := notify.NewMailer()
 	leaveSvc := leave.New(pool, empSvc)
@@ -98,6 +102,9 @@ func run() error {
 	leaveH := leave.NewHandler(leaveSvc, authSvc)
 	trackerSvc := tracker.New(pool)
 	trackerH := tracker.NewHandler(trackerSvc, authSvc)
+	approvalH := approval.NewHandler(approval.New(pool), authSvc)
+	announcementH := announcement.NewHandler(announcement.New(pool), authSvc)
+	extH := extapi.NewHandler(extapi.New(pool, cfg.SecretKey), rdb, authSvc, empSvc, attSvc)
 	dashH := dashboard.NewHandler(attSvc, leaveSvc, authSvc)
 	// Koneksi pemilik hanya untuk webhook IAS (tanpa token/tenant); gagal tidak menghentikan API.
 	var ownerPool *pgxpool.Pool
@@ -120,7 +127,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(pool, authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, ready),
+		Handler:           httpx.NewRouter(pool, authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, announcementH.Routes, extH.Routes, ready),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

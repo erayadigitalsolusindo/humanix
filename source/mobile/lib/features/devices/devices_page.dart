@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_client.dart';
+import '../../core/ui/format.dart';
+import '../../core/ui/widgets.dart';
 import '../auth/auth_repository.dart';
 
 class DevicesPage extends StatefulWidget {
@@ -23,10 +25,7 @@ class _DevicesPageState extends State<DevicesPage> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _error = null);
     try {
       final items = await _repo.listSessions();
       if (mounted) setState(() => _sessions = items);
@@ -40,70 +39,58 @@ class _DevicesPageState extends State<DevicesPage> {
   }
 
   Future<void> _revoke(Map<String, dynamic> session) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cabut sesi ini?'),
+        content: const Text('Perangkat tersebut harus masuk lagi untuk memakai Eraya HR.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cabut')),
+        ],
+      ),
+    );
+    if (ok != true) return;
     try {
       await _repo.revokeSession(session['id'] as String);
       await _load();
     } on ApiException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
   String _fmt(Object? iso) {
-    if (iso == null) return '-';
-    final dt = DateTime.tryParse(iso.toString())?.toLocal();
-    if (dt == null) return iso.toString();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(dt.day)}-${two(dt.month)}-${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
-  }
-
-  String _methodLabel(Object? method) {
-    return method == 'eraya' ? 'Eraya SSO' : 'Email & kata sandi';
+    final d = parseLocal(iso);
+    return d == null ? '-' : '${dateShort(d)} ${d.year} ${hm(d)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Daftar Perangkat')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? ListView(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(_error!, style: const TextStyle(color: Color(0xFFEB5757))),
-                      ),
-                    ],
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _sessions.length,
-                    itemBuilder: (context, i) {
-                      final s = _sessions[i];
-                      final current = s['current'] == true;
-                      return Card(
-                        child: ListTile(
-                          leading: Icon(current ? Icons.smartphone : Icons.devices_other),
-                          title: Text(_methodLabel(s['method'])),
-                          subtitle: Text(
-                            'Masuk ${_fmt(s['created_at'])}\nBerlaku sampai ${_fmt(s['expires_at'])}',
-                          ),
-                          isThreeLine: true,
-                          trailing: current
-                              ? const Chip(label: Text('Perangkat ini'))
-                              : TextButton(
-                                  onPressed: () => _revoke(s),
-                                  child: const Text('Cabut'),
-                                ),
-                        ),
-                      );
-                    },
-                  ),
-      ),
+    return SubPage(
+      title: 'Perangkat & Sesi',
+      onRefresh: _load,
+      children: [
+        if (_error != null) Banner2(_error!),
+        if (_loading) const Loading(),
+        for (final (i, s) in _sessions.indexed) ...[
+          if (i > 0) const SizedBox(height: 8),
+          FadeIn(
+            index: i,
+            child: RowCard(
+              padding: const EdgeInsets.all(14),
+              leading: IconTile(
+                s['current'] == true ? Icons.phone_iphone_rounded : Icons.devices_other_rounded,
+                neutral: true,
+              ),
+              title: s['method'] == 'eraya' ? 'Eraya SSO' : 'Email & kata sandi',
+              subtitle: 'Masuk ${_fmt(s['created_at'])}\nBerlaku sampai ${_fmt(s['expires_at'])}',
+              trailing: s['current'] == true
+                  ? const StatusPill(StatusKind.ok, 'Perangkat ini')
+                  : TextButton(onPressed: () => _revoke(s), child: const Text('Cabut')),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

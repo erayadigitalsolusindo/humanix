@@ -39,6 +39,15 @@ dependencies:
   geolocator: ^14.2.0
   image_picker: ^1.2.4
   flutter_secure_storage: ^10.0.0
+  share_plus: ^13.3.1
+  convex_bottom_bar: ^3.2.0
+  camera: ^0.12.2
+  google_mlkit_face_detection: ^1.0.3
+  onnxruntime: ^1.4.1
+  image: ^4.13.1
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:
@@ -61,6 +70,23 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Plus Jakarta Sans (OFL 1.1, lihat assets/fonts/OFL.txt).
+  assets:
+    # SFace (OpenCV Zoo, Apache-2.0; lisensi di assets/models/SFACE_LICENSE)
+    - assets/models/face_recognition_sface_2021dec.onnx
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800
 
   # To add assets to your application, add an assets section, like this:
   # assets:

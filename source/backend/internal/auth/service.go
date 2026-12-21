@@ -109,6 +109,39 @@ func (s *Service) Login(ctx context.Context, email, password string) (TokenPair,
 	}, nil
 }
 
+// Member adalah akun anggota perusahaan yang lolos verifikasi kata sandi (login aplikasi eksternal).
+type Member struct {
+	Account     Account  `json:"account"`
+	Role        string   `json:"role"`
+	Permissions []string `json:"permissions"`
+}
+
+// VerifyMember memeriksa email + kata sandi akun lokal dan keanggotaan di perusahaan, tanpa membuat sesi.
+// Akun bukan anggota → ErrNoAccess.
+func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, password string) (Member, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	var m Member
+	var hash *string
+	var status string
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email, password_hash, status FROM accounts WHERE lower(email) = $1`, email).
+		Scan(&m.Account.ID, &m.Account.Name, &m.Account.Email, &hash, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Member{}, ErrBadCredentials
+	}
+	if err != nil {
+		return Member{}, err
+	}
+	if hash == nil || status != "active" || !crypto.VerifyPassword(*hash, password) {
+		return Member{}, ErrBadCredentials
+	}
+	role, perms, err := s.loadRolePerms(ctx, companyID, m.Account.ID)
+	if err != nil {
+		return Member{}, err
+	}
+	m.Role, m.Permissions = role, Principal{Perms: perms}.PermStrings()
+	return m, nil
+}
+
 // Refresh merotasi refresh token: token lama langsung tidak berlaku.
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (RefreshResult, error) {
 	if refreshToken == "" {
@@ -253,8 +286,35 @@ func (p Principal) PermStrings() []string {
 
 type ctxKey struct{}
 
+type deviceKey struct{}
+
 func WithPrincipal(ctx context.Context, p Principal) context.Context {
 	return context.WithValue(ctx, ctxKey{}, p)
+}
+
+// WithDeviceID menyimpan identitas perangkat (header X-Device-ID) di context untuk ikatan perangkat.
+func WithDeviceID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, deviceKey{}, id)
+}
+
+// DeviceIDFrom membaca identitas perangkat dari context; kosong bila tidak dikirim.
+func DeviceIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(deviceKey{}).(string)
+	return id
+}
+
+// normalizeDeviceID menerima pengenal perangkat 1–128 karakter (huruf, angka, - _ . :).
+func normalizeDeviceID(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 128 {
+		return ""
+	}
+	for _, r := range raw {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' || r == ':') {
+			return ""
+		}
+	}
+	return raw
 }
 
 // From mengambil Principal dari context; ok=false bila request belum diautentikasi.
@@ -307,6 +367,9 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-001", "Sesi tidak valid. Silakan masuk lagi.", nil)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d := normalizeDeviceID(r.Header.Get("X-Device-ID")); d != "" {
+			r = r.WithContext(WithDeviceID(r.Context(), d))
+		}
 		h := r.Header.Get("Authorization")
 		if len(h) < 7 || !strings.EqualFold(h[:7], "Bearer ") {
 			unauthorized(w)

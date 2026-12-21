@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eraya HR Mobile — Ember</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Palet "Ember": arang + bara oranye + krem. Semua warna di sini, ganti di satu tempat. */
+:root{
+  --ink:#0C0C0E;      /* latar terdalam */
+  --coal:#141417;     /* layar */
+  --card:#1C1C21;     /* kartu */
+  --line:#2A2A31;     /* garis halus */
+  --ember:#FF6A1F;    /* aksen utama */
+  --ember-2:#FFB35C;  /* ujung gradien */
+  --ember-soft:rgba(255,106,31,.14);
+  --cream:#F6EFE6;    /* teks utama */
+  --muted:#8E8A94;    /* teks sekunder */
+  --ok:#5BE3A1; --ok-soft:rgba(91,227,161,.13);
+  --warn:#FFC24B; --warn-soft:rgba(255,194,75,.14);
+  --bad:#FF5468;  --bad-soft:rgba(255,84,104,.14);
+  --r:22px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0A0A0B radial-gradient(1200px 600px at 10% -10%,rgba(255,106,31,.18),transparent 60%);color:var(--cream);
+  font-family:"Plus Jakarta Sans",-apple-system,"Segoe UI",sans-serif;min-height:100vh;padding:48px 40px 80px}
+.mono{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- Kanvas ---------- */
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;flex-wrap:wrap;margin-bottom:40px}
+.top h1{font-size:44px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.top h1 em{font-style:normal;background:linear-gradient(90deg,var(--ember),var(--ember-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.top p{color:var(--muted);margin-top:10px;max-width:520px;line-height:1.5}
+.swatches{display:flex;gap:10px}
+.sw{width:74px}
+.sw b{display:block;height:54px;border-radius:14px;border:1px solid #ffffff14}
+.sw span{display:block;font-size:11px;color:var(--muted);margin-top:6px}
+.sw code{font-size:11px;color:var(--cream)}
+.grid{display:flex;flex-wrap:wrap;gap:44px 36px}
+.frame{display:flex;flex-direction:column;gap:12px}
+.frame>label{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+.frame>label b{color:var(--ember);margin-right:6px}
+
+/* ---------- Ponsel ---------- */
+.phone{width:360px;height:760px;background:var(--coal);border-radius:44px;position:relative;overflow:hidden;
+  box-shadow:0 0 0 10px #050506,0 0 0 11px #2a2a30,0 40px 80px -20px #000}
+.status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:13px;font-weight:700;position:relative;z-index:3}
+.status .dots{display:flex;gap:5px;align-items:center}
+.status .dots i{width:16px;height:9px;border:1.5px solid currentColor;border-radius:3px;display:block;position:relative}
+.status .dots i::after{content:"";position:absolute;inset:1px;right:4px;background:currentColor;border-radius:1px}
+.body{position:absolute;top:44px;bottom:0;left:0;right:0;overflow:hidden;padding:6px 18px 110px}
+.hdr{display:flex;align-items:center;justify-content:space-between;margin:8px 2px 18px}
+.hdr h2{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.iconbtn{width:42px;height:42px;border-radius:14px;background:var(--card);display:grid;place-items:center;border:1px solid var(--line);position:relative;color:var(--cream)}
+.iconbtn .dot{position:absolute;top:9px;right:10px;width:8px;height:8px;border-radius:50%;background:var(--ember);box-shadow:0 0 0 2px var(--card)}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.row{display:flex;align-items:center;gap:12px}
+.sp{flex:1}
+.mut{color:var(--muted)}
+.t-sm{font-size:12px}.t-xs{font-size:11px}
+.tile{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;background:var(--ember-soft);color:var(--ember);flex:none}
+.pill{font-size:11px;font-weight:700;padding:5px 10px;border-radius:99px;white-space:nowrap}
+.p-ok{background:var(--ok-soft);color:var(--ok)}.p-warn{background:var(--warn-soft);color:var(--warn)}.p-bad{background:var(--bad-soft);color:var(--bad)}.p-em{background:var(--ember-soft);color:var(--ember)}
+.sec{font-size:13px;font-weight:700;color:var(--muted);margin:20px 4px 10px;display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.08em}
+.sec a{color:var(--ember);text-transform:none;letter-spacing:0;font-weight:600}
+.list{display:flex;flex-direction:column;gap:8px}
+.btn{height:52px;border-radius:16px;border:0;font:inherit;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;cursor:pointer}
+.btn-em{background:linear-gradient(135deg,var(--ember),#FF8A3A);color:#160800;box-shadow:0 12px 30px -10px rgba(255,106,31,.7)}
+.btn-ghost{background:transparent;border:1px solid var(--line);color:var(--cream)}
+
+/* Nav bawah melayang dengan tombol absen di tengah */
+.nav{position:absolute;left:14px;right:14px;bottom:22px;height:68px;background:rgba(28,28,33,.86);backdrop-filter:blur(16px);
+  border:1px solid var(--line);border-radius:24px;display:flex;align-items:center;justify-content:space-around;padding:0 6px;z-index:5}
+.nav a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;font-weight:600;color:var(--muted);width:56px}
+.nav a.on{color:var(--cream)}
+.nav a.on svg{color:var(--ember)}
+.nav .fab{width:58px;height:58px;border-radius:20px;margin-top:-30px;background:linear-gradient(135deg,var(--ember),var(--ember-2));
+  display:grid;place-items:center;color:#160800;box-shadow:0 10px 30px -6px rgba(255,106,31,.8),0 0 0 6px var(--coal)}
+.nav .fab svg{width:26px;height:26px;stroke-width:2.2}
+
+/* ---------- Beranda ---------- */
+.hero{margin:-6px -18px 0;padding:6px 22px 26px;position:relative;
+  background:radial-gradient(420px 260px at 90% -20%,rgba(255,106,31,.55),transparent 65%),radial-gradient(300px 200px at -10% 30%,rgba(255,179,92,.12),transparent 70%)}
+.avatar{width:44px;height:44px;border-radius:15px;background:linear-gradient(135deg,#3a2a22,#1f1a18);border:1px solid #ffffff1a;display:grid;place-items:center;font-weight:800;color:var(--ember-2)}
+.clock{font-size:64px;font-weight:700;letter-spacing:-.04em;line-height:1;margin-top:22px}
+.clock small{font-size:22px;color:var(--muted);margin-left:4px}
+.shift{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:7px 11px;border-radius:12px;background:#ffffff0d;border:1px solid #ffffff12}
+.chip svg{width:14px;height:14px}
+.slide{margin-top:20px;height:64px;border-radius:20px;background:#ffffff0a;border:1px solid #ffffff14;position:relative;display:flex;align-items:center;padding:6px}
+.slide .knob{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,var(--ember),var(--ember-2));display:grid;place-items:center;color:#160800;box-shadow:0 8px 24px -6px rgba(255,106,31,.9)}
+.slide .knob svg{width:24px;height:24px;stroke-width:2.2}
+.slide span{position:absolute;left:0;right:0;text-align:center;font-weight:700;font-size:14px;pointer-events:none;
+  background:linear-gradient(90deg,#ffffff40,#fff,#ffffff40);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 2.4s linear infinite}
+@keyframes shine{from{background-position:200% 0}to{background-position:-200% 0}}
+.stats{display:grid;grid-template-columns:1.7fr 1fr;gap:10px;margin-top:4px}
+.ring{width:66px;height:66px;position:relative;flex:none}
+.ring svg{width:66px;height:66px;transform:rotate(-90deg)}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:15px}
+.mini{display:flex;flex-direction:column;gap:10px}
+.mini .card{padding:12px 14px;display:flex;align-items:baseline;gap:6px}
+.mini .card b{font-size:22px}
+.announce{margin-top:10px;background:linear-gradient(120deg,#2a1608,#1C1C21 70%);border-color:#4a2a14}
+
+/* ---------- Kamera absen ---------- */
+.cam{position:absolute;inset:0;background:radial-gradient(240px 300px at 50% 40%,#3b302b,#0d0b0a 75%)}
+.cam .face{position:absolute;left:50%;top:150px;width:220px;height:290px;transform:translateX(-50%);border-radius:50%;
+  border:3px solid var(--ember);box-shadow:0 0 0 2000px rgba(8,8,9,.62),0 0 40px rgba(255,106,31,.5)}
+.cam .face::after{content:"";position:absolute;left:8%;right:8%;height:2px;top:30%;background:linear-gradient(90deg,transparent,var(--ember-2),transparent);animation:scan 2.2s ease-in-out infinite alternate}
+@keyframes scan{to{top:72%}}
+.cam .silhouette{position:absolute;left:50%;top:190px;transform:translateX(-50%);width:150px;height:220px;border-radius:50% 50% 45% 45%;background:radial-gradient(circle at 50% 35%,#7a6458,#3c2f29 70%);opacity:.55}
+.camtop{position:absolute;top:56px;left:18px;right:18px;display:flex;justify-content:space-between;z-index:2}
+.cambottom{position:absolute;left:18px;right:18px;bottom:30px;z-index:2}
+.checks{display:flex;flex-direction:column;gap:8px;margin-bottom:22px}
+.checks .card{background:rgba(28,28,33,.8);backdrop-filter:blur(10px);padding:12px 14px}
+.shutter{width:78px;height:78px;border-radius:50%;border:4px solid var(--cream);display:grid;place-items:center;margin:0 auto}
+.shutter i{width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,var(--ember),var(--ember-2));display:block}
+
+/* ---------- Kehadiran ---------- */
+.month{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:12px}
+.month span{font-size:10px;text-align:center;color:var(--muted);font-weight:700}
+.month i{aspect-ratio:1;border-radius:10px;font-style:normal;font-size:12px;font-weight:600;display:grid;place-items:center;background:#ffffff08}
+.d-ok{background:var(--ok-soft)!important;color:var(--ok)}
+.d-late{background:var(--warn-soft)!important;color:var(--warn)}
+.d-off{background:var(--bad-soft)!important;color:var(--bad)}
+.d-leave{background:var(--ember-soft)!important;color:var(--ember)}
+.d-today{background:var(--cream)!important;color:var(--ink)}
+.d-x{opacity:.35}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:11px;color:var(--muted)}
+.legend b{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:5px}
+.tl{position:relative;padding-left:18px}
+.tl::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;background:var(--line)}
+.tl .card{position:relative}
+.tl .card::before{content:"";position:absolute;left:-18px;top:20px;width:12px;height:12px;border-radius:50%;background:var(--coal);border:2px solid var(--ember)}
+
+/* ---------- Pengajuan ---------- */
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px;gap:4px}
+.seg a{flex:1;text-align:center;padding:9px 0;border-radius:12px;font-size:13px;font-weight:700;color:var(--muted)}
+.seg a.on{background:var(--cream);color:var(--ink)}
+.req{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.req .card{padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:9px;font-size:12px;font-weight:700;text-align:center}
+.req .card:first-child{background:linear-gradient(150deg,var(--ember),#c94a0d);border-color:transparent;color:#160800}
+.req .card:first-child .tile{background:#00000026;color:#160800}
+.steps{display:flex;align-items:center;gap:4px;margin-top:12px}
+.steps i{height:4px;flex:1;border-radius:4px;background:var(--line)}
+.steps i.on{background:var(--ember)}
+.steps i.ok{background:var(--ok)}
+
+/* ---------- Persetujuan ---------- */
+.appr{padding:0;overflow:hidden}
+.appr .top-part{padding:16px}
+.appr .acts{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}
+.appr .acts a{padding:13px;text-align:center;font-weight:700;font-size:14px;display:flex;justify-content:center;gap:6px;align-items:center}
+.appr .acts a+a{border-left:1px solid var(--line)}
+.who{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.kv{display:flex;gap:16px;margin-top:12px;font-size:12px}
+.kv div b{display:block;font-size:14px;margin-top:2px;color:var(--cream)}
+
+/* ---------- Slip gaji ---------- */
+.payhero{border-radius:28px;padding:22px;position:relative;overflow:hidden;
+  background:linear-gradient(140deg,#FF7A2E 0%,#FF5A1F 45%,#B83A08 100%);color:#1a0900}
+.payhero::after{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;border:30px solid #ffffff1f}
+.payhero::before{content:"";position:absolute;right:30px;bottom:-90px;width:160px;height:160px;border-radius:50%;background:#00000014}
+.payhero .amt{font-size:36px;font-weight:700;letter-spacing:-.03em;margin:6px 0 2px}
+.payhero .eye{position:absolute;top:20px;right:20px;width:36px;height:36px;border-radius:12px;background:#00000022;display:grid;place-items:center;z-index:2}
+.months{display:flex;gap:8px;margin:16px 0 4px;overflow:hidden}
+.months a{padding:8px 14px;border-radius:12px;font-size:12px;font-weight:700;background:var(--card);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.months a.on{background:var(--cream);color:var(--ink);border-color:var(--cream)}
+.bar{height:10px;border-radius:6px;display:flex;overflow:hidden;gap:3px;margin:14px 0 10px}
+.ln{display:flex;justify-content:space-between;font-size:13px;padding:9px 0;border-bottom:1px dashed var(--line)}
+.ln:last-child{border:0}
+
+/* ---------- Shift ---------- */
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.week a{border-radius:16px;padding:10px 0;text-align:center;background:var(--card);border:1px solid var(--line);font-size:11px;color:var(--muted);font-weight:600}
+.week a b{display:block;font-size:17px;color:var(--cream);margin-top:3px}
+.week a.on{background:var(--ember);border-color:var(--ember);color:#160800}
+.week a.on b{color:#160800}
+.week a u{display:block;width:5px;height:5px;border-radius:50%;margin:6px auto 0;background:var(--ok);text-decoration:none}
+.shiftcard{padding:18px;background:linear-gradient(160deg,#211a16,var(--card));border-color:#3a2a20}
+.timeline{display:flex;align-items:center;gap:10px;margin:18px 0 6px}
+.timeline .track{flex:1;height:6px;border-radius:6px;background:var(--line);position:relative}
+.timeline .track i{position:absolute;left:0;width:38%;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,var(--ember),var(--ember-2))}
+.timeline .track i::after{content:"";position:absolute;right:-6px;top:-4px;width:14px;height:14px;border-radius:50%;background:var(--cream);box-shadow:0 0 0 4px rgba(255,106,31,.35)}
+
+/* ---------- Akun ---------- */
+.prof{text-align:center;padding:22px 16px 18px}
+.prof .avatar{width:76px;height:76px;border-radius:26px;margin:0 auto 12px;font-size:26px;box-shadow:0 0 0 3px var(--coal),0 0 0 5px var(--ember)}
+.menu .row{padding:14px 2px;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+.menu .row:last-child{border:0}
+.menu .row svg.chev{color:var(--muted);width:16px;height:16px}
+</style>
+</head>
+<body>
+
+<!-- Ikon garis (stroke), dipakai lewat <use> -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="wallet" viewBox="0 0 24 24"><path d="M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-2"/><path d="M21 7h-6a3 3 0 0 0 0 6h6z"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="11" r="3"/><path d="M8 17c1-1.5 2.4-2 4-2s3 .5 4 2"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+  <symbol id="plane" viewBox="0 0 24 24"><path d="M10 14 3 11l1.5-1.5L10 11l4-4-8-4L7.5 1.5 17 5l3-3a1.5 1.5 0 0 1 2 2l-3 3 3.5 9.5L21 18l-4-8-4 4 1.5 5.5L13 21z"/></symbol>
+  <symbol id="moonclock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6"/></symbol>
+  <symbol id="receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+  <symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v1.5M12 16v1.5"/></symbol>
+  <symbol id="fix" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="sick" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/><rect x="3" y="3" width="18" height="18" rx="5"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></symbol>
+  <symbol id="team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 1.5 4.7 4"/></symbol>
+</svg>
+
+<header class="top">
+  <div>
+    <h1>Eraya HR <em>Ember</em></h1>
+    <p>Arah visual baru untuk aplikasi karyawan: latar arang yang tenang, satu aksen oranye bara untuk aksi utama, angka besar dengan digit rata supaya jam, gaji, dan saldo terasa "pasti".</p>
+  </div>
+  <div class="swatches">
+    <div class="sw"><b style="background:#0C0C0E"></b><span>Arang</span><code>#0C0C0E</code></div>
+    <div class="sw"><b style="background:#1C1C21"></b><span>Kartu</span><code>#1C1C21</code></div>
+    <div class="sw"><b style="background:linear-gradient(135deg,#FF6A1F,#FFB35C)"></b><span>Bara</span><code>#FF6A1F</code></div>
+    <div class="sw"><b style="background:#F6EFE6"></b><span>Krem</span><code>#F6EFE6</code></div>
+    <div class="sw"><b style="background:#5BE3A1"></b><span>Sukses</span><code>#5BE3A1</code></div>
+    <div class="sw"><b style="background:#FF5468"></b><span>Bahaya</span><code>#FF5468</code></div>
+  </div>
+</header>
+
+<main class="grid">
+
+<!-- 01 BERANDA -->
+<section class="frame"><label><b>01</b>Beranda</label>
+<div class="phone">
+  <div class="status"><span class="mono">08:42</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="hero">
+      <div class="row">
+        <div class="avatar">RA</div>
+        <div class="sp"><div class="mut t-sm">Selamat pagi ☀</div><div style="font-weight:800;font-size:17px">Rina Anggraini</div></div>
+        <div class="iconbtn"><svg class="i"><use href="#bell"/></svg><span class="dot"></span></div>
+      </div>
+      <div class="clock mono">08:42<small>WIB</small></div>
+      <div class="mut t-sm" style="margin-top:6px">Senin, 21 Desember 2026</div>
+      <div class="shift">
+        <span class="chip"><svg class="i" style="color:var(--ok)"><use href="#pin"/></svg>Kantor Pusat · 35 m</span>
+        <span class="chip"><svg class="i"><use href="#clock"/></svg>08:00 – 17:00</span>
+      </div>
+      <div class="slide"><div class="knob"><svg class="i"><use href="#arrow"/></svg></div><span>Geser untuk absen masuk</span></div>
+    </div>
+    <div class="stats">
+      <div class="card row" style="gap:12px;padding:14px">
+        <div class="ring">
+          <svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="34" stroke="#2A2A31" stroke-width="9" fill="none"/>
+          <circle cx="42" cy="42" r="34" stroke="url(#g)" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="42"/>
+          <defs><linearGradient id="g"><stop offset="0" stop-color="#FF6A1F"/><stop offset="1" stop-color="#FFB35C"/></linearGradient></defs></svg>
+          <b class="mono">32j</b>
+        </div>
+        <div><div class="mut t-xs">Minggu ini</div><div style="font-weight:700;font-size:13px;margin-top:3px">32 / 40 jam</div><div class="t-xs" style="color:var(--ok);margin-top:4px">+2j dari minggu lalu</div></div>
+      </div>
+      <div class="mini">
+        <div class="card"><b class="mono">8</b><span class="mut t-xs">hari cuti</span></div>
+        <div class="card"><b class="mono" style="color:var(--warn)">1</b><span class="mut t-xs">kali telat</span></div>
+      </div>
+    </div>
+    <div class="card announce row">
+      <div class="tile"><svg class="i"><use href="#plane"/></svg></div>
+      <div class="sp"><div style="font-weight:700;font-size:14px">Libur bersama Natal</div><div class="mut t-xs" style="margin-top:2px">Kantor tutup Jumat, 25 Desember</div></div>
+      <svg class="i mut"><use href="#chev"/></svg>
+    </div>
+    <div class="sec">Aktivitas <a>Semua</a></div>
+    <div class="list">
+      <div class="card row" style="padding:12px 14px"><div class="tile" style="background:var(--ok-soft);color:var(--ok)"><svg class="i"><use href="#cal"/></svg></div><div class="sp"><div style="font-weight:700;font-size:13px">Cuti tahunan</div><div class="mut t-xs">29 – 30 Des</div></div><span class="pill p-ok">Disetujui</span></div>
+    </div>
+  </div>
+  <nav class="nav">
+    <a class="on"><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a><svg class="i"><use href="#doc"/></svg>Ajukan</a>
+    <a><svg class="i"><use href="#wallet"/></svg>Gaji</a>
+  </nav>
+</div></section>
+
+<!-- 02 ABSEN SELFIE -->
+<section class="frame"><label><b>02</b>Absen Selfie + GPS</label>
+<div class="phone">
+  <div class="cam"><div class="silhouette"></div><div class="face"></div></div>
+  <div class="status"><span class="mono">08:43</span><span class="dots"><i></i></span></div>
+  <div class="camtop">
+    <div class="iconbtn" style="background:#00000066"><svg class="i"><use href="#back"/></svg></div>
+    <span class="chip" style="background:#00000066;align-self:center"><span style="width:7px;height:7px;border-radius:50%;background:var(--bad);display:block"></span>Merekam lokasi</span>
+    <div class="iconbtn" style="background:#00000066"><svg class="i"><use href="#swap"/></svg></div>
+  </div>
+  <div style="position:absolute;top:458px;left:0;right:0;text-align:center;z-index:2">
+    <div style="font-weight:800;font-size:18px">Posisikan wajah di oval</div>
+    <div class="mut t-sm" style="margin-top:4px">Kedipkan mata sekali untuk verifikasi</div>
+  </div>
+  <div class="cambottom">
+    <div class="checks">
+      <div class="card row"><svg class="i" style="color:var(--ok)"><use href="#pin"/></svg><div class="sp t-sm" style="font-weight:600">Dalam radius Kantor Pusat</div><span class="mono t-xs" style="color:var(--ok)">35 m</span></div>
+      <div class="card row"><svg class="i" style="color:var(--ember)"><use href="#shield"/></svg><div class="sp t-sm" style="font-weight:600">Cek keaslian wajah…</div><span class="mono t-xs" style="color:var(--ember)">72%</span></div>
+    </div>
+    <div class="shutter"><i></i></div>
+  </div>
+</div></section>
+
+<!-- 03 KEHADIRAN -->
+<section class="frame"><label><b>03</b>Kehadiran</label>
+<div class="phone">
+  <div class="status"><span class="mono">09:10</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="hdr"><h2>Kehadiran</h2><div class="iconbtn"><svg class="i"><use href="#fix"/></svg></div></div>
+    <div class="card">
+      <div class="row"><b style="font-size:15px">Desember 2026</b><span class="sp"></span><svg class="i mut"><use href="#back"/></svg><svg class="i"><use href="#chev"/></svg></div>
+      <div class="month">
+        <span>S</span><span>S</span><span>R</span><span>K</span><span>J</span><span>S</span><span>M</span>
+        <i class="d-x"></i><i class="d-ok">1</i><i class="d-ok">2</i><i class="d-ok">3</i><i class="d-late">4</i><i class="d-x">5</i><i class="d-x">6</i>
+        <i class="d-ok">7</i><i class="d-ok">8</i><i class="d-ok">9</i><i class="d-off">10</i><i class="d-ok">11</i><i class="d-x">12</i><i class="d-x">13</i>
+        <i class="d-ok">14</i><i class="d-ok">15</i><i class="d-ok">16</i><i class="d-ok">17</i><i class="d-ok">18</i><i class="d-x">19</i><i class="d-x">20</i>
+        <i class="d-today">21</i><i>22</i><i>23</i><i>24</i><i class="d-leave">25</i><i class="d-x">26</i><i class="d-x">27</i>
+        <i>28</i><i class="d-leave">29</i><i class="d-leave">30</i><i>31</i><i class="d-x"></i><i class="d-x"></i><i class="d-x"></i>
+      </div>
+      <div class="legend"><span><b style="background:var(--ok)"></b>Hadir 14</span><span><b style="background:var(--warn)"></b>Telat 1</span><span><b style="background:var(--bad)"></b>Alpa 1</span><span><b style="background:var(--ember)"></b>Cuti/Libur</span></div>
+    </div>
+    <div class="sec">Jumat, 18 Des</div>
+    <div class="tl list">
+      <div class="card row" style="padding:12px 14px"><div class="sp"><div style="font-weight:700;font-size:13px">Absen masuk</div><div class="mut t-xs">Kantor Pusat · selfie ✓</div></div><b class="mono" style="font-size:15px">07:54</b></div>
+      <div class="card row" style="padding:12px 14px"><div class="sp"><div style="font-weight:700;font-size:13px">Absen pulang</div><div class="mut t-xs">Kantor Pusat · selfie ✓</div></div><b class="mono" style="font-size:15px">17:04</b></div>
+    </div>
+  </div>
+  <nav class="nav">
+    <a><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a class="on"><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a><svg class="i"><use href="#doc"/></svg>Ajukan</a>
+    <a><svg class="i"><use href="#wallet"/></svg>Gaji</a>
+  </nav>
+</div></section>
+
+<!-- 04 PENGAJUAN -->
+<section class="frame"><label><b>04</b>Pengajuan Saya</label>
+<div class="phone">
+  <div class="status"><span class="mono">09:12</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="hdr"><h2>Pengajuan</h2><div class="iconbtn"><svg class="i"><use href="#bell"/></svg></div></div>
+    <div class="req">
+      <div class="card"><div class="tile"><svg class="i"><use href="#plane"/></svg></div>Cuti</div>
+      <div class="card"><div class="tile"><svg class="i"><use href="#sick"/></svg></div>Izin / Sakit</div>
+      <div class="card"><div class="tile"><svg class="i"><use href="#moonclock"/></svg></div>Lembur</div>
+      <div class="card"><div class="tile"><svg class="i"><use href="#receipt"/></svg></div>Reimburse</div>
+      <div class="card"><div class="tile"><svg class="i"><use href="#coin"/></svg></div>Kasbon</div>
+      <div class="card"><div class="tile"><svg class="i"><use href="#fix"/></svg></div>Koreksi</div>
+    </div>
+    <div style="margin-top:18px" class="seg"><a class="on">Berjalan</a><a>Selesai</a><a>Ditolak</a></div>
+    <div class="list" style="margin-top:12px">
+      <div class="card">
+        <div class="row"><div class="tile"><svg class="i"><use href="#moonclock"/></svg></div><div class="sp"><div style="font-weight:700;font-size:14px">Lembur 3 jam</div><div class="mut t-xs">Sabtu, 19 Des · 17:00–20:00</div></div><span class="pill p-warn">Tahap 2/3</span></div>
+        <div class="steps"><i class="ok"></i><i class="on"></i><i></i></div>
+        <div class="row t-xs mut" style="margin-top:8px"><span>Atasan ✓</span><span class="sp"></span><span style="color:var(--ember)">Menunggu HR</span><span class="sp"></span><span>Direktur</span></div>
+      </div>
+      <div class="card">
+        <div class="row"><div class="tile"><svg class="i"><use href="#receipt"/></svg></div><div class="sp"><div style="font-weight:700;font-size:14px">Bensin dinas</div><div class="mut t-xs">Rp 185.000 · 1 struk</div></div><span class="pill p-em">Baru</span></div>
+        <div class="steps"><i class="on"></i><i></i></div>
+      </div>
+    </div>
+  </div>
+  <nav class="nav">
+    <a><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a class="on"><svg class="i"><use href="#doc"/></svg>Ajukan</a>
+    <a><svg class="i"><use href="#wallet"/></svg>Gaji</a>
+  </nav>
+</div></section>
+
+<!-- 05 SLIP GAJI -->
+<section class="frame"><label><b>05</b>Slip Gaji</label>
+<div class="phone">
+  <div class="status"><span class="mono">10:01</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="hdr"><h2>Slip Gaji</h2><div class="iconbtn"><svg class="i"><use href="#down"/></svg></div></div>
+    <div class="payhero">
+      <div class="eye"><svg class="i"><use href="#eye"/></svg></div>
+      <div style="font-size:12px;font-weight:700;opacity:.75;position:relative;z-index:1">GAJI BERSIH · NOV 2026</div>
+      <div class="amt mono" style="position:relative;z-index:1">Rp 8.742.500</div>
+      <div style="font-size:12px;font-weight:600;opacity:.75;position:relative;z-index:1">Ditransfer 25 Nov · BCA ••4821</div>
+    </div>
+    <div class="months"><a>Agu</a><a>Sep</a><a>Okt</a><a class="on">Nov 2026</a><a>Des</a></div>
+    <div class="card" style="margin-top:12px">
+      <div class="row t-sm"><b>Komposisi</b><span class="sp"></span><span class="mut mono">Bruto Rp 10,25 jt</span></div>
+      <div class="bar"><i style="flex:85;background:var(--ember)"></i><i style="flex:6;background:var(--ember-2)"></i><i style="flex:5;background:var(--bad)"></i><i style="flex:4;background:#6E6A75"></i></div>
+      <div class="ln"><span class="mut">Gaji pokok</span><b class="mono">8.500.000</b></div>
+      <div class="ln"><span class="mut">Tunjangan & lembur</span><b class="mono">1.750.000</b></div>
+      <div class="ln"><span class="mut">PPh 21 (TER)</span><b class="mono" style="color:var(--bad)">−512.500</b></div>
+      <div class="ln"><span class="mut">BPJS karyawan</span><b class="mono" style="color:var(--bad)">−400.000</b></div>
+      <div class="ln"><span class="mut">Cicilan kasbon</span><b class="mono" style="color:var(--bad)">−595.000</b></div>
+    </div>
+    <div class="card row" style="margin-top:10px;padding:12px 14px">
+      <div class="tile" style="background:var(--ok-soft);color:var(--ok)"><svg class="i"><use href="#shield"/></svg></div>
+      <div class="sp t-sm"><b>BPJS dibayar perusahaan</b><div class="mut t-xs">Tidak memotong gaji</div></div><b class="mono t-sm">Rp 1,02 jt</b>
+    </div>
+  </div>
+  <nav class="nav">
+    <a><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a><svg class="i"><use href="#doc"/></svg>Ajukan</a>
+    <a class="on"><svg class="i"><use href="#wallet"/></svg>Gaji</a>
+  </nav>
+</div></section>
+
+<!-- 06 PERSETUJUAN ATASAN -->
+<section class="frame"><label><b>06</b>Persetujuan Atasan</label>
+<div class="phone">
+  <div class="status"><span class="mono">10:15</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="hdr"><div><div class="mut t-xs" style="font-weight:700;letter-spacing:.08em">MODE ATASAN</div><h2>Persetujuan <span class="mono" style="color:var(--ember)">5</span></h2></div><div class="iconbtn"><svg class="i"><use href="#team"/></svg></div></div>
+    <div class="seg"><a class="on">Semua</a><a>Cuti</a><a>Lembur</a><a>Biaya</a></div>
+    <div class="list" style="margin-top:12px">
+      <div class="card appr">
+        <div class="top-part">
+          <div class="row"><div class="who" style="background:#2b2340;color:#B9A6FF">DS</div><div class="sp"><div style="font-weight:700;font-size:14px">Dimas Saputra</div><div class="mut t-xs">Cuti tahunan · 2 jam lalu</div></div><span class="pill p-em">Cuti</span></div>
+          <div class="kv mut"><div>Tanggal<b>28 – 31 Des</b></div><div>Durasi<b>4 hari</b></div><div>Sisa<b>6 hari</b></div></div>
+        </div>
+        <div class="acts"><a style="color:var(--bad)"><svg class="i"><use href="#x"/></svg>Tolak</a><a style="color:var(--ok)"><svg class="i"><use href="#check"/></svg>Setujui</a></div>
+      </div>
+      <div class="card appr">
+        <div class="top-part">
+          <div class="row"><div class="who" style="background:#1d3328;color:var(--ok)">SW</div><div class="sp"><div style="font-weight:700;font-size:14px">Sari Wulandari</div><div class="mut t-xs">Reimbursement · kemarin</div></div><span class="pill p-warn">Biaya</span></div>
+          <div class="kv mut"><div>Nominal<b class="mono">Rp 420.000</b></div><div>Lampiran<b>2 struk</b></div></div>
+        </div>
+        <div class="acts"><a style="color:var(--bad)"><svg class="i"><use href="#x"/></svg>Tolak</a><a style="color:var(--ok)"><svg class="i"><use href="#check"/></svg>Setujui</a></div>
+      </div>
+    </div>
+  </div>
+  <nav class="nav">
+    <a><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a class="on"><svg class="i"><use href="#check"/></svg>Setujui</a>
+    <a><svg class="i"><use href="#wallet"/></svg>Gaji</a>
+  </nav>
+</div></section>
+
+<!-- 07 JADWAL SHIFT -->
+<section class="frame"><label><b>07</b>Jadwal Shift</label>
+<div class="phone">
+  <div class="status"><span class="mono">11:30</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="hdr"><h2>Jadwal Shift</h2><div class="iconbtn"><svg class="i"><use href="#cal"/></svg></div></div>
+    <div class="week">
+      <a class="on">Sen<b>21</b><u style="background:#160800"></u></a><a>Sel<b>22</b><u></u></a><a>Rab<b>23</b><u></u></a><a>Kam<b>24</b><u style="background:var(--muted)"></u></a><a>Jum<b>25</b><u style="background:var(--ember)"></u></a><a>Sab<b>26</b></a><a>Min<b>27</b></a>
+    </div>
+    <div class="card shiftcard" style="margin-top:14px">
+      <div class="row"><div class="tile"><svg class="i"><use href="#sun"/></svg></div><div class="sp"><div class="mut t-xs" style="font-weight:700">SHIFT HARI INI</div><div style="font-weight:800;font-size:17px">Pagi · Reguler</div></div><span class="pill p-ok">Berjalan</span></div>
+      <div class="timeline"><span class="mono t-sm">08:00</span><div class="track"><i></i></div><span class="mono t-sm">17:00</span></div>
+      <div class="mut t-xs" style="text-align:center">Istirahat 12:00 – 13:00 · Kantor Pusat</div>
+    </div>
+    <div class="sec">Minggu ini</div>
+    <div class="list">
+      <div class="card row" style="padding:12px 14px"><div class="tile" style="background:#ffffff0a;color:var(--cream)"><svg class="i"><use href="#sun"/></svg></div><div class="sp"><div style="font-weight:700;font-size:13px">Sel – Rab · Pagi</div><div class="mut t-xs">08:00 – 17:00</div></div></div>
+      <div class="card row" style="padding:12px 14px"><div class="tile" style="background:#24243a;color:#A9A6FF"><svg class="i"><use href="#moon"/></svg></div><div class="sp"><div style="font-weight:700;font-size:13px">Kam · Malam</div><div class="mut t-xs">21:00 – 07:00</div></div></div>
+    </div>
+    <button class="btn btn-ghost" style="margin-top:14px"><svg class="i" style="color:var(--ember)"><use href="#swap"/></svg>Tukar shift dengan rekan</button>
+  </div>
+  <nav class="nav">
+    <a><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a class="on"><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a><svg class="i"><use href="#doc"/></svg>Ajukan</a>
+    <a><svg class="i"><use href="#wallet"/></svg>Gaji</a>
+  </nav>
+</div></section>
+
+<!-- 08 AKUN -->
+<section class="frame"><label><b>08</b>Akun</label>
+<div class="phone">
+  <div class="status"><span class="mono">12:00</span><span class="dots"><i></i></span></div>
+  <div class="body">
+    <div class="card prof" style="margin-top:12px;background:radial-gradient(260px 140px at 50% 0%,rgba(255,106,31,.28),transparent 70%),var(--card)">
+      <div class="avatar">RA</div>
+      <div style="font-weight:800;font-size:19px">Rina Anggraini</div>
+      <div class="mut t-sm" style="margin-top:3px">Staf Keuangan · RS Contoh</div>
+      <div class="row" style="justify-content:center;gap:8px;margin-top:12px"><span class="pill p-em mono">NIK 2021-0047</span><span class="pill p-ok">Tetap</span></div>
+    </div>
+    <div class="card menu" style="margin-top:12px;padding:4px 16px">
+      <div class="row"><svg class="i" style="color:var(--ember)"><use href="#user"/></svg><span class="sp">Data pribadi</span><svg class="i chev"><use href="#chev"/></svg></div>
+      <div class="row"><svg class="i" style="color:var(--ember)"><use href="#doc"/></svg><span class="sp">Dokumen & 1721-A1</span><svg class="i chev"><use href="#chev"/></svg></div>
+      <div class="row"><svg class="i" style="color:var(--ember)"><use href="#scan"/></svg><span class="sp">Daftar wajah</span><span class="pill p-warn">Belum</span></div>
+      <div class="row"><svg class="i" style="color:var(--ember)"><use href="#phone"/></svg><span class="sp">Perangkat & sesi</span><span class="mut t-xs mono">2 aktif</span></div>
+    </div>
+    <div class="card menu" style="margin-top:10px;padding:4px 16px">
+      <div class="row" style="color:var(--bad)"><svg class="i"><use href="#out"/></svg><span class="sp">Keluar</span></div>
+    </div>
+    <div class="mut t-xs mono" style="text-align:center;margin-top:16px">Eraya HR · v0.3.0</div>
+  </div>
+  <nav class="nav">
+    <a><svg class="i"><use href="#home"/></svg>Beranda</a>
+    <a><svg class="i"><use href="#cal"/></svg>Hadir</a>
+    <a class="fab"><svg class="i"><use href="#scan"/></svg></a>
+    <a><svg class="i"><use href="#doc"/></svg>Ajukan</a>
+    <a class="on"><svg class="i"><use href="#user"/></svg>Akun</a>
+  </nav>
+</div></section>
+
+</main>
+</body>
+</html>

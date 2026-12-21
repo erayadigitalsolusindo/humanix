@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Penyimpan token dan profil singkat di penyimpanan terenkripsi perangkat
@@ -10,12 +12,15 @@ class TokenStore {
   static const _kName = 'eraya_hr.account_name';
   static const _kEmail = 'eraya_hr.account_email';
   static const _kRole = 'eraya_hr.role';
+  // Identitas perangkat tetap (tidak dihapus saat logout) untuk ikatan satu perangkat per karyawan.
+  static const _kDevice = 'eraya_hr.device_id';
 
   static String? accessToken;
   static String? refreshToken;
   static String? accountName;
   static String? accountEmail;
   static String? role;
+  static String? deviceId;
 
   /// Muat sesi tersimpan saat aplikasi dibuka.
   static Future<void> load() async {
@@ -24,6 +29,21 @@ class TokenStore {
     accountName = await _storage.read(key: _kName);
     accountEmail = await _storage.read(key: _kEmail);
     role = await _storage.read(key: _kRole);
+    deviceId = await _storage.read(key: _kDevice);
+    if (deviceId == null || deviceId!.isEmpty) {
+      deviceId = _newDeviceId();
+      await _storage.write(key: _kDevice, value: deviceId);
+    }
+  }
+
+  /// UUID v4 acak untuk pengenal perangkat (header X-Device-ID).
+  static String _newDeviceId() {
+    final rnd = Random.secure();
+    final b = List<int>.generate(16, (_) => rnd.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    final hex = b.map((e) => e.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
   /// Simpan token akses + refresh (mis. setelah login).
@@ -67,7 +87,11 @@ class TokenStore {
     accountName = null;
     accountEmail = null;
     role = null;
-    await _storage.deleteAll();
+    // Hapus kunci sesi saja; pilihan tema tetap tersimpan.
+    // Antrian presensi offline (berisi selfie) ikut dihapus agar tidak terkirim atas nama akun lain.
+    for (final k in [_kAccess, _kRefresh, _kName, _kEmail, _kRole, 'eraya_hr.att_queue', 'eraya_hr.att_today']) {
+      await _storage.delete(key: k);
+    }
   }
 
   static bool get hasSession => accessToken != null && accessToken!.isNotEmpty;

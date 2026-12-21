@@ -91,7 +91,7 @@ paths:
           in: query
           schema: { type: string }
       responses:
-        "302": { description: Redirect ke web (#access_token, #refresh_token, #expires_in) atau /login?sso_error=... }
+        "302": { description: "Redirect ke web (#access_token, #refresh_token, #expires_in) atau /login?sso_error=..." }
   /api/v1/auth/me:
     get:
       summary: Profil akun, perusahaan aktif, peran, dan izin
@@ -180,6 +180,46 @@ paths:
       responses:
         "200": { description: Daftar anggota }
         "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: "Tambah anggota perusahaan aktif (izin members:create). Email yang sudah punya akun hanya ditambah keanggotaannya (nama & kata sandi lama tetap). Peran owner ditolak. Karyawan bertautan otomatis lewat email yang sama."
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                name: { type: string, description: "Wajib bila akun baru" }
+                password: { type: string, minLength: 8, description: "Kata sandi awal; wajib bila akun baru" }
+                role: { type: string, description: "Nama peran milik perusahaan (bukan owner)", example: employee }
+      responses:
+        "201": { description: "Member {account_id, name, email, role_id, role, joined_at}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/members/{account_id}/role:
+    put:
+      summary: "Ubah peran anggota (izin members:edit). Tidak boleh untuk diri sendiri (HR-DIR-004), anggota owner, atau menjadikan owner (HR-DIR-003)."
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: account_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, example: manager }
+      responses:
+        "200": { description: Member }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/integration/ias:
     get:
       summary: Status kredensial IAS perusahaan (tanpa secret) — settings:view
@@ -226,12 +266,16 @@ paths:
   /api/v1/departments:
     get: { summary: "Daftar departemen (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: "Buat departemen (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  /api/v1/departments/{id}/work-anywhere:
+    put: { summary: "Izinkan/cabut presensi bebas lokasi (WFH) untuk seluruh departemen (organization:edit)", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [work_anywhere], properties: { work_anywhere: { type: boolean } } } } } }, responses: { "200": { description: Departemen }, "404": { description: Tidak ditemukan } } }
   /api/v1/positions:
     get: { summary: "Daftar jabatan (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: "Buat jabatan (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/shifts:
     get: { summary: "Daftar shift (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
-    post: { summary: "Buat shift (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+    post: { summary: "Buat shift (organization:edit); work_days ISO 1=Senin..7=Minggu, kosong = Senin–Jumat", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, start_time, end_time], properties: { name: { type: string }, start_time: { type: string, example: "08:00" }, end_time: { type: string, example: "16:00" }, break_minutes: { type: integer }, late_tolerance_minutes: { type: integer }, work_days: { type: array, items: { type: integer, minimum: 1, maximum: 7 } } } } } } }, responses: { "201": { description: "Shift (memuat work_days)" } } }
+  /api/v1/shifts/{id}/work-days:
+    put: { summary: "Ubah hari kerja shift (organization:edit); dipakai kalender ESS dan potongan alpa payroll", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [work_days], properties: { work_days: { type: array, items: { type: integer, minimum: 1, maximum: 7 } } } } } } }, responses: { "200": { description: Shift }, "404": { description: Tidak ditemukan } } }
   /api/v1/holidays:
     get: { summary: "Daftar hari libur (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: "Buat hari libur (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
@@ -264,11 +308,26 @@ paths:
     get: { summary: "Detail karyawan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Karyawan } } }
     put: { summary: "Ubah karyawan (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: Diubah } } }
     delete: { summary: "Nonaktifkan karyawan (employees:delete)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/employees/{id}/work-anywhere:
+    put: { summary: "Izinkan/cabut presensi bebas lokasi (WFH) untuk karyawan (employees:edit); efektif = karyawan ATAU departemennya", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [work_anywhere], properties: { work_anywhere: { type: boolean } } } } } }, responses: { "200": { description: Karyawan }, "404": { description: Tidak ditemukan } } }
+  /api/v1/employees/{id}/bank:
+    put:
+      summary: "Ubah rekening bank karyawan untuk ekspor transfer gaji (employees:edit); string kosong menghapus isian"
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { bank_name: { type: string, maxLength: 80 }, bank_account_no: { type: string, maxLength: 40 }, bank_account_name: { type: string, maxLength: 150 } } }
+      responses:
+        "200": { description: Karyawan dengan rekening terbaru }
+        "404": { description: Karyawan tidak ditemukan }
+        "422": { description: Isian terlalu panjang }
   /api/v1/employees/{id}/contracts:
     get: { summary: "Daftar kontrak karyawan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: "Tambah kontrak (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/mobile/v1/attendance/today:
-    get: { summary: "Jadwal, lokasi geofence, dan catatan presensi hari ini (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{date, shift, record, locations}" } } }
+    get: { summary: "Jadwal, lokasi geofence, dan catatan presensi hari ini (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{date, shift, record, locations, work_anywhere} — work_anywhere = boleh presensi di luar radius (WFH)" } } }
   /api/mobile/v1/attendance/check-in:
     post:
       summary: "Presensi masuk mobile: GPS + selfie, validasi geofence & keterlambatan (attendance:create)"
@@ -277,11 +336,11 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [latitude, longitude, selfie], properties: { latitude: { type: number }, longitude: { type: number }, accuracy_m: { type: number }, selfie: { type: string, description: "data URL gambar" }, note: { type: string } } }
+            schema: { type: object, required: [latitude, longitude, selfie], properties: { latitude: { type: number }, longitude: { type: number }, accuracy_m: { type: number }, selfie: { type: string, description: "data URL gambar" }, note: { type: string }, captured_at: { type: string, format: date-time, description: "Waktu rekam presensi offline (maks 24 jam lalu); source = mobile_offline" }, face_embedding: { type: array, items: { type: number }, minItems: 128, maxItems: 128, description: "Embedding SFace dari wajah yang lolos liveness; wajib bila karyawan sudah daftar wajah (cosine >= 0,363)" }, is_mocked: { type: boolean, description: "Lokasi palsu terdeteksi di HP; true = ditolak HR-ATT-008" } } }
       responses:
         "201": { description: Catatan presensi masuk }
         "409": { description: Sudah presensi masuk hari ini }
-        "422": { description: Di luar radius geofence (HR-ATT-003) }
+        "422": { description: "Di luar radius geofence (HR-ATT-003), lokasi palsu (HR-ATT-008), embedding wajah kosong padahal sudah daftar (HR-ATT-009), wajah tidak cocok (HR-ATT-010), wajah wajib tapi belum daftar (HR-ATT-012), perangkat tidak terdaftar (HR-ATT-013). Header X-Device-ID: presensi pertama mengikat karyawan ke perangkat itu; perangkat lain ditolak sampai HR mereset ikatan (DELETE /api/v1/employees/{id}/device)." }
   /api/mobile/v1/attendance/check-out:
     post:
       summary: "Presensi pulang mobile: GPS + selfie, hitung durasi kerja & pulang cepat (attendance:create)"
@@ -290,17 +349,65 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [latitude, longitude, selfie], properties: { latitude: { type: number }, longitude: { type: number }, accuracy_m: { type: number }, selfie: { type: string } } }
-      responses: { "200": { description: Catatan presensi pulang }, "409": { description: Belum presensi masuk / sudah pulang }, "422": { description: Di luar radius geofence } }
+            schema: { type: object, required: [latitude, longitude, selfie], properties: { latitude: { type: number }, longitude: { type: number }, accuracy_m: { type: number }, selfie: { type: string }, captured_at: { type: string, format: date-time, description: "Waktu rekam presensi offline" } } }
+      responses: { "200": { description: Catatan presensi pulang }, "409": { description: Belum presensi masuk / sudah pulang }, "422": { description: "Di luar radius geofence, perangkat tidak terdaftar (HR-ATT-013; header X-Device-ID harus sama dengan perangkat terikat)" } }
+  /api/mobile/v1/attendance/break-start:
+    post:
+      summary: "Mulai istirahat di antara presensi masuk & pulang (attendance:create); satu istirahat terbuka per karyawan"
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, enum: [ibadah, makan, pribadi, lainnya] }, note: { type: string, maxLength: 200 } } } } } }
+      responses: { "201": { description: "Break {id, date, reason, note, started_at}" }, "409": { description: "Belum presensi masuk / sudah pulang (HR-ATT-002) atau sedang istirahat (HR-ATT-006)" } }
+  /api/mobile/v1/attendance/break-end:
+    post:
+      summary: "Selesai istirahat (attendance:create). Presensi pulang juga menutup istirahat yang terbuka."
+      security: [{ bearerAuth: [] }]
+      responses: { "200": { description: "Break" }, "409": { description: "Tidak sedang istirahat (HR-ATT-007)" } }
   /api/mobile/v1/me/attendance:
-    get: { summary: "Riwayat presensi milik akun (attendance:view)", security: [{ bearerAuth: [] }], parameters: [{ name: month, in: query, schema: { type: string, example: "2026-12" } }], responses: { "200": { description: "{items}" } } }
+    get: { summary: "Riwayat presensi milik akun (attendance:view): ?from=&to= (maks 92 hari) atau ?month=YYYY-MM; kosong = 30 hari terakhir", security: [{ bearerAuth: [] }], parameters: [{ name: month, in: query, schema: { type: string, example: "2026-12" } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { "200": { description: "{items}" } } }
+  /api/mobile/v1/attendance/location:
+    post:
+      summary: "Kirim posisi berkala untuk live tracking (attendance:create). Hanya diterima setelah absen masuk dan sebelum pulang; disimpan maks 30 hari."
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, required: [latitude, longitude], properties: { latitude: { type: number }, longitude: { type: number }, accuracy_m: { type: number }, is_mocked: { type: boolean, description: "true = ditolak HR-ATT-008" } } } } } }
+      responses:
+        "204": { description: Tersimpan }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: Belum absen masuk / sudah pulang (HR-ATT-002) }
+        "422": { $ref: "#/components/responses/Error", description: "Lokasi palsu (HR-ATT-008) atau perangkat tidak terdaftar (HR-ATT-013; header X-Device-ID)" }
+  /api/v1/attendance-settings:
+    get: { summary: "Pengaturan presensi perusahaan {face_required, face_threshold} (attendance:view); default face_required=false, face_threshold=0.363", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+    put:
+      summary: "Ubah pengaturan presensi (attendance:edit). face_required=true: karyawan tanpa templat wajah ditolak HR-ATT-012. face_threshold: ambang cosine SFace 0,2–0,9."
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, required: [face_required, face_threshold], properties: { face_required: { type: boolean }, face_threshold: { type: number, minimum: 0.2, maximum: 0.9 } } } } } }
+      responses:
+        "200": { description: Pengaturan tersimpan }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/mobile/v1/me/face:
+    get: { summary: "Status daftar wajah milik sendiri {enrolled, consent_at, updated_at}", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+    put:
+      summary: "Daftar/ganti wajah sendiri: embedding SFace 128 angka (rata-rata 3 foto setelah liveness) + persetujuan biometrik. Disimpan terenkripsi AES-256-GCM; foto tidak dikirim."
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, required: [embedding, consent], properties: { embedding: { type: array, items: { type: number }, minItems: 128, maxItems: 128 }, consent: { type: boolean } } } } } }
+      responses:
+        "204": { description: Tersimpan }
+        "400": { $ref: "#/components/responses/Error", description: "Embedding tidak valid (HR-ATT-001) / tanpa persetujuan (HR-ATT-011)" }
+    delete: { summary: "Hapus templat wajah sendiri (cabut persetujuan)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/face:
+    delete: { summary: "Hapus templat wajah karyawan, mis. saat keluar (employees:edit); tersedia juga sebagai tombol Hapus di web /employees", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance/faces:
+    get: { summary: "Daftar karyawan yang punya templat wajah aktif {items: [{employee_id, consent_at, updated_at}]}; tanpa data biometrik (employees:view). Dipakai layar /employees untuk menghapus wajah.", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+  /api/v1/employees/{id}/device:
+    delete: { summary: "Reset ikatan perangkat karyawan (HR-ATT-04) agar bisa presensi dari perangkat baru (employees:edit)", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance/live:
+    get: { summary: "Posisi terakhir karyawan yang sedang bekerja (attendance:approve). Item: employee_id, name, department, check_in_at, on_break, latitude, longitude, accuracy_m, captured_at, location_name, distance_m, status = on_site|off_site|stale|no_signal|active", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/attendance:
-    get: { summary: "Rekap kehadiran (attendance:view)", security: [{ bearerAuth: [] }], parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }, { name: employee_id, in: query, schema: { type: string, format: uuid } }, { name: department_id, in: query, schema: { type: string, format: uuid } }], responses: { "200": { description: "{items}" } } }
+    get: { summary: "Rekap kehadiran (attendance:view)", security: [{ bearerAuth: [] }], parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }, { name: employee_id, in: query, schema: { type: string, format: uuid } }, { name: department_id, in: query, schema: { type: string, format: uuid } }], responses: { "200": { description: "{items}; tiap item punya wfh (true = masuk di luar radius karena izin bebas lokasi)" } } }
   /api/v1/attendance-corrections:
-    get: { summary: "Daftar koreksi presensi (attendance:view)", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } }], responses: { "200": { description: "{items}" } } }
+    get: { summary: "Daftar koreksi presensi (attendance:view); tanpa attendance:approve hanya koreksi milik sendiri", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Ajukan koreksi presensi (attendance:edit)", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [employee_id, date, reason], properties: { employee_id: { type: string, format: uuid }, date: { type: string, format: date }, check_in_at: { type: string, format: date-time }, check_out_at: { type: string, format: date-time }, reason: { type: string } } } } } }, responses: { "201": { description: "Dibuat (pending)" } } }
   /api/v1/attendance-corrections/{id}/approve:
-    post: { summary: "Setujui koreksi dan terapkan ke catatan presensi (attendance:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui } } }
+    post: { summary: "Setujui koreksi dan terapkan ke catatan presensi (attendance:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui } } }
   /api/v1/attendance-corrections/{id}/reject:
     post: { summary: "Tolak koreksi (attendance:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Ditolak } } }
   /api/v1/leave-types:
@@ -310,7 +417,7 @@ paths:
     get: { summary: "Daftar pengajuan cuti (leave:view); approver melihat semua, karyawan hanya miliknya", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string } }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Ajukan cuti/izin (leave:create); employee_id opsional untuk approver", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [leave_type_id, start_date, end_date, reason], properties: { employee_id: { type: string, format: uuid }, leave_type_id: { type: string, format: uuid }, start_date: { type: string, format: date }, end_date: { type: string, format: date }, reason: { type: string } } } } } }, responses: { "201": { description: "Dibuat (pending)" }, "409": { description: "Bentrok tanggal / saldo kurang" } } }
   /api/v1/leave-requests/{id}/approve:
-    post: { summary: "Setujui pengajuan cuti (leave:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui } } }
+    post: { summary: "Setujui pengajuan cuti (leave:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui } } }
   /api/v1/leave-requests/{id}/reject:
     post: { summary: "Tolak pengajuan cuti (leave:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Ditolak } } }
   /api/v1/leave-balances:
@@ -330,18 +437,22 @@ paths:
     get: { summary: "Daftar komponen gaji (payroll:view); komponen bawaan GP/TJ/LM/PD dibuat otomatis", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Buat komponen gaji (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/employees/{id}/salary:
-    get: { summary: "Komponen gaji karyawan (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items:[{component_id,code,name,type,amount}]}" } } }
-    put: { summary: "Ganti seluruh komponen gaji karyawan (payroll:edit)", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [component_id, amount], properties: { component_id: { type: string, format: uuid }, amount: { type: integer, description: "rupiah" } } } } } } } } }, responses: { "200": { description: "{items}" } } }
+    get: { summary: "Komponen gaji karyawan (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items:[{component_id,code,name,type,amount}], bpjs_family_extra}" } } }
+    put: { summary: "Ganti seluruh komponen gaji karyawan (payroll:edit)", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [component_id, amount], properties: { component_id: { type: string, format: uuid }, amount: { type: integer, description: "rupiah" } } } }, bpjs_family_extra: { type: integer, minimum: 0, maximum: 10, description: "Opsional: anggota keluarga tambahan BPJS Kesehatan (iuran 1%/orang dipotong dari karyawan); kosong = tidak diubah" } } } } } }, responses: { "200": { description: "{items, bpjs_family_extra}" } } }
   /api/v1/overtime-requests:
     get: { summary: "Daftar pengajuan lembur (payroll:view), filter ?status=", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Ajukan lembur (payroll:create); upah dihitung saat disetujui (jam pertama 1,5x, berikutnya 2x, upah sejam = gaji pokok/173)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat (pending) } } }
   /api/v1/overtime-requests/{id}/approve:
-    post: { summary: "Setujui lembur dan hitung upah (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui }, "409": { description: Sudah diproses } } }
+    post: { summary: "Setujui lembur dan hitung upah (payroll:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui }, "409": { description: Sudah diproses } } }
   /api/v1/overtime-requests/{id}/reject:
     post: { summary: "Tolak lembur (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Ditolak } } }
   /api/v1/cash-advances:
     get: { summary: "Daftar kasbon karyawan (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Catat kasbon baru (payroll:create); cicilan dipotong otomatis saat payroll difinalisasi", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+    post: { summary: "Catat kasbon baru (payroll:create), langsung active; cicilan dipotong otomatis saat payroll difinalisasi", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  /api/v1/cash-advances/{id}/approve:
+    post: { summary: "Setujui kasbon pending (ajuan ESS) → active. Izin: penyetuju tahap aktif, atau payroll:approve bila tanpa alur. Body opsional {note}. 403 HR-APR-003/004, 409 HR-PAY-004 bukan pending.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/cash-advances/{id}/reject:
+    post: { summary: "Tolak kasbon pending → rejected (tidak dipotong). Body opsional {note}.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-runs:
     get: { summary: "Daftar periode payroll (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Buat periode payroll draft (payroll:create); body {period: YYYY-MM, run_type: monthly|thr}", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "409": { description: Periode sudah ada } } }
@@ -359,7 +470,7 @@ paths:
     get: { summary: "Mapping akun jurnal payroll ke COA IAS (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{expense_salary, payable_tax, payable_net, receivable_loan, payable_other, expense_bpjs, payable_bpjs}" } } }
     put: { summary: "Simpan mapping akun IAS (payroll:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: Mapping tersimpan } } }
   /api/v1/payroll/bpjs-settings:
-    get: { summary: "Parameter iuran BPJS perusahaan; default bila belum diatur (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{jkk_rate, kes_wage_cap, jp_wage_cap}" } } }
+    get: { summary: "Parameter iuran BPJS perusahaan; default bila belum diatur (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{jkk_rate, kes_wage_cap, jp_wage_cap, min_wage, jp_max_age}" } } }
     put:
       summary: "Simpan parameter iuran BPJS (payroll:edit). Kepesertaan karyawan = nomor BPJS terisi di data karyawan"
       security: [{ bearerAuth: [] }]
@@ -369,11 +480,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [jkk_rate, kes_wage_cap, jp_wage_cap]
+              required: [jkk_rate, kes_wage_cap, jp_wage_cap, jp_max_age]
               properties:
                 jkk_rate: { type: number, enum: [0.24, 0.54, 0.89, 1.27, 1.74], description: "Persen JKK sesuai kelompok risiko" }
                 kes_wage_cap: { type: integer, format: int64, example: 12000000 }
                 jp_wage_cap: { type: integer, format: int64, example: 10547400 }
+                min_wage: { type: integer, format: int64, example: 2300000, description: "UMK/UMP; dasar upah BPJS di bawahnya dinaikkan ke nilai ini. 0 = tidak diatur" }
+                jp_max_age: { type: integer, minimum: 56, maximum: 65, example: 59, description: "Usia pensiun JP (PP 45/2015); usia per tanggal 1 periode >= nilai ini = JP tidak diiur" }
       responses: { "200": { description: Parameter tersimpan }, "400": { $ref: "#/components/responses/Error" } }
   /api/v1/payslips/{id}:
     get: { summary: "Detail slip gaji (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Item slip } } }
@@ -387,31 +500,95 @@ paths:
     get: { summary: "Unduh PDF slip gaji milik sendiri (ESS)", security: [{ bearerAuth: [] }], responses: { "200": { description: "application/pdf" } } }
   /api/v1/reimbursements:
     get: { summary: "Daftar reimbursement (?status=pending|approved|rejected) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Catat reimbursement (payroll:create; tanpa employee_id = karyawan sendiri)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+    post: { summary: "Catat reimbursement (payroll:create; tanpa employee_id = karyawan sendiri). Body boleh berisi attachments: data URL gambar nota, maks 5, tiap foto maks 700 KB (body maks 4 MB). Respons memuat attachment_count.", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  /api/v1/reimbursements/{id}/attachments:
+    get: { summary: "Foto nota reimbursement {items: [data URL]}. Boleh untuk payroll:view, pengaju sendiri, atau penyetuju tahap mana pun (termasuk tahap 'permission' bagi pemegang payroll:approve).", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/reimbursements/{id}/approve:
-    post: { summary: "Setujui reimbursement pending (payroll:approve); masuk payroll berikutnya", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Setujui reimbursement pending (payroll:approve bila tanpa alur); masuk payroll berikutnya. Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/reimbursements/{id}/reject:
     post: { summary: "Tolak reimbursement pending (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/reimbursements:
     get: { summary: "Reimbursement milik karyawan yang login (ESS)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Ajukan reimbursement untuk diri sendiri (ESS)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+    post: { summary: "Ajukan reimbursement untuk diri sendiri (ESS); attachments = foto nota (lihat POST /api/v1/reimbursements)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  # ---- ESS mobile "/me": karyawan diambil dari token, tanpa employee_id di body, cukup login ----
+  /api/mobile/v1/me/reimbursements/{id}/cancel:
+    post: { summary: "Batalkan reimbursement milik sendiri yang masih pending; tahap approval pending ikut cancelled", security: [{ bearerAuth: [] }], responses: { "200": { description: Reimbursement (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error", description: Sudah diproses (HR-PAY-007) } } }
+  /api/mobile/v1/me/overtime-requests:
+    get: { summary: "Lembur milik karyawan yang login", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Ajukan lembur untuk diri sendiri {date, hours, reason}", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/overtime-requests/{id}/cancel:
+    post: { summary: "Batalkan lembur milik sendiri yang masih pending", security: [{ bearerAuth: [] }], responses: { "200": { description: Lembur (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/overtime-estimate:
+    get:
+      summary: "Perkiraan upah lembur sendiri: upah sejam = gaji pokok/173, jam ke-1 1,5x, berikutnya 2x"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: hours, in: query, required: true, schema: { type: number, example: 2.5 } }
+      responses:
+        "200": { description: "{hours, hourly_rate, amount, wage_set} (rupiah; wage_set=false bila gaji pokok belum diatur)" }
+  /api/mobile/v1/me/cash-advances:
+    get: { summary: "Kasbon milik karyawan yang login", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Ajukan kasbon untuk diri sendiri {amount, monthly_deduction, note}; status pending sampai disetujui (request_type approval cash_advance)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/cash-advances/{id}/cancel:
+    post: { summary: "Batalkan kasbon milik sendiri yang masih pending", security: [{ bearerAuth: [] }], responses: { "200": { description: "{id, status}" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/cash-advance-estimate:
+    get:
+      summary: "Potongan kasbon gabungan (kasbon aktif + cicilan baru) dibanding gaji pokok sendiri"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: monthly_deduction, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{active_monthly, total_monthly, percent, wage_set}" }
+  /api/mobile/v1/me/attendance-corrections:
+    get: { summary: "Koreksi presensi milik karyawan yang login (tanpa isi lampiran; has_attachment)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Ajukan koreksi presensi {date, check_in_at, check_out_at, reason, attachment?} (attachment = data URL gambar, maks 700 KB)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/attendance-corrections/{id}:
+    get: { summary: "Detail koreksi milik sendiri, termasuk lampiran", security: [{ bearerAuth: [] }], responses: { "200": { description: Koreksi }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/attendance-corrections/{id}/cancel:
+    post: { summary: "Batalkan koreksi milik sendiri yang masih pending", security: [{ bearerAuth: [] }], responses: { "200": { description: Koreksi (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/leave-requests/{id}/cancel:
+    post: { summary: "Batalkan cuti milik sendiri yang masih pending", security: [{ bearerAuth: [] }], responses: { "200": { description: Cuti (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/calendar:
+    get:
+      summary: "Kalender bulan karyawan sendiri: per tanggal hari kerja/akhir pekan (di luar hari kerja shift)/libur perusahaan + cuti approved"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: month, in: query, schema: { type: string, example: "2026-12" } }
+      responses:
+        "200": { description: "{month, days: [{date, kind: workday|weekend|holiday, holiday_name?, leave_type?}]}" }
+  /api/mobile/v1/me/profile:
+    get: { summary: "Data karyawan sendiri (baca saja), termasuk photo (data URL, kosong bila belum ada)", security: [{ bearerAuth: [] }], responses: { "200": { description: Employee + photo }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/photo:
+    put: { summary: "Ganti foto profil sendiri {photo: data URL gambar, maks 700 KB; kosong = hapus}", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/a1:
+    get: { summary: "Daftar bukti potong 1721-A1 milik sendiri yang sudah bernomor", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{tax_year, number}]}" } } }
+  /api/mobile/v1/me/a1/{year}/pdf:
+    get: { summary: "PDF 1721-A1 milik sendiri", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas PDF }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/announcements:
+    get: { summary: "Pengumuman aktif perusahaan (is_active dan hari ini di antara starts_on..ends_on)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+  /api/v1/announcements:
+    get: { summary: "Semua pengumuman perusahaan (settings:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Buat pengumuman {title, body, starts_on?, ends_on?, is_active} (settings:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/announcements/{id}:
+    put: { summary: "Ubah pengumuman (settings:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus pengumuman (settings:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-reports/{report}:
     get:
-      summary: "Laporan payroll run final: summary|departments|pph21|overtime|cash-advances|cost|bpjs (?year=YYYY&format=csv) (payroll:view)"
+      summary: "Laporan payroll run final: summary|departments|pph21|overtime|cash-advances|cost|bpjs (?year=YYYY&format=csv|xlsx|pdf) (payroll:view). Rekap bpjs memuat kes_family dan jkp_eligible (JKP dibayar pemerintah/rekomposisi, tanpa nominal). format=pdf: lembar A4 mendatar berkop perusahaan, kolom uang dalam rupiah."
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, overtime, cash-advances, cost, bpjs] } }
         - { name: year, in: query, schema: { type: string, example: "2026" } }
-        - { name: format, in: query, schema: { type: string, enum: [json, csv] } }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv, xlsx, pdf] } }
       responses:
-        "200": { description: "{items} atau berkas CSV" }
+        "200": { description: "{items}, berkas CSV, berkas Excel (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet), atau berkas PDF (application/pdf)" }
         "404": { $ref: "#/components/responses/Error" }
   /api/v1/payroll-a1:
     get: { summary: "Daftar bukti potong 1721-A1 setahun (?year=YYYY); nomor kosong bila belum diterbitkan (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-a1/issue:
     post: { summary: "Terbitkan nomor A1/<tahun>/<urut> untuk karyawan yang belum punya (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-a1/csv:
-    get: { summary: "Ekspor CSV 1721-A1 setahun (?year=YYYY) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV } } }
+    get: { summary: "Ekspor 1721-A1 setahun (?year=YYYY&format=csv|xlsx, default csv) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel } } }
   /api/v1/payroll-a1/pdf:
     get:
       summary: "PDF bukti potong 1721-A1 satu karyawan (?year=YYYY&employee_id=...) (payroll:view)"
@@ -434,12 +611,239 @@ paths:
   /api/integrations/ias/webhook:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }
   # ---- end F2 ----
+  # ---- F3: approval bertingkat ----
+  /api/v1/approvals/inbox:
+    get: { summary: "Tahap approval aktif yang boleh diputus akun ini (langsung, per peran, lewat delegasi hari ini, atau tahap 'permission' = pengajuan tanpa alur bagi pemegang izin approve modulnya: leave→leave, attendance_correction→attendance, overtime/reimbursement→payroll). Putuskan lewat endpoint approve/reject modul masing-masing", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{request_type, request_id, employee_id, employee_name, summary, step_no, total_steps, created_at}]}" } } }
+  /api/v1/approvals/accounts:
+    get: { summary: "Anggota perusahaan aktif (id, name) untuk memilih penerima delegasi; tanpa izin khusus", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{id, name}]}" } } }
+  /api/v1/approvals/{type}/{id}:
+    get: { summary: "Riwayat tahap approval satu pengajuan; type = leave | attendance_correction | overtime | reimbursement. Kosong bila pengajuan tanpa alur", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{step_no, approver_kind, approver_role, approver_name, status, decided_by_name, decided_at, note}]}" } } }
+  /api/v1/approval-flows:
+    get: { summary: "Daftar tahap alur approval per jenis & departemen (settings:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    put:
+      summary: "Ganti seluruh tahap satu alur (settings:edit). department_id null = alur umum; alur departemen karyawan menang atas alur umum. steps kosong = hapus alur (kembali ke approval satu tahap). Hanya berlaku untuk pengajuan baru"
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_type, steps]
+              properties:
+                request_type: { type: string, enum: [leave, attendance_correction, overtime, reimbursement] }
+                department_id: { type: string, format: uuid, nullable: true }
+                steps:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: object
+                    required: [approver_kind]
+                    properties:
+                      approver_kind: { type: string, enum: [supervisor, role, account], description: "supervisor = atasan langsung (dilewati bila tanpa akun)" }
+                      approver_role: { type: string, description: "Wajib untuk role" }
+                      approver_account_id: { type: string, format: uuid, description: "Wajib untuk account; harus anggota perusahaan" }
+      responses: { "200": { description: "{items} alur terbaru" }, "400": { $ref: "#/components/responses/Error" } }
+  /api/v1/approval-delegations:
+    get: { summary: "Delegasi approval: semua bila settings:view, selain itu yang melibatkan akun ini", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post:
+      summary: "Delegasikan approval (mis. saat atasan cuti). Mendelegasikan akun lain butuh settings:edit. Berlaku untuk tahap atasan/akun, inklusif tanggal (WIB)"
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_account_id, start_date, end_date]
+              properties:
+                from_account_id: { type: string, format: uuid, description: "Kosong = akun yang login" }
+                to_account_id: { type: string, format: uuid }
+                start_date: { type: string, format: date }
+                end_date: { type: string, format: date }
+                reason: { type: string, maxLength: 300 }
+      responses: { "201": { description: Delegasi }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" } }
+  /api/v1/approval-delegations/{id}:
+    delete: { summary: "Hapus delegasi (pemberi/pembuat, atau settings:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/api-clients:
+    get:
+      summary: Daftar kredensial REST API eksternal (HMAC) perusahaan — settings:view
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: "{items: ApiClient[], scopes: string[]}" }
+    post:
+      summary: Buat kredensial; secret polos hanya dikembalikan sekali — settings:edit
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiClientInput" }
+      responses:
+        "201": { description: "{client: ApiClient, secret: string}" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/v1/api-clients/{id}:
+    put:
+      summary: Ubah nama, scope, IP allowlist, batas per menit — settings:edit
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiClientInput" }
+      responses:
+        "200": { description: ApiClient }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Cabut kredensial permanen — settings:edit
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Dicabut }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/api-clients/{id}/rotate:
+    post:
+      summary: Ganti secret seketika (secret lama langsung tidak berlaku) — settings:edit
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: "{client: ApiClient, secret: string}" }
+  /api/ext/v1/ping:
+    get:
+      summary: Cek kredensial & tanda tangan; profil perusahaan dan kredensial
+      tags: [external]
+      security: [{ hmac: [] }]
+      responses:
+        "200": { description: "{status, server_time, company{id,name}, client{name,key_id,scopes,rate_limit}}" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/ext/v1/auth/login:
+    post:
+      summary: Verifikasi username (email/NIP) + kata sandi akun Eraya HR untuk login aplikasi lain (scope auth.login). Tidak membuat sesi.
+      tags: [external]
+      security: [{ hmac: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, description: Email akun atau nomor induk karyawan (employee_no) }
+                password: { type: string }
+      responses:
+        "200": { description: "{authenticated: true, account{id,name,email}, role, permissions[], employee: ExtEmployee|null, login_at}" }
+        "401": { description: HR-EXT-020 username/kata sandi salah }
+        "403": { description: HR-EXT-021 akun bukan anggota perusahaan }
+        "429": { description: HR-EXT-022 5 kali gagal dalam 15 menit per username }
+  /api/ext/v1/employees:
+    get:
+      summary: Daftar karyawan (scope employees.read; tanpa NPWP, rekening, BPJS, alamat)
+      tags: [external]
+      security: [{ hmac: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Cari nama, NIP, email, NIK }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive] } }
+        - { name: department_id, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200": { description: "{data: ExtEmployee[], total, page, limit}" }
+  /api/ext/v1/employees/{id}:
+    get:
+      summary: Detail satu karyawan (scope employees.read)
+      tags: [external]
+      security: [{ hmac: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: "{data: ExtEmployee}" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/ext/v1/attendance:
+    get:
+      summary: Rekap kehadiran (scope attendance.read; tanpa koordinat GPS & skor wajah)
+      tags: [external]
+      security: [{ hmac: [] }]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date }, description: Maks 31 hari dari from }
+        - { name: employee_id, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 500 } }
+      responses:
+        "200": { description: "{data: ExtAttendance[], page, limit, has_more, timezone}" }
+  # ---- F4: kas kecil, ekspor transfer bank, live tracking ----
+  /api/v1/petty-cash/accounts:
+    get: { summary: "Daftar akun kas kecil + saldo saat ini (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Buat akun kas kecil (payroll:create)", security: [{ bearerAuth: [] }], responses: { "201": { description: Akun dibuat }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/petty-cash/accounts/{id}/transactions:
+    post: { summary: "Catat mutasi kas kecil: type topup|expense, date opsional YYYY-MM-DD, category, description, amount>0 (payroll:create). Pengeluaran melebihi saldo ditolak 422 HR-PAY-009", security: [{ bearerAuth: [] }], responses: { "201": { description: Mutasi dibuat }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /api/v1/petty-cash/transactions:
+    get: { summary: "Mutasi kas kecil (?account_id=&from=YYYY-MM-DD&to=YYYY-MM-DD, maks 500) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+  /api/v1/payroll-runs/{id}/bank-transfer:
+    get: { summary: "Ekspor transfer bank run payroll final: JSON pratinjau (items, total, missing_count) atau ?format=csv|xlsx kolom no,bank,account_no,account_name,amount,remark (payroll:view). Run draft ditolak 409 HR-PAY-004", security: [{ bearerAuth: [] }], responses: { "200": { description: JSON atau berkas CSV/Excel }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/tracking/live:
+    get: { summary: "Sesi live tracking aktif + posisi terakhir, status active|idle|stale|no_signal, kunjungan berjalan (attendance:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+  /api/v1/tracking/sessions:
+    get: { summary: "Riwayat sesi live tracking (?from&to=YYYY-MM-DD, default 7 hari; ?employee_id=) (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+  /api/v1/tracking/sessions/{id}/route:
+    get: { summary: "Rute satu sesi: session, points, visits (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{session, points, visits}" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/tracking/reports:
+    get: { summary: "Laporan live tracking per karyawan: sesi, durasi, jarak tempuh, titik, kunjungan (?from&to&employee_id&format=csv) (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{from, to, items} atau CSV" } } }
+  /api/v1/tracking/settings:
+    get: { summary: "Tarif insentif live tracking per perusahaan (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{incentive_per_km, incentive_per_visit}" } } }
+    put: { summary: "Atur tarif insentif live tracking; dipakai saat hitung payroll bulanan sebagai komponen INS (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/tracking/sessions:
+    post: { summary: "Mulai sesi live tracking milik sendiri; satu sesi aktif per karyawan, terikat perangkat (attendance:create)", security: [{ bearerAuth: [] }], responses: { "201": { description: Sesi }, "409": { $ref: "#/components/responses/Error", description: "HR-ATT-014 sesi masih aktif" }, "422": { $ref: "#/components/responses/Error", description: "HR-ATT-013 perangkat lain" } } }
+  /api/mobile/v1/tracking/sessions/{id}:
+    patch: { summary: "Akhiri sesi live tracking milik sendiri; kunjungan terbuka ikut ditutup (attendance:create)", security: [{ bearerAuth: [] }], responses: { "200": { description: Sesi selesai }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/tracking/sessions/{id}/points:
+    post:
+      summary: "Kirim batch titik rute (1-500); idempoten per (session_id, recorded_at); is_mocked ditolak 422 HR-ATT-008; server menghitung jarak haversine (attendance:create)"
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [points]
+              properties:
+                points:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [latitude, longitude]
+                    properties:
+                      latitude: { type: number }
+                      longitude: { type: number }
+                      accuracy_m: { type: number }
+                      speed_mps: { type: number, nullable: true }
+                      heading: { type: number, nullable: true }
+                      is_mocked: { type: boolean }
+                      recorded_at: { type: string, format: date-time }
+      responses: { "200": { description: "{inserted, distance_m}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /api/mobile/v1/me/tracking/active:
+    get: { summary: "Sesi live tracking aktif milik sendiri atau null (cukup login)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{session: {...}|null}" } } }
+  /api/mobile/v1/tracking/visits:
+    post: { summary: "Mulai kunjungan klien pada sesi aktif (satu kunjungan terbuka per karyawan) (attendance:create)", security: [{ bearerAuth: [] }], responses: { "201": { description: Kunjungan }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/tracking/visits/{id}/end:
+    post: { summary: "Akhiri kunjungan klien; server mengisi left_at dan duration_min (attendance:create)", security: [{ bearerAuth: [] }], responses: { "200": { description: Kunjungan selesai }, "404": { $ref: "#/components/responses/Error" } } }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    hmac:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: >-
+        Wajib juga X-Api-Timestamp (detik unix, toleransi 5 menit), X-Api-Nonce (16-64 [A-Za-z0-9_-], sekali pakai),
+        X-Api-Signature = hex(HMAC-SHA256(secret, "HMAC-SHA256\nMETHOD\nPATH\nCANONICAL_QUERY\nTIMESTAMP\nNONCE\nSHA256_HEX(body)")).
+        Galat HR-EXT-001..012. Dokumentasi lengkap di halaman web /developers.
   responses:
     Error:
       description: Galat dengan amplop seragam
@@ -455,6 +859,14 @@ components:
                   message: { type: string }
                   details: { type: object }
   schemas:
+    ApiClientInput:
+      type: object
+      required: [name, scopes]
+      properties:
+        name: { type: string, maxLength: 100 }
+        scopes: { type: array, items: { type: string, enum: [auth.login, employees.read, attendance.read] } }
+        allowed_ips: { type: array, items: { type: string }, description: IP atau CIDR; kosong = semua IP }
+        rate_limit: { type: integer, default: 120, minimum: 1, maximum: 10000 }
     TokenPair:
       type: object
       properties:

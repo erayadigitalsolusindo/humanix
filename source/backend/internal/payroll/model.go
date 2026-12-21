@@ -12,11 +12,12 @@ type InputError struct{ Fields map[string]string }
 func (e *InputError) Error() string { return "input tidak valid" }
 
 var (
-	ErrNotFound      = errors.New("tidak ditemukan")
-	ErrConflict      = errors.New("sudah ada")
-	ErrInvalidState  = errors.New("state tidak valid")
-	ErrMapping       = errors.New("mapping akun IAS belum lengkap")
-	ErrNotConfigured = errors.New("IAS belum dikonfigurasi")
+	ErrNotFound            = errors.New("tidak ditemukan")
+	ErrConflict            = errors.New("sudah ada")
+	ErrInvalidState        = errors.New("state tidak valid")
+	ErrMapping             = errors.New("mapping akun IAS belum lengkap")
+	ErrNotConfigured       = errors.New("IAS belum dikonfigurasi")
+	ErrInsufficientBalance = errors.New("saldo kas kecil tidak cukup")
 )
 
 type Component struct {
@@ -144,6 +145,7 @@ type CashAdvance struct {
 	Remaining        int64     `json:"remaining"`
 	Note             string    `json:"note"`
 	Status           string    `json:"status"`
+	ReviewNote       string    `json:"review_note,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
 }
 

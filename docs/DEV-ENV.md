@@ -47,6 +47,8 @@ go run ./cmd/bootstrap -email owner@contoh.id -password 'Rahasia123!' -name 'Pem
 
 Perintah ini membuat akun, organisasi, perusahaan, peran sistem, dan keanggotaan pemilik dalam satu transaksi. Jalankan sekali per instalasi; bila email sudah ada, perintah gagal tanpa mengubah data.
 
+Akun uji peran **pegawai** (`employee`) di DB dev lokal: `pegawai@contoh.id` / `Pegawai123!` — karyawan `PGW001` "Budi Pegawai", atasan = Pemilik Uji. Akun ini dibuat manual sebelum ada fitur tambah anggota; kini anggota baru dibuat dari web `/members` (`POST /api/v1/members`). Di DB dev semua karyawan memakai shift "Pagi" 08:00–12:00 dan Budi diizinkan WFH.
+
 ## 5. Jalankan API
 
 ```bash
@@ -122,7 +124,7 @@ Endpoint F1 utama (kontrak lengkap di `source/backend/api/openapi.yaml`):
 - Mobile/ESS: `GET /api/mobile/v1/attendance/today`, `POST /api/mobile/v1/attendance/check-in`, `POST /api/mobile/v1/attendance/check-out`, `GET /api/mobile/v1/me/attendance`, `GET /api/mobile/v1/me/leave-balances`.
 - Web/admin: `GET/POST /api/v1/branches|departments|positions|shifts|holidays|attendance-locations`, `GET/POST /api/v1/employees`, `POST /api/v1/employees/import`, `GET/PUT/DELETE /api/v1/employees/{id}`, `GET/POST /api/v1/employees/{id}/contracts`, `GET /api/v1/attendance`, `GET/POST /api/v1/attendance-corrections`, `POST /api/v1/attendance-corrections/{id}/approve|reject`, `GET/POST /api/v1/leave-types`, `GET/POST /api/v1/leave-requests`, `POST /api/v1/leave-requests/{id}/approve|reject`, `GET /api/v1/leave-balances`, `GET/POST /api/v1/time-entries`, `POST /api/v1/time-entries/{id}/stop`, `GET /api/v1/dashboard/summary`.
 
-Presensi mobile mengirim `latitude`, `longitude`, `accuracy_m`, `selfie` (data URL gambar base64). Server menolak (422 `HR-ATT-003`) bila di luar radius geofence, dan menolak presensi ganda (409).
+Presensi mobile mengirim `latitude`, `longitude`, `accuracy_m`, `selfie` (data URL gambar base64). Server menolak (422 `HR-ATT-003`) bila di luar radius geofence, dan menolak presensi ganda (409). Aplikasi mobile mengirim header `X-Device-ID` (UUID tersimpan di penyimpanan aman): presensi/daftar wajah pertama mengikat karyawan ke perangkat itu (kolom `employees.device_id`/`device_bound_at`); perangkat lain ditolak 422 `HR-ATT-013`. HR mereset lewat tombol **Reset** di kolom Perangkat `/employees` atau `DELETE /api/v1/employees/{id}/device`. Templat wajah terlihat di kolom Wajah `/employees` dan bisa dihapus HR lewat `DELETE /api/v1/employees/{id}/face` (`GET /api/v1/attendance/faces` hanya metadata).
 
 ## 5e. F2 (Payroll)
 
@@ -142,7 +144,7 @@ Endpoint F2: lihat bagian F2 di `source/backend/api/openapi.yaml`.
 ### 5g. F2 lanjutan: reimbursement, laporan, 1721-A1, klien & tugas, email
 
 - **Reimbursement**: web `/reports` (bagian Reimbursement) atau mobile menu Reimbursement. Endpoint: `GET/POST /api/v1/reimbursements`, `POST /api/v1/reimbursements/{id}/approve|reject`, `GET/POST /api/mobile/v1/me/reimbursements`. Reimbursement `approved` dengan `paid_run_id` kosong dan tanggal pengeluaran di periode run ikut dihitung sebagai pendapatan (`RMB`) saat hitung payroll bulanan; saat finalisasi ditandai lunas (`paid_run_id`).
-- **Laporan payroll** (web `/reports`, hanya run final): `GET /api/v1/payroll-reports/{summary|departments|pph21|overtime|cash-advances|cost}?year=YYYY`, tambahkan `&format=csv` untuk ekspor CSV.
+- **Laporan payroll** (web `/reports`, hanya run final): `GET /api/v1/payroll-reports/{summary|departments|pph21|overtime|cash-advances|cost|bpjs}?year=YYYY`, tambahkan `&format=csv`, `&format=xlsx`, atau `&format=pdf` (lembar cetak A4 mendatar berkop perusahaan, kolom rupiah terformat).
 - **1721-A1**: `GET /api/v1/payroll-a1?year=YYYY` (daftar + perhitungan; nomor kosong bila belum terbit), `POST /api/v1/payroll-a1/issue` (menerbitkan nomor `A1/<tahun>/<urut>` untuk karyawan yang belum punya), `GET /api/v1/payroll-a1/csv?year=YYYY`, `GET /api/v1/payroll-a1/pdf?year=YYYY&employee_id=...` (409 `HR-PAY-008` bila nomor belum terbit). Perhitungan: bruto setahun (semua run final termasuk THR) − biaya jabatan 5% maks Rp 6 jt − PTKP, PKP dibulatkan ke bawah ribuan, tarif Pasal 17; PPh dipotong diambil dari akumulasi PPh 21 payroll. YTD Desember menghitung semua run final bulan sebelumnya termasuk THR, serta THR yang sudah final di bulan Desember.
 - **Pembulatan pajak**: PPh 21 TER dan Pasal 17 dibulatkan ke bawah dalam rupiah penuh (bukan ke rupiah terdekat).
 - **Klien & tugas**: web `/tasks`. Endpoint: `GET/POST /api/v1/clients`, `GET/POST /api/v1/tasks`, `PUT /api/v1/tasks/{id}` (izin modul `attendance`). Body `POST /api/v1/time-entries` menerima `task_id` dan `client_id` opsional; bila `task_id` diisi tanpa `task`, judul tugas dipakai otomatis.
@@ -190,6 +192,13 @@ curl -X POST http://127.0.0.1:8099/_mock/journals/eraya_hr/PAYROLL%2F2026-11%2FR
 Mock mengirim webhook bertanda tangan ke API sehingga `ias_status` berubah menjadi `posted`/`reversed`. `refresh-ias` juga bisa dipakai untuk polling `GET /api/v1/journals/{source}/{ref}`. Jurnal yang diposting dengan take home pay terpotong nol (data lama) menambah baris debit piutang karyawan agar tetap seimbang.
 
 Catatan F1: `GET /api/v1/leave-balances` menerima `year=YYYY` (opsional); cuti lintas tahun dihitung per porsi tahun kalender. Pratinjau impor CSV (`dry_run`) menandai duplikat terhadap database dan di dalam CSV.
+
+## 5h. REST API eksternal (HMAC) & dokumentasi
+
+- Buat kredensial di web `/settings/api` (izin `settings:edit`); Key ID `hk_…` + secret `hs_…` (secret tampil sekali).
+- Dokumentasi publik: `http://127.0.0.1:5204/developers` (playground tanda tangan + contoh kode 6 bahasa).
+- Butuh Redis (nonce & batas per menit). Redis mati → `/api/ext/v1` menjawab 503 `HR-EXT-012`.
+- Cek cepat: `GET /api/ext/v1/ping` dengan contoh cURL di halaman dokumentasi (butuh `curl` + `openssl`).
 
 ## 6. Worker
 

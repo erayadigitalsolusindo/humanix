@@ -9,6 +9,7 @@ type CalcEarning struct {
 	Code   string
 	Name   string
 	Amount int64
+	Note   string
 }
 
 type CalcDeduction struct {
@@ -38,6 +39,8 @@ type MonthlyInput struct {
 	BPJSKes        bool  // karyawan terdaftar BPJS Kesehatan
 	BPJSTK         bool  // karyawan terdaftar BPJS Ketenagakerjaan
 	BPJS           BPJSSettings
+	BPJSFamily     int        // anggota keluarga tambahan BPJS Kesehatan
+	BirthDate      *time.Time // untuk batas usia JP; nil = JP tetap diiur
 }
 
 type MonthlyResult struct {
@@ -77,7 +80,7 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 			continue
 		}
 		fixedEarnings += e.Amount
-		res.Breakdown = append(res.Breakdown, BreakdownItem{Code: e.Code, Name: e.Name, Kind: "earning", Amount: e.Amount})
+		res.Breakdown = append(res.Breakdown, BreakdownItem{Code: e.Code, Name: e.Name, Kind: "earning", Amount: e.Amount, Note: e.Note})
 	}
 	var reimbTotal int64
 	for _, r := range in.Reimbursements {
@@ -103,7 +106,14 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 			})
 		}
 	}
-	for _, b := range CalcBPJS(base, in.BPJSKes, in.BPJSTK, in.BPJS) {
+	// Batas usia JP dihitung per tanggal 1 periode, jadi bulan saat mencapai usia pensiun umumnya masih diiur.
+	jpOff := false
+	if in.BirthDate != nil && in.BPJS.JPMaxAge > 0 {
+		if start, err := time.Parse("2006-01", in.Period); err == nil {
+			jpOff = ageAt(*in.BirthDate, start) >= in.BPJS.JPMaxAge
+		}
+	}
+	for _, b := range CalcBPJS(base, in.BPJSKes, in.BPJSTK, in.BPJS, in.BPJSFamily, jpOff) {
 		res.Breakdown = append(res.Breakdown, b)
 		if b.Kind == "bpjs" {
 			deductions += b.Amount

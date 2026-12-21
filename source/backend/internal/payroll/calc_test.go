@@ -93,3 +93,89 @@ func TestThrAndOvertime(t *testing.T) {
 		t.Fatalf("OvertimePay = %d, ingin 105202", got)
 	}
 }
+
+func TestAdvancePercent(t *testing.T) {
+	// Cicilan gabungan 1.300.000 dari gaji pokok 5.200.000 = 25%.
+	if got := advancePercent(1_300_000, 5_200_000); got != 25 {
+		t.Fatalf("advancePercent = %v, ingin 25", got)
+	}
+	if got := advancePercent(1_000_000, 3_000_000); got != 33.3 {
+		t.Fatalf("advancePercent = %v, ingin 33.3", got)
+	}
+	if got := advancePercent(500_000, 0); got != 0 {
+		t.Fatalf("gaji kosong harus 0, dapat %v", got)
+	}
+}
+
+// bpjsBy merangkum breakdown BPJS per kind:code.
+func bpjsBy(bd []BreakdownItem) map[string]int64 {
+	got := map[string]int64{}
+	for _, b := range bd {
+		if b.Kind == "bpjs" || b.Kind == "bpjs_company" {
+			got[b.Kind+":"+b.Code] += b.Amount
+		}
+	}
+	return got
+}
+
+func TestCalcMonthlyBPJSMinWage(t *testing.T) {
+	// Upah 3jt di bawah UMK 4jt: iuran dihitung dari 4jt, gaji & bruto tetap 3jt.
+	s := DefaultBPJSSettings
+	s.MinWage = 4_000_000
+	res := CalcMonthly(MonthlyInput{Period: "2026-11", BaseSalary: 3_000_000,
+		Earnings: []CalcEarning{{Code: "GP", Name: "Gaji Pokok", Amount: 3_000_000}},
+		PTKP:     "TK/0", BPJSKes: true, BPJSTK: true, BPJS: s})
+	got := bpjsBy(res.Breakdown)
+	if got["bpjs:BPJS_KES"] != 40_000 || got["bpjs:JHT"] != 80_000 || got["bpjs:JP"] != 40_000 || got["bpjs_company:JKM"] != 12_000 {
+		t.Fatalf("iuran tidak dari UMK: %v", got)
+	}
+	if res.EarningsTotal != 3_000_000 || res.DeductionsTotal != 160_000 {
+		t.Fatalf("bruto=%d potongan=%d", res.EarningsTotal, res.DeductionsTotal)
+	}
+}
+
+func TestCalcMonthlyBPJSFamily(t *testing.T) {
+	// 2 anggota keluarga tambahan x 1% x 12jt (batas Kesehatan) = 240.000, potongan karyawan, bukan pengurang neto pensiun.
+	in := bpjsSample("2026-11")
+	in.BPJSFamily = 2
+	res := CalcMonthly(in)
+	if got := bpjsBy(res.Breakdown)["bpjs:"+BPJSKesFamily]; got != 240_000 {
+		t.Fatalf("iuran keluarga = %d, ingin 240000", got)
+	}
+	if res.DeductionsTotal != 525_474+240_000 || res.PensionDeduction != 405_474 {
+		t.Fatalf("potongan=%d pensiun=%d", res.DeductionsTotal, res.PensionDeduction)
+	}
+	if r := bpjsRowFrom(res.Breakdown); r.KesFamily != 240_000 || r.TotalEmp != 765_474 || !r.JKPEligible {
+		t.Fatalf("rekap = %+v", r)
+	}
+}
+
+func TestCalcMonthlyJPAgeLimit(t *testing.T) {
+	in := bpjsSample("2026-11")
+	// Lahir 1 Des 1967: per 1 Nov 2026 baru 58 → JP masih diiur (batas default 59).
+	birth := time.Date(1967, 12, 1, 0, 0, 0, 0, time.UTC)
+	in.BirthDate = &birth
+	if got := bpjsBy(CalcMonthly(in).Breakdown); got["bpjs:JP"] != 105_474 || got["bpjs_company:JP"] != 210_948 {
+		t.Fatalf("JP sebelum usia pensiun harus diiur: %v", got)
+	}
+	// Desember: sudah 59 per 1 Des → JP berhenti (karyawan & perusahaan), JHT tetap.
+	in.Period = "2026-12"
+	res := CalcMonthly(in)
+	got := bpjsBy(res.Breakdown)
+	if got["bpjs:JP"] != 0 || got["bpjs_company:JP"] != 0 || got["bpjs:JHT"] != 300_000 {
+		t.Fatalf("JP lewat usia pensiun: %v", got)
+	}
+	if res.PensionDeduction != 300_000 {
+		t.Fatalf("pensiun = %d", res.PensionDeduction)
+	}
+}
+
+func TestXLSXReport(t *testing.T) {
+	if xlsxValue("1500000") != int64(1_500_000) || xlsxValue("2.50") != 2.5 || xlsxValue("012345") != "012345" || xlsxValue("2026-11") != "2026-11" {
+		t.Fatal("konversi sel xlsx salah")
+	}
+	data, err := xlsxBytes([]string{"nama", "bruto"}, [][]string{{"Budi", "1000"}})
+	if err != nil || len(data) < 4 || string(data[:2]) != "PK" {
+		t.Fatalf("xlsx tidak valid: %v", err)
+	}
+}

@@ -5,9 +5,11 @@
   import Icon from '#lib/Icon.svelte';
 
   type Branch = { id: string; code: string; name: string; timezone: string };
-  type Department = { id: string; code: string; name: string; parent_id: string | null };
+  type Department = { id: string; code: string; name: string; parent_id: string | null; work_anywhere: boolean };
   type Position = { id: string; code: string; name: string; department_id: string | null };
-  type Shift = { id: string; name: string; start_time: string; end_time: string; late_tolerance_minutes: number };
+  type Shift = { id: string; name: string; start_time: string; end_time: string; late_tolerance_minutes: number; work_days: number[] };
+  // Hari kerja ISO: 1=Senin .. 7=Minggu.
+  const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
   type Holiday = { id: string; date: string; name: string };
   type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number };
 
@@ -39,7 +41,7 @@
   // Form field tunggal per tab (sederhana, muat layar).
   let f = $state({
     code: '', name: '', timezone: 'Asia/Jakarta', parent_id: '', department_id: '',
-    start_time: '08:00', end_time: '16:00', late_tolerance_minutes: 15,
+    start_time: '08:00', end_time: '16:00', late_tolerance_minutes: 15, work_days: [1, 2, 3, 4, 5] as number[],
     date: '', latitude: '', longitude: '', radius_m: 100
   });
 
@@ -73,6 +75,34 @@
     else loading = false;
   });
 
+  // WFH: seluruh karyawan departemen boleh presensi di luar radius lokasi.
+  async function toggleWorkAnywhere(d: Department) {
+    error = '';
+    try {
+      const res = await api<Department>(`/api/v1/departments/${d.id}/work-anywhere`, {
+        method: 'PUT',
+        body: JSON.stringify({ work_anywhere: !d.work_anywhere })
+      });
+      d.work_anywhere = res.work_anywhere;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal mengubah izin WFH.';
+    }
+  }
+
+  const toggleDay = (days: number[], d: number) => (days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort());
+
+  async function setWorkDays(s: Shift, d: number) {
+    const next = toggleDay(s.work_days, d);
+    if (next.length === 0) return; // minimal satu hari kerja
+    error = '';
+    try {
+      const res = await api<Shift>(`/api/v1/shifts/${s.id}/work-days`, { method: 'PUT', body: JSON.stringify({ work_days: next }) });
+      s.work_days = res.work_days;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal mengubah hari kerja.';
+    }
+  }
+
   function deptName(id: string | null): string {
     return id ? (departments.find((d) => d.id === id)?.name ?? '—') : '—';
   }
@@ -94,7 +124,8 @@
             name: f.name,
             start_time: f.start_time,
             end_time: f.end_time,
-            late_tolerance_minutes: Number(f.late_tolerance_minutes) || 0
+            late_tolerance_minutes: Number(f.late_tolerance_minutes) || 0,
+            work_days: f.work_days
           })
         });
       } else if (tab === 'holidays') {
@@ -175,8 +206,16 @@
       <div><label class="label" for="o-end">Jam pulang</label><input class="input" id="o-end" type="time" bind:value={f.end_time} required /></div>
       <div class="flex items-end gap-2">
         <div class="flex-1"><label class="label" for="o-tol">Toleransi (menit)</label><input class="input" id="o-tol" type="number" min="0" bind:value={f.late_tolerance_minutes} /></div>
-        <button class="btn btn-primary" disabled={busy}>Tambah</button>
+        <button class="btn btn-primary" disabled={busy || f.work_days.length === 0}>Tambah</button>
       </div>
+      <fieldset class="md:col-span-4">
+        <legend class="label">Hari kerja</legend>
+        <div class="flex flex-wrap gap-3">
+          {#each DAYS as label, i (label)}
+            <label class="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.work_days.includes(i + 1)} onchange={() => (f.work_days = toggleDay(f.work_days, i + 1))} /> {label}</label>
+          {/each}
+        </div>
+      </fieldset>
     {:else if tab === 'holidays'}
       <div><label class="label" for="o-date">Tanggal</label><input class="input" id="o-date" type="date" bind:value={f.date} required /></div>
       <div class="md:col-span-2"><label class="label" for="o-name">Nama hari libur</label><input class="input" id="o-name" bind:value={f.name} required /></div>
@@ -208,9 +247,9 @@
       </table>
     {:else if tab === 'departments'}
       <table class="table">
-        <thead><tr><th>Kode</th><th>Nama</th><th>Induk</th></tr></thead>
+        <thead><tr><th>Kode</th><th>Nama</th><th>Induk</th><th title="Seluruh karyawan departemen boleh presensi di luar radius lokasi">WFH</th></tr></thead>
         <tbody>
-          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}</td><td>{deptName(d.parent_id)}</td></tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
+          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}</td><td>{deptName(d.parent_id)}</td><td><input type="checkbox" checked={d.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(d)} aria-label="WFH {d.name}" /></td></tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'positions'}
@@ -222,9 +261,9 @@
       </table>
     {:else if tab === 'shifts'}
       <table class="table">
-        <thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Toleransi terlambat</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Toleransi terlambat</th><th title="Hari di luar hari kerja = libur di kalender ESS dan tidak dihitung alpa">Hari kerja</th></tr></thead>
         <tbody>
-          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td></tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
+          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td><td><div class="flex flex-wrap gap-2">{#each DAYS as label, i (label)}<label class="flex items-center gap-1 text-xs"><input type="checkbox" checked={s.work_days.includes(i + 1)} disabled={!canEdit || (s.work_days.length === 1 && s.work_days.includes(i + 1))} onchange={() => setWorkDays(s, i + 1)} aria-label="{label} hari kerja {s.name}" />{label}</label>{/each}</div></td></tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'holidays'}

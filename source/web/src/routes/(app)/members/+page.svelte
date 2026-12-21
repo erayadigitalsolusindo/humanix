@@ -19,6 +19,46 @@
   let roles = $state<Role[]>([]);
   let loading = $state(true);
   let error = $state('');
+  let busy = $state(false);
+  let notice = $state('');
+  let f = $state({ email: '', name: '', password: '', role: 'employee' });
+  // owner tidak bisa diberikan lewat API anggota.
+  const assignable = $derived(roles.filter((r) => r.name !== 'owner'));
+
+  function errMsg(err: unknown, fallback: string): string {
+    if (!(err instanceof ApiError)) return fallback;
+    const fields = err.details?.fields as Record<string, string> | undefined;
+    return fields ? `${err.message} ${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join('; ')}` : err.message;
+  }
+
+  async function addMember() {
+    busy = true;
+    error = '';
+    notice = '';
+    try {
+      const m = await api<Member>('/api/v1/members', { method: 'POST', body: JSON.stringify(f) });
+      members = [...members, m].sort((a, b) => a.name.localeCompare(b.name));
+      notice = `${m.name} ditambahkan sebagai ${m.role}.`;
+      f = { email: '', name: '', password: '', role: f.role };
+    } catch (err) {
+      error = errMsg(err, 'Gagal menambah anggota.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function changeRole(m: Member, role: string) {
+    error = '';
+    notice = '';
+    try {
+      const res = await api<Member>(`/api/v1/members/${m.account_id}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
+      m.role = res.role;
+      m.role_id = res.role_id;
+    } catch (err) {
+      error = errMsg(err, 'Gagal mengubah peran.');
+      members = [...members]; // kembalikan pilihan dropdown ke nilai lama
+    }
+  }
 
   function fmtDate(iso: string): string {
     return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
@@ -73,13 +113,41 @@
   </button>
 </div>
 
-{#if loading}
-  <p class="mt-6 text-sm text-muted">Memuat…</p>
-{:else if error}
+{#if error}
   <div class="mt-6 flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
     <Icon name="alert" /> <span>{error}</span>
   </div>
+{/if}
+{#if notice}
+  <p class="mt-4 text-sm text-primary">{notice}</p>
+{/if}
+
+{#if loading}
+  <p class="mt-6 text-sm text-muted">Memuat…</p>
+{:else if !auth.can('members', 'view')}
+  <!-- pesan izin sudah tampil di atas -->
 {:else if tab === 'anggota'}
+  {#if auth.can('members', 'create')}
+    <form class="card card-pad mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); addMember(); }}>
+      <div><label class="label" for="m-email">Email</label><input class="input" id="m-email" type="email" bind:value={f.email} required /></div>
+      <div><label class="label" for="m-name">Nama</label><input class="input" id="m-name" bind:value={f.name} /></div>
+      <div>
+        <label class="label" for="m-pass">Kata sandi awal</label>
+        <input class="input" id="m-pass" type="password" minlength="8" autocomplete="new-password" bind:value={f.password} />
+      </div>
+      <div>
+        <label class="label" for="m-role">Peran</label>
+        <select class="input" id="m-role" bind:value={f.role}>
+          {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
+        </select>
+      </div>
+      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah anggota</button></div>
+      <p class="text-xs text-muted md:col-span-5">
+        Akun otomatis tertaut ke data karyawan yang emailnya sama. Bila email sudah punya akun (mis. di perusahaan lain), akun itu
+        hanya ditambahkan ke perusahaan ini — nama dan kata sandi lamanya tidak berubah.
+      </p>
+    </form>
+  {/if}
   <div class="table-wrap mt-4">
     <table class="table">
       <thead>
@@ -95,7 +163,15 @@
               </div>
             </td>
             <td>{m.email}</td>
-            <td><span class="badge badge-primary">{m.role}</span></td>
+            <td>
+              {#if auth.can('members', 'edit') && m.role !== 'owner' && m.account_id !== auth.me?.account.id}
+                <select class="input py-1" aria-label="Peran {m.name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget.value)}>
+                  {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
+                </select>
+              {:else}
+                <span class="badge badge-primary">{m.role}</span>
+              {/if}
+            </td>
             <td>{fmtDate(m.joined_at)}</td>
           </tr>
         {/each}

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import ApprovalSteps from '#lib/ApprovalSteps.svelte';
 
   type LeaveType = { id: string; code: string; name: string; annual_quota_days: number; requires_attachment: boolean };
   type RequestItem = {
@@ -96,8 +97,8 @@
     busy = true;
     error = '';
     try {
-      await api(`/api/v1/leave-requests/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST', body: JSON.stringify({ note: '' }) });
-      message = approve ? 'Pengajuan cuti disetujui.' : 'Pengajuan cuti ditolak.';
+      const res = await api<{ status: string }>(`/api/v1/leave-requests/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST', body: JSON.stringify({ note: '' }) });
+      message = res.status === 'pending' ? 'Tahap disetujui; menunggu persetujuan tahap berikutnya.' : approve ? 'Pengajuan cuti disetujui.' : 'Pengajuan cuti ditolak.';
       await load();
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memproses pengajuan.';
@@ -177,6 +178,7 @@
             <td class="max-w-xs truncate">{r.reason}</td>
             <td>
               <span class="badge {r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-warning'}">{r.status}</span>
+              <ApprovalSteps type="leave" id={r.id} />
             </td>
             <td>
               {#if r.status === 'pending' && canApprove}

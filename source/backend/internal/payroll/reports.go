@@ -232,6 +232,7 @@ type ReportBPJSRow struct {
 	Wage         int64  `json:"wage"`
 	KesEmployee  int64  `json:"kes_employee"`
 	KesCompany   int64  `json:"kes_company"`
+	KesFamily    int64  `json:"kes_family"` // iuran keluarga tambahan (porsi karyawan)
 	JHTEmployee  int64  `json:"jht_employee"`
 	JHTCompany   int64  `json:"jht_company"`
 	JKK          int64  `json:"jkk"`
@@ -240,6 +241,10 @@ type ReportBPJSRow struct {
 	JPCompany    int64  `json:"jp_company"`
 	TotalEmp     int64  `json:"total_employee"`
 	TotalCompany int64  `json:"total_company"`
+	// JKPEligible: peserta Kesehatan + Ketenagakerjaan (JHT) sehingga tercakup Jaminan Kehilangan Pekerjaan.
+	// Iuran JKP tidak dipotong dari gaji: dibayar pemerintah pusat + rekomposisi iuran JKK/JKM
+	// (PP 37/2021 jo. PP 6/2025), jadi nominalnya tidak dihitung di sini.
+	JKPEligible bool `json:"jkp_eligible"`
 }
 
 // bpjsRowFrom menjumlahkan iuran BPJS dari breakdown satu item payroll.
@@ -255,6 +260,8 @@ func bpjsRowFrom(bd []BreakdownItem) (r ReportBPJSRow) {
 			slot = &r.KesEmployee
 		case b.Code == BPJSKes:
 			slot = &r.KesCompany
+		case b.Code == BPJSKesFamily:
+			slot = &r.KesFamily
 		case b.Code == BPJSJHT && emp:
 			slot = &r.JHTEmployee
 		case b.Code == BPJSJHT:
@@ -277,6 +284,7 @@ func bpjsRowFrom(bd []BreakdownItem) (r ReportBPJSRow) {
 			r.TotalCompany += b.Amount
 		}
 	}
+	r.JKPEligible = r.KesCompany > 0 && r.JHTCompany > 0
 	return r
 }
 
