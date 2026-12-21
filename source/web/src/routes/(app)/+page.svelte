@@ -3,6 +3,7 @@
   import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
+  import EmployeeStats from '#lib/EmployeeStats.svelte';
 
   type Summary = {
     date: string;
@@ -77,6 +78,10 @@
   </div>
 {:else if !error}
   <p class="mt-6 text-sm text-muted">Memuat ringkasan…</p>
+{/if}
+
+{#if auth.can('employees', 'view')}
+  <EmployeeStats />
 {/if}
 
 {#if me}

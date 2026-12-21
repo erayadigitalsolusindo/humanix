@@ -27,6 +27,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		view, edit := auth.Require("employees", "view"), auth.Require("employees", "edit")
 		r.With(view).Get("/api/v1/employee-documents/expiring", h.expiring)
+		r.With(view).Get("/api/v1/employee-stats", h.stats)
 		r.With(view).Get("/api/v1/employees/{id}/documents", h.listDocs)
 		r.With(edit).Post("/api/v1/employees/{id}/documents", h.createDoc)
 		r.With(view).Get("/api/v1/employees/{id}/documents/{docID}/content", h.docContent)
