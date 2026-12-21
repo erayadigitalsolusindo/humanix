@@ -98,9 +98,24 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 		if export {
 			rows := make([][]string, 0, len(items))
 			for _, it := range items {
-				rows = append(rows, []string{it.EmployeeName, it.NPWP, it.PTKPStatus, it.TaxType, int64s(it.Gross), int64s(it.PPh), int64s(it.PPhDTP), int64s(it.Net)})
+				rows = append(rows, []string{it.EmployeeName, it.NPWP, it.PTKPStatus, it.TaxType, int64s(it.Gross), int64s(it.PPh), int64s(it.PPhDTP), int64s(it.Net), it.WithholderName, it.WithholderNPWP})
 			}
-			h.writeReport(w, r, format, "rekap-pph21-"+year+".csv", "Rekap PPh 21/26 per Karyawan", []string{"nama", "npwp", "ptkp", "jenis", "bruto", "pph", "pph_dtp", "bersih"}, rows, []int{4, 5, 6, 7})
+			h.writeReport(w, r, format, "rekap-pph21-"+year+".csv", "Rekap PPh 21/26 per Karyawan", []string{"nama", "npwp", "ptkp", "jenis", "bruto", "pph", "pph_dtp", "bersih", "pemotong", "npwp_pemotong"}, rows, []int{4, 5, 6, 7})
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
+	case "pph21-withholders":
+		items, err := h.svc.ReportPPh21ByWithholder(r.Context(), p.CompanyID, year)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if export {
+			rows := make([][]string, 0, len(items))
+			for _, it := range items {
+				rows = append(rows, []string{it.WithholderName, it.WithholderNPWP, it.TaxType, strconv.Itoa(it.Employees), int64s(it.Gross), int64s(it.PPh), int64s(it.PPhDTP), int64s(it.Net)})
+			}
+			h.writeReport(w, r, format, "rekap-pph21-per-pemotong-"+year+".csv", "Rekap PPh 21/26 per Pemotong", []string{"pemotong", "npwp_pemotong", "jenis", "karyawan", "bruto", "pph", "pph_dtp", "bersih"}, rows, []int{4, 5, 6, 7})
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})

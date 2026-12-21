@@ -32,6 +32,7 @@ import (
 	"eraya-hr/backend/internal/kpi"
 	"eraya-hr/backend/internal/leave"
 	"eraya-hr/backend/internal/notify"
+	"eraya-hr/backend/internal/notification"
 	"eraya-hr/backend/internal/org"
 	"eraya-hr/backend/internal/payroll"
 	"eraya-hr/backend/internal/platform/httpx"
@@ -110,6 +111,7 @@ func run() error {
 	trackerSvc := tracker.New(pool)
 	trackerH := tracker.NewHandler(trackerSvc, authSvc)
 	approvalH := approval.NewHandler(approval.New(pool), authSvc)
+	notificationH := notification.NewHandler(notification.New(pool), authSvc)
 	announcementH := announcement.NewHandler(announcement.New(pool), authSvc)
 	assetH := asset.NewHandler(asset.New(pool), authSvc)
 	kpiH := kpi.NewHandler(kpi.New(pool), authSvc)
@@ -137,7 +139,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc)...)...),
+		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, notificationH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc)...)...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

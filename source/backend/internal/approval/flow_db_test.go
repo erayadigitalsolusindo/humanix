@@ -72,6 +72,14 @@ func TestFlowDB(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Start mengirim notifikasi ke penyetuju tahap aktif (atasan langsung) untuk reqA & reqB.
+	var notifCount int
+	if err := run(func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE company_id=$1 AND account_id=$2 AND kind='approval.pending'`, co, supAcc).Scan(&notifCount)
+	}); err != nil || notifCount != 2 {
+		t.Fatalf("atasan harus menerima 2 notifikasi pending, dapat %d err=%v", notifCount, err)
+	}
+
 	decide := func(a Actor, req uuid.UUID) (bool, error) {
 		var done bool
 		err := run(func(tx pgx.Tx) error {
@@ -99,6 +107,12 @@ func TestFlowDB(t *testing.T) {
 	}
 	if done, err := decide(hr, reqA); err != nil || !done {
 		t.Fatalf("HR tahap akhir: done=%v err=%v", done, err)
+	}
+	// Keputusan final mengirim notifikasi ke pengaju.
+	if err := run(func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE company_id=$1 AND account_id=$2 AND kind='approval.approved' AND title='Cuti & izin disetujui'`, co, empAcc).Scan(&notifCount)
+	}); err != nil || notifCount != 1 {
+		t.Fatalf("pengaju harus menerima 1 notifikasi disetujui, dapat %d err=%v", notifCount, err)
 	}
 
 	// Delegasi atasan → akun lain yang berlaku hari ini.

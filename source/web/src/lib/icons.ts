@@ -17,6 +17,7 @@ export const icons: Record<string, string> = {
   layers: `<svg viewBox="0 0 24 24" ${S}><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>`,
   check: `<svg viewBox="0 0 24 24" ${S}><path d="m5 12 5 5 9-10"/></svg>`,
   alert: `<svg viewBox="0 0 24 24" ${S}><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>`,
+  bell: `<svg viewBox="0 0 24 24" ${S}><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 6 2 7H4c.5-1 2-3 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>`,
   clock: `<svg viewBox="0 0 24 24" ${S}><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
   calendar: `<svg viewBox="0 0 24 24" ${S}><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>`,
   timer: `<svg viewBox="0 0 24 24" ${S}><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>`,

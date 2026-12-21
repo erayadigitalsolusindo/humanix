@@ -10,7 +10,8 @@
   type Employee = { id: string; name: string; employee_no: string };
   type SummaryRow = { period: string; run_type: string; run_no: string; ias_status: string; items: number; gross: number; deduction: number; pph: number; pph26: number; net: number };
   type DeptRow = { department: string; employees: number; gross: number; pph: number; pph26: number; net: number };
-  type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number; tax_type: string; pph_dtp: number };
+  type PPhRow = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; gross: number; pph: number; net: number; tax_type: string; pph_dtp: number; withholder_name: string; withholder_npwp: string };
+  type WithholderRow = { withholder_name: string; withholder_npwp: string; tax_type: string; employees: number; gross: number; pph: number; pph_dtp: number; net: number };
   type OvertimeRow = { employee_name: string; requests: number; hours: number; amount: number };
   type CostRow = { period: string; items: number; gross: number; pph: number; pph26: number; net: number; bpjs_company: number };
   type BPJSRow = { period: string; employee_name: string; wage: number; kes_employee: number; kes_company: number; jht_employee: number; jht_company: number; jkk: number; jkm: number; jp_employee: number; jp_company: number; kes_family: number; total_employee: number; total_company: number; jkp_eligible: boolean };
@@ -32,6 +33,7 @@
   let summary = $state<SummaryRow[]>([]);
   let departments = $state<DeptRow[]>([]);
   let pph = $state<PPhRow[]>([]);
+  let byWithholder = $state<WithholderRow[]>([]);
   let overtime = $state<OvertimeRow[]>([]);
   let cost = $state<CostRow[]>([]);
   let bpjs = $state<BPJSRow[]>([]);
@@ -80,7 +82,7 @@
     error = '';
     try {
       const q = `year=${encodeURIComponent(year)}`;
-      const [s, d, p, o, c, a, r, e, b] = await Promise.all([
+      const [s, d, p, o, c, a, r, e, b, w] = await Promise.all([
         api<{ items: SummaryRow[] }>(`/api/v1/payroll-reports/summary?${q}`),
         api<{ items: DeptRow[] }>(`/api/v1/payroll-reports/departments?${q}`),
         api<{ items: PPhRow[] }>(`/api/v1/payroll-reports/pph21?${q}`),
@@ -89,7 +91,8 @@
         api<{ items: A1Row[] }>(`/api/v1/payroll-a1?${q}`),
         api<{ items: Reimb[] }>('/api/v1/reimbursements'),
         api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
-        api<{ items: BPJSRow[] }>(`/api/v1/payroll-reports/bpjs?${q}`)
+        api<{ items: BPJSRow[] }>(`/api/v1/payroll-reports/bpjs?${q}`),
+        api<{ items: WithholderRow[] }>(`/api/v1/payroll-reports/pph21-withholders?${q}`)
       ]);
       summary = s.items;
       departments = d.items;
@@ -100,6 +103,7 @@
       reimbs = r.items;
       employees = e.items;
       bpjs = b.items;
+      byWithholder = w.items;
       if (!reimbForm.employee_id && employees.length > 0) reimbForm.employee_id = employees[0].id;
     } catch (err) {
       error = fail(err, 'Gagal memuat laporan payroll.');
@@ -247,15 +251,37 @@
       <div class="card-head"><p class="card-title">Rekap PPh 21 per karyawan</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=csv`, `rekap-pph21-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=xlsx`, `rekap-pph21-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21?year=${year}&format=pdf`, `rekap-pph21-${year}.pdf`)}>PDF</button></span></div>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Bruto</th><th>PPh</th><th>DTP</th></tr></thead>
+          <thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Pemotong</th><th>Bruto</th><th>PPh</th><th>DTP</th></tr></thead>
           <tbody>
             {#each pph as p (p.employee_id + p.tax_type)}
               <tr>
                 <td>{p.employee_name}{#if p.tax_type === 'pph26'} <span class="badge badge-info">PPh 26</span>{/if}</td>
-                <td class="font-mono text-xs">{p.npwp || '—'}</td><td>{p.ptkp_status}</td><td>{rp(p.gross)}</td><td>{rp(p.pph)}</td><td>{p.pph_dtp ? rp(p.pph_dtp) : '—'}</td>
+                <td class="font-mono text-xs">{p.npwp || '—'}</td><td>{p.ptkp_status}</td>
+                <td class="text-xs">{p.withholder_name || '—'}{#if p.withholder_npwp}<span class="block font-mono text-muted">{p.withholder_npwp}</span>{/if}</td>
+                <td>{rp(p.gross)}</td><td>{rp(p.pph)}</td><td>{p.pph_dtp ? rp(p.pph_dtp) : '—'}</td>
               </tr>
             {:else}
-              <tr><td colspan="6" class="text-center text-muted">Belum ada data.</td></tr>
+              <tr><td colspan="7" class="text-center text-muted">Belum ada data.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><p class="card-title">Rekap PPh 21 per pemotong</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21-withholders?year=${year}&format=csv`, `rekap-pph21-per-pemotong-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21-withholders?year=${year}&format=xlsx`, `rekap-pph21-per-pemotong-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/pph21-withholders?year=${year}&format=pdf`, `rekap-pph21-per-pemotong-${year}.pdf`)}>PDF</button></span></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Pemotong</th><th>NPWP</th><th>Jenis</th><th>Karyawan</th><th>Bruto</th><th>PPh</th><th>DTP</th><th>Bersih</th></tr></thead>
+          <tbody>
+            {#each byWithholder as w (`${w.withholder_npwp}-${w.withholder_name}-${w.tax_type}`)}
+              <tr>
+                <td>{w.withholder_name || '—'}</td><td class="font-mono text-xs">{w.withholder_npwp || '—'}</td>
+                <td>{w.tax_type === 'pph26' ? 'PPh 26' : 'PPh 21'}</td><td>{w.employees}</td>
+                <td>{rp(w.gross)}</td><td>{rp(w.pph)}</td><td>{w.pph_dtp ? rp(w.pph_dtp) : '—'}</td><td>{rp(w.net)}</td>
+              </tr>
+            {:else}
+              <tr><td colspan="8" class="text-center text-muted">Belum ada data.</td></tr>
             {/each}
           </tbody>
         </table>

@@ -25,6 +25,8 @@ var reportColumnLabels = map[string]string{
 	"departemen":            "Departemen",
 	"nama":                  "Nama",
 	"npwp":                  "NPWP",
+	"pemotong":              "Pemotong",
+	"npwp_pemotong":         "NPWP Pemotong",
 	"ptkp":                  "PTKP",
 	"pengajuan":             "Pengajuan",
 	"jam":                   "Jam",

@@ -17,6 +17,7 @@ import '../attendance/history_page.dart';
 import '../auth/auth_repository.dart';
 import '../auth/login_page.dart';
 import '../devices/devices_page.dart';
+import '../notifications/notifications_page.dart';
 import '../payslip/payslip_page.dart';
 import '../requests/requests_page.dart';
 import 'account_settings_page.dart';
@@ -277,6 +278,7 @@ class _AccountPageState extends State<AccountPage> {
                     .push(MaterialPageRoute(builder: (_) => const AccountSettingsPage()))
                     .then((_) => mounted ? setState(() {}) : null),
           ),
+          (Icons.notifications_none_rounded, 'Notifikasi', null, () => _push(const NotificationsPage())),
           (Icons.badge_outlined, 'Data pribadi', null, () => _push(const ProfilePage())),
           (Icons.storefront_outlined, 'Kunjungan klien', null, () => _push(const VisitsPage())),
           (Icons.folder_open_outlined, 'Dokumen & 1721-A1', null, () => _push(const DocumentsPage())),

@@ -102,24 +102,35 @@ func (s *Service) ReportByDepartment(ctx context.Context, companyID uuid.UUID, y
 }
 
 type ReportPPhRow struct {
-	EmployeeID   uuid.UUID `json:"employee_id"`
-	EmployeeName string    `json:"employee_name"`
-	NPWP         string    `json:"npwp,omitempty"`
-	PTKPStatus   string    `json:"ptkp_status"`
-	Gross        int64     `json:"gross"`
-	PPh          int64     `json:"pph"`
-	Net          int64     `json:"net"`
-	TaxType      string    `json:"tax_type"` // pph21 | pph26 (baris terpisah bila status pajak berubah di tahun berjalan)
-	PPhDTP       int64     `json:"pph_dtp"`
+	EmployeeID     uuid.UUID `json:"employee_id"`
+	EmployeeName   string    `json:"employee_name"`
+	NPWP           string    `json:"npwp,omitempty"`
+	PTKPStatus     string    `json:"ptkp_status"`
+	Gross          int64     `json:"gross"`
+	PPh            int64     `json:"pph"`
+	Net            int64     `json:"net"`
+	TaxType        string    `json:"tax_type"` // pph21 | pph26 (baris terpisah bila status pajak berubah di tahun berjalan)
+	PPhDTP         int64     `json:"pph_dtp"`
+	WithholderName string    `json:"withholder_name"`
+	WithholderNPWP string    `json:"withholder_npwp"`
 }
+
+// reportWithholderJoins: pemotong karyawan = cabang → default → perusahaan (HR-PR-19).
+const reportWithholderJoins = `
+	LEFT JOIN employees e ON e.id=i.employee_id
+	LEFT JOIN branches b ON b.id=e.branch_id
+	LEFT JOIN tax_withholders wb ON wb.id=b.withholder_id
+	LEFT JOIN tax_withholders wd ON wd.company_id=i.company_id AND wd.is_default
+	LEFT JOIN companies c ON c.id=i.company_id`
 
 func (s *Service) ReportPPh21(ctx context.Context, companyID uuid.UUID, year string) ([]ReportPPhRow, error) {
 	out := []ReportPPhRow{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT i.employee_id, COALESCE(MAX(e.name), MAX(i.employee_name)), COALESCE(MAX(e.npwp),''),
 			COALESCE(MAX(i.ptkp_status),''), COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0),
-			i.tax_type, COALESCE(SUM(i.pph_dtp),0)
-			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id LEFT JOIN employees e ON e.id=i.employee_id
+			i.tax_type, COALESCE(SUM(i.pph_dtp),0),
+			COALESCE(MAX(wb.name), MAX(wd.name), MAX(c.name), ''), COALESCE(MAX(wb.npwp), MAX(wd.npwp), MAX(COALESCE(c.npwp,'')), '')
+			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id`+reportWithholderJoins+`
 			WHERE i.company_id=$1 AND r.status='finalized' AND substr(r.period,1,4)=$2
 			GROUP BY i.employee_id, i.tax_type ORDER BY 2, i.tax_type`, companyID, year)
 		if err != nil {
@@ -128,7 +139,43 @@ func (s *Service) ReportPPh21(ctx context.Context, companyID uuid.UUID, year str
 		defer rows.Close()
 		for rows.Next() {
 			var r ReportPPhRow
-			if err := rows.Scan(&r.EmployeeID, &r.EmployeeName, &r.NPWP, &r.PTKPStatus, &r.Gross, &r.PPh, &r.Net, &r.TaxType, &r.PPhDTP); err != nil {
+			if err := rows.Scan(&r.EmployeeID, &r.EmployeeName, &r.NPWP, &r.PTKPStatus, &r.Gross, &r.PPh, &r.Net, &r.TaxType, &r.PPhDTP, &r.WithholderName, &r.WithholderNPWP); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// ReportPPh21ByWithholder: rekap PPh 21/26 setahun per pemotong (HR-PR-19, untuk pelaporan SPT masa per NPWP pemotong).
+type ReportWithholderRow struct {
+	WithholderName string `json:"withholder_name"`
+	WithholderNPWP string `json:"withholder_npwp"`
+	TaxType        string `json:"tax_type"`
+	Employees      int    `json:"employees"`
+	Gross          int64  `json:"gross"`
+	PPh            int64  `json:"pph"`
+	PPhDTP         int64  `json:"pph_dtp"`
+	Net            int64  `json:"net"`
+}
+
+func (s *Service) ReportPPh21ByWithholder(ctx context.Context, companyID uuid.UUID, year string) ([]ReportWithholderRow, error) {
+	out := []ReportWithholderRow{}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT COALESCE(wb.name, wd.name, c.name, ''), COALESCE(wb.npwp, wd.npwp, COALESCE(c.npwp,'')), i.tax_type,
+			count(DISTINCT i.employee_id), COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pph_dtp),0), COALESCE(SUM(i.net_pay),0)
+			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id`+reportWithholderJoins+`
+			WHERE i.company_id=$1 AND r.status='finalized' AND substr(r.period,1,4)=$2
+			GROUP BY 1, 2, 3 ORDER BY 1, 3`, companyID, year)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r ReportWithholderRow
+			if err := rows.Scan(&r.WithholderName, &r.WithholderNPWP, &r.TaxType, &r.Employees, &r.Gross, &r.PPh, &r.PPhDTP, &r.Net); err != nil {
 				return err
 			}
 			out = append(out, r)

@@ -13,9 +13,93 @@ import (
 
 	"eraya-hr/backend/internal/activity"
 	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/notification"
 	"eraya-hr/backend/internal/platform/clock"
 	"eraya-hr/backend/internal/platform/validate"
 )
+
+var (
+	typeLabels = map[string]string{
+		TypeLeave: "Cuti & izin", TypeCorrection: "Koreksi presensi", TypeOvertime: "Lembur",
+		TypeReimbursement: "Reimbursement", TypeCashAdvance: "Kasbon",
+	}
+	typeLinks = map[string]string{
+		TypeLeave: "/leave", TypeCorrection: "/attendance", TypeOvertime: "/payroll",
+		TypeReimbursement: "/payroll", TypeCashAdvance: "/payroll",
+	}
+)
+
+func typeLabel(t string) string {
+	if v, ok := typeLabels[t]; ok {
+		return v
+	}
+	return t
+}
+
+// stepRecipients: akun yang boleh memutus tahap aktif (tanpa akun pengaju sendiri).
+func stepRecipients(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, reqType, kind, role string, approver, empAccount *uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	query := func(sql string, args ...any) error {
+		rows, err := tx.Query(ctx, sql, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
+	}
+	var err error
+	switch kind {
+	case "account", "supervisor":
+		if approver != nil {
+			ids = append(ids, *approver)
+		}
+	case "role":
+		err = query(`SELECT cm.account_id FROM company_members cm JOIN roles r ON r.id=cm.role_id
+			WHERE cm.company_id=$1 AND lower(r.name)=lower($2)`, companyID, role)
+	case "permission":
+		err = query(`SELECT DISTINCT cm.account_id FROM company_members cm
+			JOIN role_permissions rp ON rp.role_id=cm.role_id AND rp.company_id=cm.company_id
+			WHERE cm.company_id=$1 AND rp.module=$2 AND rp.action='approve'`, companyID, Modules[reqType])
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := ids[:0]
+	for _, id := range ids {
+		if empAccount == nil || id != *empAccount {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// notifyActiveStep mengirim notifikasi ke penyetuju tahap aktif (step_no terkecil yang pending).
+func notifyActiveStep(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, reqType string, requestID uuid.UUID) error {
+	var kind, role, summary string
+	var approver, empAccount *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT s.approver_kind, COALESCE(s.approver_role,''), s.approver_account_id, e.account_id, s.summary
+		FROM approval_steps s JOIN employees e ON e.id=s.employee_id
+		WHERE s.company_id=$1 AND s.request_type=$2 AND s.request_id=$3 AND s.status='pending'
+		ORDER BY s.step_no LIMIT 1`, companyID, reqType, requestID).Scan(&kind, &role, &approver, &empAccount, &summary)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ids, err := stepRecipients(ctx, tx, companyID, reqType, kind, role, approver, empAccount)
+	if err != nil {
+		return err
+	}
+	return notification.Create(ctx, tx, companyID, ids, "approval.pending", "Persetujuan menunggu: "+typeLabel(reqType), summary, "/approvals")
+}
 
 type Service struct{ pool *pgxpool.Pool }
 
@@ -45,12 +129,16 @@ func Start(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, reqType string, 
 		    THEN $6::uuid END)
 		  AND (f.approver_kind='role' OR (x.acc IS NOT NULL AND x.acc IS DISTINCT FROM $8::uuid))`,
 		companyID, reqType, requestID, employeeID, summary, deptID, supAccount, ownAccount)
-	if err != nil || tag.RowsAffected() > 0 {
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO approval_steps (company_id, request_type, request_id, employee_id, summary, step_no, approver_kind)
-		VALUES ($1,$2,$3,$4,$5,1,'permission')`, companyID, reqType, requestID, employeeID, summary)
-	return err
+	if tag.RowsAffected() == 0 {
+		if _, err = tx.Exec(ctx, `INSERT INTO approval_steps (company_id, request_type, request_id, employee_id, summary, step_no, approver_kind)
+			VALUES ($1,$2,$3,$4,$5,1,'permission')`, companyID, reqType, requestID, employeeID, summary); err != nil {
+			return err
+		}
+	}
+	return notifyActiveStep(ctx, tx, companyID, reqType, requestID)
 }
 
 type pendingStep struct {
@@ -59,12 +147,13 @@ type pendingStep struct {
 	kind, role string
 	approver   *uuid.UUID
 	empAccount *uuid.UUID
+	summary    string
 }
 
 // Decide memutus tahap aktif pengajuan. done=true bila pengajuan sudah final: ditolak, disetujui di tahap
 // terakhir, atau tanpa alur (lalu butuh Actor.CanApprove). done=false = masih menunggu tahap berikutnya.
 func Decide(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, a Actor, reqType string, requestID uuid.UUID, approve bool, note string) (bool, error) {
-	rows, err := tx.Query(ctx, `SELECT s.id, s.step_no, s.approver_kind, COALESCE(s.approver_role,''), s.approver_account_id, e.account_id
+	rows, err := tx.Query(ctx, `SELECT s.id, s.step_no, s.approver_kind, COALESCE(s.approver_role,''), s.approver_account_id, e.account_id, s.summary
 		FROM approval_steps s JOIN employees e ON e.id=s.employee_id
 		WHERE s.company_id=$1 AND s.request_type=$2 AND s.request_id=$3 AND s.status='pending'
 		ORDER BY s.step_no FOR UPDATE OF s`, companyID, reqType, requestID)
@@ -73,7 +162,7 @@ func Decide(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, a Actor, reqTyp
 	}
 	pending, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (pendingStep, error) {
 		var p pendingStep
-		return p, r.Scan(&p.id, &p.stepNo, &p.kind, &p.role, &p.approver, &p.empAccount)
+		return p, r.Scan(&p.id, &p.stepNo, &p.kind, &p.role, &p.approver, &p.empAccount, &p.summary)
 	})
 	if err != nil {
 		return false, err
@@ -119,7 +208,22 @@ func Decide(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, a Actor, reqTyp
 		map[string]any{"step_no": cur.stepNo, "delegated": delegated}); err != nil {
 		return false, err
 	}
-	return !approve || len(pending) == 1, nil
+	done := !approve || len(pending) == 1
+	if done {
+		if cur.empAccount != nil {
+			kind := "approval.approved"
+			title := typeLabel(reqType) + " disetujui"
+			if !approve {
+				kind, title = "approval.rejected", typeLabel(reqType)+" ditolak"
+			}
+			if err := notification.Create(ctx, tx, companyID, []uuid.UUID{*cur.empAccount}, kind, title, cur.summary, typeLinks[reqType]); err != nil {
+				return false, err
+			}
+		}
+	} else if err := notifyActiveStep(ctx, tx, companyID, reqType, requestID); err != nil {
+		return false, err
+	}
+	return done, nil
 }
 
 // Cancel menandai semua tahap pending pengajuan sebagai cancelled (pengaju membatalkan sendiri).

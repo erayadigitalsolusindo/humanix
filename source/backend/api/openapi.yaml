@@ -808,10 +808,10 @@ paths:
     post: { summary: "Tarik aset dari karyawan dan tutup riwayat serah terima terbuka (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: Aset }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-reports/{report}:
     get:
-      summary: "Laporan payroll run final: summary|departments|pph21|overtime|cash-advances|cost|bpjs (?year=YYYY&format=csv|xlsx|pdf) (payroll:view). Rekap bpjs memuat kes_family dan jkp_eligible (JKP dibayar pemerintah/rekomposisi, tanpa nominal). format=pdf: lembar A4 mendatar berkop perusahaan, kolom uang dalam rupiah. Kolom pph = PPh 21 dipotong (tanpa DTP); summary, departments, cost memuat pph26 (WNA non-residen) terpisah."
+      summary: "Laporan payroll run final: summary|departments|pph21|pph21-withholders|overtime|cash-advances|cost|bpjs (?year=YYYY&format=csv|xlsx|pdf) (payroll:view). Rekap bpjs memuat kes_family dan jkp_eligible (JKP dibayar pemerintah/rekomposisi, tanpa nominal). format=pdf: lembar A4 mendatar berkop perusahaan, kolom uang dalam rupiah. Kolom pph = PPh 21 dipotong (tanpa DTP); summary, departments, cost memuat pph26 (WNA non-residen) terpisah. pph21 memuat pemotong per karyawan (HR-PR-19); pph21-withholders merangkum per pemotong."
       security: [{ bearerAuth: [] }]
       parameters:
-        - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, overtime, cash-advances, cost, bpjs] } }
+        - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, pph21-withholders, overtime, cash-advances, cost, bpjs] } }
         - { name: year, in: query, schema: { type: string, example: "2026" } }
         - { name: format, in: query, schema: { type: string, enum: [json, csv, xlsx, pdf] } }
       responses:
@@ -885,6 +885,18 @@ paths:
     post: { summary: "Webhook masuk IAS (tanpa auth; verifikasi X-Siak-Signature: t=...,v1=HMAC-SHA256(secret, t+\".\"+rawBody)). Event journal.posted/journal.reversed untuk source=eraya_hr memperbarui ias_status payroll run; ping dibalas 200; idempoten per header X-Siak-Delivery (tabel webhook_inbox, retensi 30 hari)", responses: { "200": { description: "{received: true} atau {received: true, duplicate: true}" }, "401": { description: "Tanda tangan tidak valid (HR-IAS-005)" }, "503": { description: "IAS_WEBHOOK_SECRET belum diatur (HR-IAS-004)" } } }
   # ---- end F2 ----
   # ---- F3: approval bertingkat ----
+  /api/v1/notifications:
+    get: { summary: "Pusat notifikasi in-app milik akun yang login (?unread=true untuk hanya belum dibaca); respons {items, unread} (semua akun ber-company)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{id, kind, title, body, link, read_at?, created_at}], unread}" } } }
+  /api/v1/notifications/read-all:
+    post: { summary: "Tandai semua notifikasi milik akun sebagai terbaca; respons {marked}", security: [{ bearerAuth: [] }], responses: { "200": { description: "{marked}" } } }
+  /api/v1/notifications/{id}/read:
+    post: { summary: "Tandai satu notifikasi milik akun sebagai terbaca (idempoten); 404 HR-NOT-001 bila bukan milik/akun tidak ada", security: [{ bearerAuth: [] }], responses: { "204": { description: "Ditandai" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/notifications:
+    get: { summary: "Pusat notifikasi mobile (sama dengan /api/v1/notifications); ?unread=true", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, unread}" } } }
+  /api/mobile/v1/me/notifications/read-all:
+    post: { summary: "Tandai semua notifikasi mobile sebagai terbaca", security: [{ bearerAuth: [] }], responses: { "200": { description: "{marked}" } } }
+  /api/mobile/v1/me/notifications/{id}/read:
+    post: { summary: "Tandai satu notifikasi mobile sebagai terbaca", security: [{ bearerAuth: [] }], responses: { "204": { description: "Ditandai" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/approvals/inbox:
     get: { summary: "Tahap approval aktif yang boleh diputus akun ini (langsung, per peran, lewat delegasi hari ini, atau tahap 'permission' = pengajuan tanpa alur bagi pemegang izin approve modulnya: leave→leave, attendance_correction→attendance, overtime/reimbursement→payroll). Putuskan lewat endpoint approve/reject modul masing-masing", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{request_type, request_id, employee_id, employee_name, summary, step_no, total_steps, created_at}]}" } } }
   /api/v1/approvals/accounts:

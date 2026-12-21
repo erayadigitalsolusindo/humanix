@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
   import { consumeHashTokens, getAccessToken } from '#lib/tokens';
@@ -11,7 +12,17 @@
   let ready = $state(false);
   let dark = $state(true);
   let sidebarOpen = $state(false);
+  let unread = $state(0);
   let path = $derived(page.url.pathname);
+
+  async function loadUnread() {
+    try {
+      const res = await api<{ unread: number }>('/api/v1/notifications?unread=true');
+      unread = res.unread;
+    } catch {
+      /* abaikan: lonceng tetap tampil tanpa angka */
+    }
+  }
 
   const nav = [
     { href: '/', label: 'Dashboard', icon: 'dashboard' },
@@ -65,6 +76,7 @@
       return;
     }
     ready = true;
+    await loadUnread();
   });
 
   async function logout() {
@@ -133,6 +145,12 @@
           <Icon name="menu" />
         </button>
         <div class="ml-auto flex items-center gap-1.5">
+          <a href="/notifications" class="btn btn-ghost btn-icon relative" aria-label="Notifikasi" title="Notifikasi">
+            <Icon name="bell" />
+            {#if unread > 0}
+              <span class="absolute -top-1 -right-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 font-bold text-white">{unread > 99 ? '99+' : unread}</span>
+            {/if}
+          </a>
           <button class="btn btn-ghost btn-icon" aria-label="Ganti tema" onclick={toggleTheme}>
             <Icon name={dark ? 'sun' : 'moon'} />
           </button>
