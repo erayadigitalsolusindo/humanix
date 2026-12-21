@@ -49,7 +49,9 @@ class _LiveTrackingPageState extends State<LiveTrackingPage> {
       if (!mounted) return;
       setState(() {
         _people = r[0] as List<Map<String, dynamic>>;
-        _locs = (((r[1] as Map)['locations'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+        _locs = (((r[1] as Map)['locations'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
         _error = null;
       });
       if (!_fitted) WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
@@ -86,9 +88,8 @@ class _LiveTrackingPageState extends State<LiveTrackingPage> {
     return '$where${ago < 1 ? 'baru saja' : '$ago mnt lalu'}';
   }
 
-  static LatLng? _at(Map<String, dynamic> m) => m['latitude'] == null
-      ? null
-      : LatLng((m['latitude'] as num).toDouble(), (m['longitude'] as num).toDouble());
+  static LatLng? _at(Map<String, dynamic> m) =>
+      m['latitude'] == null ? null : LatLng((m['latitude'] as num).toDouble(), (m['longitude'] as num).toDouble());
 
   /// Arahkan peta agar semua karyawan dan lokasi presensi terlihat (sekali, saat data pertama tiba).
   void _fit() {
@@ -214,41 +215,44 @@ class _LiveTrackingPageState extends State<LiveTrackingPage> {
                       ),
                     ],
                   ),
-                  child: ListView(
-                    controller: scroll,
-                    padding: EdgeInsets.fromLTRB(16, 10, 16, 24 + pad.bottom),
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 40,
-                          height: 4,
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(color: t.line, borderRadius: BorderRadius.circular(4)),
-                        ),
-                      ),
-                      if (_error != null) Banner2(_error!),
-                      if (_loading) const Loading(),
-                      if (!_loading && _people.isEmpty) const EmptyNote('Belum ada karyawan yang sedang bekerja.'),
-                      for (final p in _people)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: RowCard(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            onTap: _at(p) == null ? null : () => _map.move(_at(p)!, 17),
-                            leading: WhoAvatar(_initials('${p['name']}')),
-                            title: '${p['name']}',
-                            subtitle: _subtitle(p),
-                            trailing: StatusPill(_status(p).$1, _status(p).$2),
+                  child: RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView(
+                      controller: scroll,
+                      padding: EdgeInsets.fromLTRB(16, 10, 16, 24 + pad.bottom),
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(color: t.line, borderRadius: BorderRadius.circular(4)),
                           ),
                         ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          'Posisi hanya dikirim setelah absen masuk dan sebelum pulang, saat aplikasi terbuka. Ketuk nama untuk menuju posisinya, ketuk pin untuk membuka Google Maps.',
-                          style: mutedSm(context),
+                        if (_error != null) Banner2(_error!),
+                        if (_loading) const Loading(),
+                        if (!_loading && _people.isEmpty) const EmptyNote('Belum ada karyawan yang sedang bekerja.'),
+                        for (final p in _people)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: RowCard(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              onTap: _at(p) == null ? null : () => _map.move(_at(p)!, 17),
+                              leading: WhoAvatar(_initials('${p['name']}')),
+                              title: '${p['name']}',
+                              subtitle: _subtitle(p),
+                              trailing: StatusPill(_status(p).$1, _status(p).$2),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Posisi hanya dikirim setelah absen masuk dan sebelum pulang, saat aplikasi terbuka. Ketuk nama untuk menuju posisinya, ketuk pin untuk membuka Google Maps.',
+                            style: mutedSm(context),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

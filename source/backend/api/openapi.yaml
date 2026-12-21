@@ -439,7 +439,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error", description: "Karyawan nonaktif (HR-EMP-005)" }
   /api/mobile/v1/attendance/today:
-    get: { summary: "Jadwal, lokasi geofence, dan catatan presensi hari ini (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{date, shift, record, locations, work_anywhere} — work_anywhere = boleh presensi di luar radius (WFH)" } } }
+    get: { summary: "Jadwal, lokasi geofence, dan catatan presensi hari ini (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{date, shift {id, name, start_time, end_time, work_days}, record, locations, work_anywhere} — work_days = hari kerja ISO 1..7 (pengingat presensi mobile); work_anywhere = boleh presensi di luar radius (WFH)" } } }
   /api/mobile/v1/attendance/check-in:
     post:
       summary: "Presensi masuk mobile: GPS + selfie, validasi geofence & keterlambatan (attendance:create)"
@@ -808,10 +808,10 @@ paths:
     post: { summary: "Tarik aset dari karyawan dan tutup riwayat serah terima terbuka (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: Aset }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-reports/{report}:
     get:
-      summary: "Laporan payroll run final: summary|departments|pph21|pph21-withholders|overtime|cash-advances|cost|bpjs (?year=YYYY&format=csv|xlsx|pdf) (payroll:view). Rekap bpjs memuat kes_family dan jkp_eligible (JKP dibayar pemerintah/rekomposisi, tanpa nominal). format=pdf: lembar A4 mendatar berkop perusahaan, kolom uang dalam rupiah. Kolom pph = PPh 21 dipotong (tanpa DTP); summary, departments, cost memuat pph26 (WNA non-residen) terpisah. pph21 memuat pemotong per karyawan (HR-PR-19); pph21-withholders merangkum per pemotong."
+      summary: "Laporan payroll run final: summary|departments|pph21|pph21-withholders|overtime|cash-advances|reimbursements|cost|bpjs (?year=YYYY&format=csv|xlsx|pdf) (payroll:view). reimbursements merangkum pengajuan reimbursement per karyawan per tanggal pengeluaran (tanpa yang dibatalkan): jumlah per status dan nominal disetujui/dibayar/belum dibayar. Rekap bpjs memuat kes_family dan jkp_eligible (JKP dibayar pemerintah/rekomposisi, tanpa nominal). format=pdf: lembar A4 mendatar berkop perusahaan, kolom uang dalam rupiah. Kolom pph = PPh 21 dipotong (tanpa DTP); summary, departments, cost memuat pph26 (WNA non-residen) terpisah. pph21 memuat pemotong per karyawan (HR-PR-19); pph21-withholders merangkum per pemotong."
       security: [{ bearerAuth: [] }]
       parameters:
-        - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, pph21-withholders, overtime, cash-advances, cost, bpjs] } }
+        - { name: report, in: path, required: true, schema: { type: string, enum: [summary, departments, pph21, pph21-withholders, overtime, cash-advances, reimbursements, cost, bpjs] } }
         - { name: year, in: query, schema: { type: string, example: "2026" } }
         - { name: format, in: query, schema: { type: string, enum: [json, csv, xlsx, pdf] } }
       responses:
@@ -842,6 +842,15 @@ paths:
     post: { summary: "Tambah tugas dengan status/tenggat/klien/penanggung jawab (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/tasks/{id}:
     put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/tasks:
+    get: { summary: "HR-TT-03 Tugas saya: tugas yang ditugaskan ke karyawan milik akun (cukup login); ?status=todo|in_progress|done", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [todo, in_progress, done] } }], responses: { "200": { description: "{items: Task[]}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
+  /api/mobile/v1/me/tasks/{id}/status:
+    put:
+      summary: "Ubah status tugas milik sendiri (cukup login); tugas karyawan lain = 404 HR-TRK-002; menulis activity_log task.status"
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [todo, in_progress, done] } } } } } }
+      responses: { "200": { description: Task }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } }
   # --- Fitur PRD prioritas S (migrasi 0050+) ---
   /api/v1/employees/{id}/documents:
     get: { summary: "HR-EMP-04: daftar dokumen karyawan (metadata; expired = lewat tanggal kedaluwarsa WIB) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "404": { $ref: "#/components/responses/Error" } } }
@@ -853,6 +862,12 @@ paths:
     get: { summary: "Isi berkas dokumen {file_name, content: data URL} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{file_name, content}" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/employee-documents/expiring:
     get: { summary: "Dokumen karyawan aktif yang sudah/akan kedaluwarsa dalam ?days= hari (default 30, maks 365) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, days}" } } }
+  /api/mobile/v1/me/documents:
+    get: { summary: "ESS: dokumen karyawan milik akun (baca saja, tanpa isi berkas; cukup login)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: Document[]}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
+  /api/mobile/v1/me/documents/{docID}/content:
+    get: { summary: "ESS: isi berkas dokumen sendiri; dokumen karyawan lain = 404 HR-EMP-102", security: [{ bearerAuth: [] }], parameters: [{ name: docID, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "200": { description: "{file_name, content (data URL)}" }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/family:
+    get: { summary: "ESS: anggota keluarga sendiri + saran PTKP/BPJS (baca saja; cukup login)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, dependents, current_ptkp, suggested_ptkp, current_bpjs_family_extra, suggested_bpjs_family_extra}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
   /api/v1/employees/{id}/family:
     get: { summary: "HR-EMP-05: anggota keluarga + saran PTKP & peserta tambahan BPJS Kesehatan (informasi; payroll tetap memakai ptkp_status & bpjs_family_extra karyawan) (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items, dependents, current_ptkp, suggested_ptkp, current_bpjs_family_extra, suggested_bpjs_family_extra}" } } }
     post: { summary: "Tambah anggota keluarga {name, relation: spouse|child|parent|sibling|other, nik? (16 digit), birth_date?, gender?, is_dependent, bpjs_covered, notes?} (employees:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat }, "400": { $ref: "#/components/responses/Error" } } }

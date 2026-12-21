@@ -1168,16 +1168,6 @@ class Banner2 extends StatelessWidget {
   }
 }
 
-/// Penanda data contoh untuk layar yang belum punya backend.
-class SampleBadge extends StatelessWidget {
-  const SampleBadge({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const StatusPill(StatusKind.warn, 'Data contoh');
-  }
-}
-
 class EmptyNote extends StatelessWidget {
   const EmptyNote(this.text, {super.key, this.icon = Icons.inbox_outlined});
 

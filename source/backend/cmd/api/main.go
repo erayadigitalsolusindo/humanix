@@ -109,7 +109,7 @@ func run() error {
 	leaveSvc.SetMailer(mailer)
 	leaveH := leave.NewHandler(leaveSvc, authSvc)
 	trackerSvc := tracker.New(pool)
-	trackerH := tracker.NewHandler(trackerSvc, authSvc)
+	trackerH := tracker.NewHandler(trackerSvc, authSvc, empSvc)
 	approvalH := approval.NewHandler(approval.New(pool), authSvc)
 	notificationH := notification.NewHandler(notification.New(pool), authSvc)
 	announcementH := announcement.NewHandler(announcement.New(pool), authSvc)
@@ -139,7 +139,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, notificationH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc)...)...),
+		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, notificationH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc, empSvc)...)...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

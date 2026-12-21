@@ -195,8 +195,8 @@ func shiftInfoTx(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, shiftID *u
 		return nil, nil
 	}
 	var sh org.Shift
-	err := tx.QueryRow(ctx, `SELECT id, name, to_char(start_time,'HH24:MI'), to_char(end_time,'HH24:MI'), break_minutes, late_tolerance_minutes, crosses_midnight, is_active, created_at FROM shifts WHERE company_id = $1 AND id = $2`, companyID, *shiftID).
-		Scan(&sh.ID, &sh.Name, &sh.StartTime, &sh.EndTime, &sh.BreakMinutes, &sh.LateToleranceMinutes, &sh.CrossesMidnight, &sh.IsActive, &sh.CreatedAt)
+	err := tx.QueryRow(ctx, `SELECT id, name, to_char(start_time,'HH24:MI'), to_char(end_time,'HH24:MI'), break_minutes, late_tolerance_minutes, crosses_midnight, work_days, is_active, created_at FROM shifts WHERE company_id = $1 AND id = $2`, companyID, *shiftID).
+		Scan(&sh.ID, &sh.Name, &sh.StartTime, &sh.EndTime, &sh.BreakMinutes, &sh.LateToleranceMinutes, &sh.CrossesMidnight, &sh.WorkDays, &sh.IsActive, &sh.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -386,7 +386,7 @@ func (s *Service) Today(ctx context.Context, companyID, accountID uuid.UUID) (To
 		info.FaceRequired = set.FaceRequired
 	}
 	if sh, err := s.shiftInfo(ctx, companyID, ref.ShiftID); err == nil && sh != nil {
-		info.Shift = &ShiftInfo{ID: sh.ID, Name: sh.Name, StartTime: sh.StartTime, EndTime: sh.EndTime}
+		info.Shift = &ShiftInfo{ID: sh.ID, Name: sh.Name, StartTime: sh.StartTime, EndTime: sh.EndTime, WorkDays: sh.WorkDays}
 	}
 	locs, err := s.org.ActiveLocations(ctx, companyID)
 	if err != nil {

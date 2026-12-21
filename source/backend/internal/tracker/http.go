@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,16 +11,23 @@ import (
 	"github.com/google/uuid"
 
 	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/platform/httpx"
 )
+
+// EmployeeResolver: karyawan milik akun login (ESS /me).
+type EmployeeResolver interface {
+	ResolveForAccount(ctx context.Context, companyID, accountID uuid.UUID) (employee.EmployeeRef, error)
+}
 
 type Handler struct {
 	svc  *Service
 	auth *auth.Service
+	emp  EmployeeResolver
 }
 
-func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
-	return &Handler{svc: svc, auth: authSvc}
+func NewHandler(svc *Service, authSvc *auth.Service, emp EmployeeResolver) *Handler {
+	return &Handler{svc: svc, auth: authSvc, emp: emp}
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -30,7 +38,63 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/tasks", h.listTasks)
 		r.With(auth.Require("attendance", "edit")).Post("/api/v1/tasks", h.createTask)
 		r.With(auth.Require("attendance", "edit")).Put("/api/v1/tasks/{id}", h.updateTask)
+		// ESS "Tugas saya": cukup login; karyawan dari token.
+		r.Get("/api/mobile/v1/me/tasks", h.myTasks)
+		r.Put("/api/mobile/v1/me/tasks/{id}/status", h.setMyTaskStatus)
 	})
+}
+
+// me: karyawan milik akun login; false = respons galat sudah ditulis.
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, uuid.UUID, bool) {
+	p, _ := auth.From(r.Context())
+	ref, err := h.emp.ResolveForAccount(r.Context(), p.CompanyID, p.AccountID)
+	if errors.Is(err, employee.ErrNotLinked) {
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-004", "Akun Anda belum tertaut ke data karyawan. Hubungi admin HR.", nil)
+		return uuid.Nil, uuid.Nil, uuid.Nil, false
+	}
+	if err != nil {
+		writeErr(w, err)
+		return uuid.Nil, uuid.Nil, uuid.Nil, false
+	}
+	return p.CompanyID, p.AccountID, ref.ID, true
+}
+
+func (h *Handler) myTasks(w http.ResponseWriter, r *http.Request) {
+	co, _, emp, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.svc.ListMyTasks(r.Context(), co, emp, strings.TrimSpace(r.URL.Query().Get("status")))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) setMyTaskStatus(w http.ResponseWriter, r *http.Request) {
+	co, acc, emp, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	var in struct {
+		Status string `json:"status"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	t, err := h.svc.SetMyTaskStatus(r.Context(), co, acc, emp, id, in.Status)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, t)
 }
 
 func writeErr(w http.ResponseWriter, err error) {

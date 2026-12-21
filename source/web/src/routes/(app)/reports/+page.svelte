@@ -17,6 +17,7 @@
   type BPJSRow = { period: string; employee_name: string; wage: number; kes_employee: number; kes_company: number; jht_employee: number; jht_company: number; jkk: number; jkm: number; jp_employee: number; jp_company: number; kes_family: number; total_employee: number; total_company: number; jkp_eligible: boolean };
   type A1Row = { employee_id: string; employee_name: string; npwp?: string; ptkp_status: string; number: string; months: number; gross: number; biaya_jabatan: number; net: number; pkp: number; pph_terutang: number; pph_withheld: number; net_pay: number };
   type Reimb = { id: string; employee_id: string; employee_name: string; category: string; expense_date: string; amount: number; note?: string; status: string; review_note?: string; attachment_count?: number };
+  type ReimbReportRow = { employee_name: string; requests: number; pending: number; approved: number; rejected: number; paid: number; total_approved: number; total_paid: number; total_unpaid: number };
 
   function localDate(d = new Date()): string {
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -34,6 +35,7 @@
   let departments = $state<DeptRow[]>([]);
   let pph = $state<PPhRow[]>([]);
   let byWithholder = $state<WithholderRow[]>([]);
+  let reimbReport = $state<ReimbReportRow[]>([]);
   let overtime = $state<OvertimeRow[]>([]);
   let cost = $state<CostRow[]>([]);
   let bpjs = $state<BPJSRow[]>([]);
@@ -82,7 +84,7 @@
     error = '';
     try {
       const q = `year=${encodeURIComponent(year)}`;
-      const [s, d, p, o, c, a, r, e, b, w] = await Promise.all([
+      const [s, d, p, o, c, a, r, e, b, w, rr] = await Promise.all([
         api<{ items: SummaryRow[] }>(`/api/v1/payroll-reports/summary?${q}`),
         api<{ items: DeptRow[] }>(`/api/v1/payroll-reports/departments?${q}`),
         api<{ items: PPhRow[] }>(`/api/v1/payroll-reports/pph21?${q}`),
@@ -92,7 +94,8 @@
         api<{ items: Reimb[] }>('/api/v1/reimbursements'),
         api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
         api<{ items: BPJSRow[] }>(`/api/v1/payroll-reports/bpjs?${q}`),
-        api<{ items: WithholderRow[] }>(`/api/v1/payroll-reports/pph21-withholders?${q}`)
+        api<{ items: WithholderRow[] }>(`/api/v1/payroll-reports/pph21-withholders?${q}`),
+        api<{ items: ReimbReportRow[] }>(`/api/v1/payroll-reports/reimbursements?${q}`)
       ]);
       summary = s.items;
       departments = d.items;
@@ -104,6 +107,7 @@
       employees = e.items;
       bpjs = b.items;
       byWithholder = w.items;
+      reimbReport = rr.items;
       if (!reimbForm.employee_id && employees.length > 0) reimbForm.employee_id = employees[0].id;
     } catch (err) {
       error = fail(err, 'Gagal memuat laporan payroll.');
@@ -368,6 +372,22 @@
             </tr>
           {:else}
             <tr><td colspan="12" class="text-center text-muted">Belum ada data payroll final untuk tahun ini.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="card-head"><p class="card-title">Rekap reimbursement ({year})</p><span class="flex gap-1"><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/reimbursements?year=${year}&format=csv`, `rekap-reimbursement-${year}.csv`)}>CSV</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/reimbursements?year=${year}&format=xlsx`, `rekap-reimbursement-${year}.xlsx`)}>Excel</button><button class="btn btn-ghost" onclick={() => download(`/api/v1/payroll-reports/reimbursements?year=${year}&format=pdf`, `rekap-reimbursement-${year}.pdf`)}>PDF</button></span></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Karyawan</th><th>Pengajuan</th><th>Menunggu</th><th>Disetujui</th><th>Ditolak</th><th>Total disetujui</th><th>Dibayar</th><th>Belum dibayar</th></tr></thead>
+        <tbody>
+          {#each reimbReport as rr (rr.employee_name)}
+            <tr><td>{rr.employee_name}</td><td>{rr.requests}</td><td>{rr.pending}</td><td>{rr.approved}</td><td>{rr.rejected}</td><td>{rp(rr.total_approved)}</td><td>{rp(rr.total_paid)}</td><td class={rr.total_unpaid > 0 ? 'text-warning' : ''}>{rp(rr.total_unpaid)}</td></tr>
+          {:else}
+            <tr><td colspan="8" class="text-center text-muted">Belum ada reimbursement di tahun ini.</td></tr>
           {/each}
         </tbody>
       </table>

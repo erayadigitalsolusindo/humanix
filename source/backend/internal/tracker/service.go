@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"eraya-hr/backend/internal/activity"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/platform/validate"
 )
@@ -76,6 +77,15 @@ func (s *Service) CreateClient(ctx context.Context, companyID uuid.UUID, in Clie
 // ---- Tugas ----
 
 func (s *Service) ListTasks(ctx context.Context, companyID uuid.UUID, status string) ([]Task, error) {
+	return s.listTasks(ctx, companyID, status, nil)
+}
+
+// ListMyTasks: tugas yang ditugaskan ke karyawan (ESS "Tugas saya").
+func (s *Service) ListMyTasks(ctx context.Context, companyID, employeeID uuid.UUID, status string) ([]Task, error) {
+	return s.listTasks(ctx, companyID, status, &employeeID)
+}
+
+func (s *Service) listTasks(ctx context.Context, companyID uuid.UUID, status string, assignee *uuid.UUID) ([]Task, error) {
 	out := []Task{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var st *string
@@ -87,8 +97,8 @@ func (s *Service) ListTasks(ctx context.Context, companyID uuid.UUID, status str
 			CASE WHEN t.due_date IS NULL THEN NULL ELSE to_char(t.due_date,'YYYY-MM-DD') END,
 			t.assigned_employee_id, COALESCE(e.name,''), t.created_at
 			FROM tasks t LEFT JOIN clients c ON c.id=t.client_id LEFT JOIN employees e ON e.id=t.assigned_employee_id
-			WHERE t.company_id=$1 AND ($2::text IS NULL OR t.status=$2)
-			ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.due_date NULLS LAST, t.created_at DESC`, companyID, st)
+			WHERE t.company_id=$1 AND ($2::text IS NULL OR t.status=$2) AND ($3::uuid IS NULL OR t.assigned_employee_id=$3)
+			ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.due_date NULLS LAST, t.created_at DESC`, companyID, st, assignee)
 		if err != nil {
 			return err
 		}
@@ -181,6 +191,31 @@ func (s *Service) UpdateTask(ctx context.Context, companyID, id uuid.UUID, in Ta
 			return ErrNotFound
 		}
 		return nil
+	})
+	if err != nil {
+		return Task{}, err
+	}
+	return s.GetTask(ctx, companyID, id)
+}
+
+// SetMyTaskStatus: karyawan mengubah status tugas yang ditugaskan kepadanya; tugas orang lain = ErrNotFound.
+func (s *Service) SetMyTaskStatus(ctx context.Context, companyID, accountID, employeeID, id uuid.UUID, status string) (Task, error) {
+	status = strings.TrimSpace(status)
+	if !taskStatuses[status] {
+		return Task{}, &InputError{Fields: map[string]string{"status": "harus todo, in_progress, atau done"}}
+	}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var old string
+		err := tx.QueryRow(ctx, `UPDATE tasks t SET status=$4, updated_at=now()
+			FROM (SELECT id, status FROM tasks WHERE company_id=$1 AND id=$2 AND assigned_employee_id=$3 FOR UPDATE) o
+			WHERE t.id=o.id RETURNING o.status`, companyID, id, employeeID, status).Scan(&old)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "task.status", "task", id.String(), map[string]any{"from": old, "to": status})
 	})
 	if err != nil {
 		return Task{}, err

@@ -50,6 +50,13 @@ var reportColumnLabels = map[string]string{
 	"total_karyawan":        "Total karyawan",
 	"total_perusahaan":      "Total perusahaan",
 	"peserta_jkp":           "Peserta JKP",
+	"menunggu":              "Menunggu",
+	"disetujui":             "Disetujui",
+	"ditolak":               "Ditolak",
+	"dibayar":               "Dibayar",
+	"total_disetujui":       "Total disetujui",
+	"total_dibayar":         "Total dibayar",
+	"belum_dibayar":         "Belum dibayar",
 }
 
 func reportColumnLabel(key string) string {

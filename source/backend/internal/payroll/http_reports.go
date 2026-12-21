@@ -149,6 +149,21 @@ func (h *Handler) report(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	case "reimbursements":
+		items, err := h.svc.ReportReimbursements(r.Context(), p.CompanyID, year)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if export {
+			rows := make([][]string, 0, len(items))
+			for _, it := range items {
+				rows = append(rows, []string{it.EmployeeName, strconv.Itoa(it.Requests), strconv.Itoa(it.Pending), strconv.Itoa(it.Approved), strconv.Itoa(it.Rejected), strconv.Itoa(it.Paid), int64s(it.TotalApproved), int64s(it.TotalPaid), int64s(it.TotalUnpaid)})
+			}
+			h.writeReport(w, r, format, "rekap-reimbursement-"+year+".csv", "Rekap Reimbursement", []string{"nama", "pengajuan", "menunggu", "disetujui", "ditolak", "dibayar", "total_disetujui", "total_dibayar", "belum_dibayar"}, rows, []int{6, 7, 8})
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"year": year, "items": items})
 	case "cost":
 		items, err := h.svc.ReportLaborCost(r.Context(), p.CompanyID, year)
 		if err != nil {

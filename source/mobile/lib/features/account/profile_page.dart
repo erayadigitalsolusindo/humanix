@@ -94,6 +94,11 @@ class _ProfilePageState extends State<ProfilePage> {
             ('BPJS Kesehatan', _v('bpjs_kesehatan')),
             ('BPJS Ketenagakerjaan', _v('bpjs_ketenagakerjaan')),
           ]),
+          _section('Rekening gaji', [
+            ('Bank', _v('bank_name')),
+            ('No. rekening', _v('bank_account_no')),
+            ('Atas nama', _v('bank_account_name')),
+          ]),
           const SizedBox(height: 12),
           Text('Data ini hanya bisa dibaca. Hubungi HR bila ada yang perlu diperbaiki.', style: mutedXs(context)),
         ],

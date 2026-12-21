@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../face/face_enroll_page.dart';
+import '../../core/attendance_reminder.dart';
 import '../../core/network/api_client.dart';
 
 import '../../core/session.dart';
@@ -29,6 +30,7 @@ import '../reimbursement/reimbursement_page.dart';
 import '../team/live_tracking_page.dart';
 import '../team/team_attendance_page.dart';
 import '../tracking/visits_page.dart';
+import '../tasks/tasks_page.dart';
 import '../timesheet/timesheet_page.dart';
 
 class AccountPage extends StatefulWidget {
@@ -46,10 +48,14 @@ class _AccountPageState extends State<AccountPage> {
   int? _sessions;
   String? _photo; // data URL foto profil
   bool _photoBusy = false;
+  bool? _reminder;
 
   @override
   void initState() {
     super.initState();
+    AttendanceReminder.enabled().then((v) {
+      if (mounted) setState(() => _reminder = v);
+    });
     Session.resolveEmployeeId().then((_) {
       final p = Session.profile?['photo'];
       if (mounted && p is String && p.isNotEmpty) setState(() => _photo = p);
@@ -60,6 +66,23 @@ class _AccountPageState extends State<AccountPage> {
           if (mounted) setState(() => _sessions = s.length);
         })
         .catchError((_) {});
+  }
+
+  Future<void> _toggleReminder() async {
+    final on = !(_reminder ?? true);
+    await AttendanceReminder.setEnabled(on);
+    if (on) await AttendanceRepository().today().catchError((_) => <String, dynamic>{});
+    if (!mounted) return;
+    setState(() => _reminder = on);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          on
+              ? 'Pengingat aktif: ${AttendanceReminder.leadMinutes} menit sebelum shift mulai dan saat shift selesai.'
+              : 'Pengingat presensi dimatikan.',
+        ),
+      ),
+    );
   }
 
   void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
@@ -281,7 +304,7 @@ class _AccountPageState extends State<AccountPage> {
           (Icons.notifications_none_rounded, 'Notifikasi', null, () => _push(const NotificationsPage())),
           (Icons.badge_outlined, 'Data pribadi', null, () => _push(const ProfilePage())),
           (Icons.storefront_outlined, 'Kunjungan klien', null, () => _push(const VisitsPage())),
-          (Icons.folder_open_outlined, 'Dokumen & 1721-A1', null, () => _push(const DocumentsPage())),
+          (Icons.folder_open_outlined, 'Dokumen & keluarga', null, () => _push(const DocumentsPage())),
           // Karyawan biasa: Slip gaji di sini (tab nav ke-4 = Akun). Mode atasan: ada di bagian Pribadi.
           if (!Session.isApprover)
             (
@@ -296,6 +319,12 @@ class _AccountPageState extends State<AccountPage> {
             Session.faceEnrolled == true ? 'Terdaftar' : null,
             () => _push(const FaceEnrollPage()),
           ),
+          (
+            Icons.alarm_outlined,
+            'Pengingat presensi',
+            _reminder == null ? null : (_reminder! ? 'Aktif' : 'Nonaktif'),
+            _toggleReminder,
+          ),
           (Icons.verified_user_outlined, 'Perizinan akses', null, () => _push(const PermissionsPage())),
         ]),
         const SizedBox(height: 12),
@@ -308,6 +337,7 @@ class _AccountPageState extends State<AccountPage> {
           ),
           (Icons.receipt_long_outlined, 'Reimbursement', null, () => _push(const ReimbursementPage())),
           (Icons.timer_outlined, 'Timesheet', null, () => _push(const TimesheetPage())),
+          (Icons.task_alt_rounded, 'Tugas saya', null, () => _push(const TasksPage())),
           (Icons.dark_mode_outlined, 'Tema', null, _pickTheme),
         ], themeRow: true),
         if (Session.isApprover) ...[
@@ -393,8 +423,6 @@ class _AccountPageState extends State<AccountPage> {
                         valueListenable: ThemeController.mode,
                         builder: (_, m, _) => Text(ThemeController.label(m), style: mutedXs(context)),
                       )
-                    else if (value == 'Contoh')
-                      const SampleBadge()
                     else if (value != null)
                       Text(value, style: mutedXs(context).copyWith(fontFeatures: tabular)),
                     if (onTap != null) ...[

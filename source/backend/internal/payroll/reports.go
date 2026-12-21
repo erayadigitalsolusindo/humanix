@@ -247,6 +247,48 @@ func (s *Service) ReportCashAdvances(ctx context.Context, companyID uuid.UUID) (
 	return out, err
 }
 
+// ReportReimbursementRow: rekap reimbursement per karyawan dalam satu tahun (berdasarkan tanggal pengeluaran).
+type ReportReimbursementRow struct {
+	EmployeeName  string `json:"employee_name"`
+	Requests      int    `json:"requests"`
+	Pending       int    `json:"pending"`
+	Approved      int    `json:"approved"`
+	Rejected      int    `json:"rejected"`
+	Paid          int    `json:"paid"` // jumlah pengajuan yang sudah masuk payroll (paid_run_id terisi)
+	TotalApproved int64  `json:"total_approved"`
+	TotalPaid     int64  `json:"total_paid"`
+	TotalUnpaid   int64  `json:"total_unpaid"` // approved tetapi belum masuk payroll
+}
+
+// ReportReimbursements: rekap reimbursement per karyawan per tahun; pengajuan batal tidak dihitung.
+func (s *Service) ReportReimbursements(ctx context.Context, companyID uuid.UUID, year string) ([]ReportReimbursementRow, error) {
+	out := []ReportReimbursementRow{}
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT e.name, count(*),
+			count(*) FILTER (WHERE r.status='pending'), count(*) FILTER (WHERE r.status='approved'), count(*) FILTER (WHERE r.status='rejected'),
+			count(*) FILTER (WHERE r.paid_run_id IS NOT NULL),
+			COALESCE(SUM(r.amount) FILTER (WHERE r.status='approved'),0),
+			COALESCE(SUM(r.amount) FILTER (WHERE r.paid_run_id IS NOT NULL),0),
+			COALESCE(SUM(r.amount) FILTER (WHERE r.status='approved' AND r.paid_run_id IS NULL),0)
+			FROM reimbursements r JOIN employees e ON e.id=r.employee_id
+			WHERE r.company_id=$1 AND r.status <> 'cancelled' AND to_char(r.expense_date,'YYYY')=$2
+			GROUP BY e.id, e.name ORDER BY e.name`, companyID, year)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r ReportReimbursementRow
+			if err := rows.Scan(&r.EmployeeName, &r.Requests, &r.Pending, &r.Approved, &r.Rejected, &r.Paid, &r.TotalApproved, &r.TotalPaid, &r.TotalUnpaid); err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 type ReportCostRow struct {
 	Period string `json:"period"`
 	Items  int    `json:"items"`

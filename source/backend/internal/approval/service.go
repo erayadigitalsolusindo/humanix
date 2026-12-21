@@ -59,6 +59,9 @@ func stepRecipients(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, reqType
 	case "account", "supervisor":
 		if approver != nil {
 			ids = append(ids, *approver)
+			// Penerima delegasi yang berlaku hari ini ikut diberi tahu.
+			err = query(`SELECT to_account_id FROM approval_delegations
+				WHERE company_id=$1 AND from_account_id=$2 AND $3::date BETWEEN start_date AND end_date`, companyID, *approver, today())
 		}
 	case "role":
 		err = query(`SELECT cm.account_id FROM company_members cm JOIN roles r ON r.id=cm.role_id
@@ -73,7 +76,7 @@ func stepRecipients(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, reqType
 	}
 	out := ids[:0]
 	for _, id := range ids {
-		if empAccount == nil || id != *empAccount {
+		if (empAccount == nil || id != *empAccount) && !slices.Contains(out, id) {
 			out = append(out, id)
 		}
 	}

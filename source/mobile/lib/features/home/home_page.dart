@@ -18,6 +18,7 @@ import '../attendance/history_page.dart';
 import '../auth/auth_repository.dart';
 import '../auth/login_page.dart';
 import '../leave/leave_repository.dart';
+import '../notifications/notifications_page.dart';
 import '../requests/request_detail_page.dart';
 import '../requests/requests_repository.dart';
 import '../shell/shell_page.dart';
@@ -42,6 +43,7 @@ class _HomePageState extends State<HomePage> {
   List<Map<String, dynamic>> _balances = const [];
   List<Map<String, dynamic>> _activity = const [];
   int _inbox = 0;
+  int _unread = 0;
   List<Map<String, dynamic>> _announcements = const [];
   String? _error;
   // Status koneksi ke server + database (`/readyz`): online | degraded | offline.
@@ -97,6 +99,7 @@ class _HomePageState extends State<HomePage> {
       safe(_req.announcements()),
       _ready(),
       AttendanceRepository(_api).pendingCount(),
+      safe(_api.get('/api/mobile/v1/me/notifications?unread=true')),
     ]);
     if (!mounted) return;
     final empId = results[3] as String?;
@@ -116,6 +119,7 @@ class _HomePageState extends State<HomePage> {
       _announcements = (results[7] as List<Map<String, dynamic>>?) ?? const [];
       _conn = results[8] as String;
       _pending = results[9] as int;
+      _unread = results[10] == null ? 0 : (asMap(results[10])['unread'] as num? ?? 0).toInt();
       _error =
           AttendanceRepository.syncError ??
           AttendanceRepository.visitSyncError ??
@@ -423,12 +427,21 @@ class _HomePageState extends State<HomePage> {
                     action(
                       'Kunjungan',
                       Icon(Icons.storefront_outlined, color: fg, size: 21),
-                      () => Navigator.of(context)
-                          .push(MaterialPageRoute(builder: (_) => const VisitsPage()))
-                          .then((_) {
-                            if (mounted) _load();
-                          }),
+                      () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VisitsPage())).then((_) {
+                        if (mounted) _load();
+                      }),
                     ),
+                  action(
+                    'Notifikasi',
+                    Icon(Icons.notifications_none_rounded, color: fg, size: 21),
+                    () =>
+                        Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const NotificationsPage()))
+                            .then((_) {
+                              if (mounted) _load();
+                            }),
+                    badge: _unread > 0 ? (_unread > 99 ? '99+' : '$_unread') : null,
+                  ),
                   action(
                     connLabel,
                     Icon(connIcon, color: fg, size: 21),

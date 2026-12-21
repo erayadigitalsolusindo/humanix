@@ -126,6 +126,8 @@ type ShiftInfo struct {
 	Name      string    `json:"name"`
 	StartTime string    `json:"start_time"`
 	EndTime   string    `json:"end_time"`
+	// WorkDays: hari kerja ISO (1=Senin..7=Minggu), dipakai mobile untuk menjadwalkan pengingat presensi.
+	WorkDays []int `json:"work_days"`
 }
 
 type Location struct {

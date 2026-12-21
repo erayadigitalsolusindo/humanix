@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show IconData, Icons;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../core/attendance_reminder.dart';
 import '../../core/network/api_client.dart';
 import '../../core/session.dart';
 import '../../core/ui/format.dart';
@@ -83,6 +84,7 @@ class AttendanceRepository {
       final data = _asMap(await _api.get('/api/mobile/v1/attendance/today'));
       await _storage.write(key: _kToday, value: jsonEncode(data));
       Session.punch.value = Session.punchOf(data);
+      unawaited(AttendanceReminder.schedule(data));
       return data;
     } on ApiException catch (e) {
       if (!isOffline(e)) rethrow;
@@ -101,6 +103,7 @@ class AttendanceRepository {
       }
       data['record'] = rec;
       Session.punch.value = Session.punchOf(data);
+      unawaited(AttendanceReminder.schedule(data));
       return data;
     }
   }
@@ -109,6 +112,10 @@ class AttendanceRepository {
   /// dikirim otomatis saat online. Hasil berisi `queued: true` bila masuk antrian.
   Future<Map<String, dynamic>> punch(bool isCheckIn, Map<String, dynamic> body) async {
     final kind = isCheckIn ? 'check-in' : 'check-out';
+    // Sudah absen: pengingat hari ini tidak perlu lagi (pengingat pulang dijadwalkan saat `today` dimuat ulang).
+    unawaited(
+      AttendanceReminder.cancel([isCheckIn ? AttendanceReminder.checkInBaseId : AttendanceReminder.checkOutId]),
+    );
     try {
       // Antrian lama dulu agar urutan masuk → pulang terjaga.
       if (await pendingCount() > 0) throw ApiException(0, 'HR-NET-001', 'antrian');
@@ -196,8 +203,7 @@ class AttendanceRepository {
         }
       } on ApiException catch (e) {
         if (e.status == 0) break;
-        visitSyncError =
-            'Kunjungan offline ${it['op'] == 'start' ? 'mulai' : 'selesai'} ditolak: ${e.message}';
+        visitSyncError = 'Kunjungan offline ${it['op'] == 'start' ? 'mulai' : 'selesai'} ditolak: ${e.message}';
       }
       q.removeAt(0);
       await _saveVisitQueue(q);
@@ -206,7 +212,9 @@ class AttendanceRepository {
 
   /// Gabungkan daftar kunjungan dasar dengan antrean offline (mulai/akhir).
   List<Map<String, dynamic>> _mergeVisits(List<Map<String, dynamic>> base, List<Map<String, dynamic>> q) {
-    final byId = <String, Map<String, dynamic>>{for (final v in base) '${v['id']}': {...v}};
+    final byId = <String, Map<String, dynamic>>{
+      for (final v in base) '${v['id']}': {...v},
+    };
     for (final it in q) {
       final id = '${it['id']}';
       if (it['op'] == 'start') {
@@ -245,12 +253,15 @@ class AttendanceRepository {
   /// Live tracking: kirim satu posisi (server menolak di luar jam kerja atau bila lokasi palsu). Gagal diabaikan.
   Future<void> postLocation(Position pos) async {
     try {
-      await _api.post('/api/mobile/v1/attendance/location', body: {
-        'latitude': pos.latitude,
-        'longitude': pos.longitude,
-        'accuracy_m': pos.accuracy,
-        'is_mocked': pos.isMocked,
-      });
+      await _api.post(
+        '/api/mobile/v1/attendance/location',
+        body: {
+          'latitude': pos.latitude,
+          'longitude': pos.longitude,
+          'accuracy_m': pos.accuracy,
+          'is_mocked': pos.isMocked,
+        },
+      );
     } catch (_) {}
   }
 
@@ -334,19 +345,22 @@ class AttendanceRepository {
   /// Kirim titik rute ke sesi live tracking (batch satu titik). Gagal diabaikan.
   Future<void> postTrackingPoint(String sessionId, Position pos) async {
     try {
-      await _api.post('/api/mobile/v1/tracking/sessions/$sessionId/points', body: {
-        'points': [
-          {
-            'latitude': pos.latitude,
-            'longitude': pos.longitude,
-            'accuracy_m': pos.accuracy,
-            'speed_mps': pos.speed,
-            'heading': pos.heading,
-            'is_mocked': pos.isMocked,
-            'recorded_at': DateTime.now().toUtc().toIso8601String(),
-          }
-        ]
-      });
+      await _api.post(
+        '/api/mobile/v1/tracking/sessions/$sessionId/points',
+        body: {
+          'points': [
+            {
+              'latitude': pos.latitude,
+              'longitude': pos.longitude,
+              'accuracy_m': pos.accuracy,
+              'speed_mps': pos.speed,
+              'heading': pos.heading,
+              'is_mocked': pos.isMocked,
+              'recorded_at': DateTime.now().toUtc().toIso8601String(),
+            },
+          ],
+        },
+      );
     } catch (_) {}
   }
 
@@ -361,12 +375,15 @@ class AttendanceRepository {
   }) async {
     final trimmedNotes = notes?.trim() ?? '';
     try {
-      final data = await _api.post('/api/mobile/v1/tracking/visits', body: {
-        'client_id': clientId,
-        'latitude': ?latitude,
-        'longitude': ?longitude,
-        if (trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
-      });
+      final data = await _api.post(
+        '/api/mobile/v1/tracking/visits',
+        body: {
+          'client_id': clientId,
+          'latitude': ?latitude,
+          'longitude': ?longitude,
+          if (trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
+        },
+      );
       return _asMap(data);
     } on ApiException catch (e) {
       if (!isOffline(e)) rethrow;

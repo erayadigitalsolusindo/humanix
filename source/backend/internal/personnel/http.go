@@ -1,6 +1,7 @@
 package personnel
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,16 +11,23 @@ import (
 	"github.com/google/uuid"
 
 	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/platform/httpx"
 )
+
+// EmployeeResolver: karyawan milik akun login (ESS /me).
+type EmployeeResolver interface {
+	ResolveForAccount(ctx context.Context, companyID, accountID uuid.UUID) (employee.EmployeeRef, error)
+}
 
 type Handler struct {
 	svc  *Service
 	auth *auth.Service
+	emp  EmployeeResolver
 }
 
-func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
-	return &Handler{svc: svc, auth: authSvc}
+func NewHandler(svc *Service, authSvc *auth.Service, emp EmployeeResolver) *Handler {
+	return &Handler{svc: svc, auth: authSvc, emp: emp}
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -37,7 +45,70 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(edit).Post("/api/v1/employees/{id}/family", h.createFamily)
 		r.With(edit).Put("/api/v1/employees/{id}/family/{memberID}", h.updateFamily)
 		r.With(edit).Delete("/api/v1/employees/{id}/family/{memberID}", h.deleteFamily)
+		// ESS: dokumen & keluarga milik sendiri (baca saja), cukup login; karyawan dari token.
+		r.Get("/api/mobile/v1/me/documents", h.myDocs)
+		r.Get("/api/mobile/v1/me/documents/{docID}/content", h.myDocContent)
+		r.Get("/api/mobile/v1/me/family", h.myFamily)
 	})
+}
+
+// me: karyawan milik akun login; false = respons galat sudah ditulis.
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, bool) {
+	p, _ := auth.From(r.Context())
+	ref, err := h.emp.ResolveForAccount(r.Context(), p.CompanyID, p.AccountID)
+	if errors.Is(err, employee.ErrNotLinked) {
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-004", "Akun Anda belum tertaut ke data karyawan. Hubungi admin HR.", nil)
+		return uuid.Nil, uuid.Nil, false
+	}
+	if err != nil {
+		writeErr(w, err)
+		return uuid.Nil, uuid.Nil, false
+	}
+	return p.CompanyID, ref.ID, true
+}
+
+func (h *Handler) myDocs(w http.ResponseWriter, r *http.Request) {
+	co, emp, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.svc.ListDocuments(r.Context(), co, emp)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) myDocContent(w http.ResponseWriter, r *http.Request) {
+	co, emp, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "docID"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	name, content, err := h.svc.DocumentContent(r.Context(), co, emp, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"file_name": name, "content": content})
+}
+
+func (h *Handler) myFamily(w http.ResponseWriter, r *http.Request) {
+	co, emp, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	sum, err := h.svc.Family(r.Context(), co, emp)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, sum)
 }
 
 func writeErr(w http.ResponseWriter, err error) {

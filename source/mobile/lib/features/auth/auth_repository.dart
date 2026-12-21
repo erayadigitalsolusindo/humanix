@@ -1,3 +1,4 @@
+import '../../core/attendance_reminder.dart';
 import '../../core/network/api_client.dart';
 import '../../core/session.dart';
 import '../../core/storage/token_store.dart';
@@ -51,6 +52,7 @@ class AuthRepository {
       }
     }
     await TokenStore.clear();
+    await AttendanceReminder.cancel();
     Session.reset();
   }
 }
