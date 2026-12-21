@@ -36,7 +36,7 @@
   async function load() {
     loading = true;
     try {
-      const [w, b] = await Promise.all([api<{ items: Withholder[] }>('/api/v1/tax-withholders'), api<{ items: Branch[] }>('/api/v1/branches').catch(() => ({ items: [] as Branch[] }))] // tanpa organization:view);
+      const [w, b] = await Promise.all([api<{ items: Withholder[] }>('/api/v1/tax-withholders'), api<{ items: Branch[] }>('/api/v1/branches').catch(() => ({ items: [] as Branch[] }))]); // cabang kosong bila tanpa organization:view
       items = w.items;
       branches = b.items;
     } catch (err) {
