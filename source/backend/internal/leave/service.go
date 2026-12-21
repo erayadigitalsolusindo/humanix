@@ -125,7 +125,7 @@ func (s *Service) Balances(ctx context.Context, companyID, employeeID uuid.UUID,
 	out := []Balance{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT t.id, t.code, t.name, t.annual_quota_days,
-			COALESCE((SELECT SUM((LEAST(r.end_date, make_date($3,12,31)) - GREATEST(r.start_date, make_date($3,1,1)) + 1)::numeric)
+			COALESCE((SELECT SUM(`+usedExpr("$3")+`)
 				FROM leave_requests r WHERE r.company_id=t.company_id AND r.employee_id=$2 AND r.leave_type_id=t.id AND r.status='approved'
 				  AND r.start_date <= make_date($3,12,31) AND r.end_date >= make_date($3,1,1)),0)
 			FROM leave_types t WHERE t.company_id=$1 AND t.is_active ORDER BY t.code`, companyID, employeeID, year)
@@ -156,6 +156,36 @@ func (s *Service) BalancesForAccount(ctx context.Context, companyID, accountID u
 	return s.Balances(ctx, companyID, ref.ID, 0)
 }
 
+const reqCols = `r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days,
+	r.duration, to_char(r.permit_time,'HH24:MI'), r.reason, r.status, COALESCE(r.review_note,''), r.created_at`
+
+// reqDest: tujuan Scan untuk reqCols; ChargeDays dihitung setelah scan lewat fillCharge.
+func reqDest(r *Request) []any {
+	return []any{&r.ID, &r.EmployeeID, &r.EmployeeName, &r.LeaveTypeID, &r.LeaveTypeName, &r.StartDate, &r.EndDate, &r.Days,
+		&r.Duration, &r.PermitTime, &r.Reason, &r.Status, &r.ReviewNote, &r.CreatedAt}
+}
+
+func fillCharge(r *Request) {
+	switch r.Duration {
+	case "half_am", "half_pm":
+		r.ChargeDays = 0.5
+	case "late_arrival", "early_leave":
+		r.ChargeDays = 0
+	default:
+		r.ChargeDays = float64(r.Days)
+	}
+}
+
+// usedExpr: ekspresi SQL pemakaian kuota per pengajuan r untuk tahun di parameter yr (lihat chargeDays).
+func usedExpr(yr string) string {
+	return `CASE r.duration WHEN 'full' THEN (LEAST(r.end_date, make_date(` + yr + `,12,31)) - GREATEST(r.start_date, make_date(` + yr + `,1,1)) + 1)::numeric
+		WHEN 'half_am' THEN 0.5 WHEN 'half_pm' THEN 0.5 ELSE 0 END`
+}
+
+// overlapSQL: bentrok bila tanggal beririsan dan salah satunya sehari penuh atau durasinya sama
+// (pagi + sore di tanggal yang sama, atau izin telat + pulang cepat, boleh berdampingan).
+const overlapSQL = `start_date <= $4::date AND end_date >= $3::date AND (duration='full' OR $5='full' OR duration=$5)`
+
 func inclusiveDays(start, end time.Time) int {
 	return int(end.Sub(start).Hours()/24) + 1
 }
@@ -179,7 +209,7 @@ func yearPortionDays(start, end time.Time, year int) int {
 // usedDaysInYear menjumlahkan pemakaian cuti approved pada satu tahun kalender (bagian yang jatuh di tahun itu).
 func usedDaysInYear(ctx context.Context, tx pgx.Tx, companyID, employeeID, typeID uuid.UUID, year int, excludeID *uuid.UUID) (float64, error) {
 	var used float64
-	err := tx.QueryRow(ctx, `SELECT COALESCE(SUM((LEAST(r.end_date, make_date($4,12,31)) - GREATEST(r.start_date, make_date($4,1,1)) + 1)::numeric),0)
+	err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(`+usedExpr("$4")+`),0)
 		FROM leave_requests r
 		WHERE r.company_id=$1 AND r.employee_id=$2 AND r.leave_type_id=$3 AND r.status='approved'
 		  AND ($5::uuid IS NULL OR r.id<>$5)
@@ -207,6 +237,22 @@ func (s *Service) CreateRequest(ctx context.Context, companyID, accountID uuid.U
 	}
 	if in.LeaveTypeID == uuid.Nil {
 		e.Add("leave_type_id", "wajib diisi")
+	}
+	in.Duration, in.PermitTime = strings.TrimSpace(in.Duration), strings.TrimSpace(in.PermitTime)
+	if in.Duration == "" {
+		in.Duration = "full"
+	}
+	if !durations[in.Duration] {
+		e.Add("duration", "nilai tidak dikenal")
+	} else if in.Duration != "full" && in.StartDate != in.EndDate {
+		e.Add("end_date", "izin setengah hari / terlambat / pulang cepat hanya untuk satu tanggal")
+	}
+	if in.Duration == "late_arrival" || in.Duration == "early_leave" {
+		if _, err := time.Parse("15:04", in.PermitTime); err != nil {
+			e.Add("permit_time", "wajib diisi dengan format HH:MM")
+		}
+	} else {
+		in.PermitTime = ""
 	}
 	if !e.OK() {
 		return Request{}, &InputError{Fields: e}
@@ -247,8 +293,8 @@ func (s *Service) CreateRequest(ctx context.Context, companyID, accountID uuid.U
 		}
 		// Bentrok tanggal dengan pengajuan pending/approved.
 		var overlap bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_requests WHERE company_id=$1 AND employee_id=$2 AND status IN ('pending','approved') AND start_date <= $4::date AND end_date >= $3::date)`,
-			companyID, employeeID, in.StartDate, in.EndDate).Scan(&overlap); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_requests WHERE company_id=$1 AND employee_id=$2 AND status IN ('pending','approved') AND `+overlapSQL+`)`,
+			companyID, employeeID, in.StartDate, in.EndDate, in.Duration).Scan(&overlap); err != nil {
 			return err
 		}
 		if overlap {
@@ -260,24 +306,28 @@ func (s *Service) CreateRequest(ctx context.Context, companyID, accountID uuid.U
 				if err != nil {
 					return err
 				}
-				if used+float64(yearPortionDays(sd, ed, y)) > quota {
+				if used+chargeDays(in.Duration, sd, ed, y) > quota {
 					return ErrInsufficientQuota
 				}
 			}
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, reason, requested_by)
-			VALUES ($1,$2,$3,$4::date,$5::date,$6,$7,$8)
-			RETURNING id, employee_id, leave_type_id, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), days, reason, status, COALESCE(review_note,''), created_at`,
-			companyID, employeeID, in.LeaveTypeID, in.StartDate, in.EndDate, days, in.Reason, accountID).
-			Scan(&req.ID, &req.EmployeeID, &req.LeaveTypeID, &req.StartDate, &req.EndDate, &req.Days, &req.Reason, &req.Status, &req.ReviewNote, &req.CreatedAt)
+		err = tx.QueryRow(ctx, `INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, reason, requested_by, duration, permit_time)
+			VALUES ($1,$2,$3,$4::date,$5::date,$6,$7,$8,$9,NULLIF($10,'')::time)
+			RETURNING id, employee_id, leave_type_id, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), days, duration, to_char(permit_time,'HH24:MI'), reason, status, COALESCE(review_note,''), created_at`,
+			companyID, employeeID, in.LeaveTypeID, in.StartDate, in.EndDate, days, in.Reason, accountID, in.Duration, in.PermitTime).
+			Scan(&req.ID, &req.EmployeeID, &req.LeaveTypeID, &req.StartDate, &req.EndDate, &req.Days, &req.Duration, &req.PermitTime, &req.Reason, &req.Status, &req.ReviewNote, &req.CreatedAt)
 		if err != nil {
 			return err
 		}
 		req.LeaveTypeName = typeName
+		fillCharge(&req)
 		if err := tx.QueryRow(ctx, `SELECT name FROM employees WHERE id=$1`, employeeID).Scan(&req.EmployeeName); err != nil {
 			return err
 		}
 		summary := fmt.Sprintf("%s %s s.d. %s (%d hari): %s", typeName, req.StartDate, req.EndDate, days, in.Reason)
+		if in.Duration != "full" {
+			summary = fmt.Sprintf("%s %s (%s): %s", typeName, req.StartDate, strings.TrimSpace(durationLabel[in.Duration]+" "+in.PermitTime), in.Reason)
+		}
 		if err := approval.Start(ctx, tx, companyID, approval.TypeLeave, req.ID, employeeID, summary); err != nil {
 			return err
 		}
@@ -306,7 +356,7 @@ func (s *Service) ListRequests(ctx context.Context, companyID, accountID uuid.UU
 		if status != "" {
 			statusParam = &status
 		}
-		rows, err := tx.Query(ctx, `SELECT r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days, r.reason, r.status, COALESCE(r.review_note,''), r.created_at
+		rows, err := tx.Query(ctx, `SELECT `+reqCols+`
 			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id
 			WHERE r.company_id=$1 AND ($2::uuid IS NULL OR r.employee_id=$2) AND ($3::text IS NULL OR r.status=$3)
 			ORDER BY r.created_at DESC LIMIT 200`, companyID, ownParam, statusParam)
@@ -316,9 +366,10 @@ func (s *Service) ListRequests(ctx context.Context, companyID, accountID uuid.UU
 		defer rows.Close()
 		for rows.Next() {
 			var r Request
-			if err := rows.Scan(&r.ID, &r.EmployeeID, &r.EmployeeName, &r.LeaveTypeID, &r.LeaveTypeName, &r.StartDate, &r.EndDate, &r.Days, &r.Reason, &r.Status, &r.ReviewNote, &r.CreatedAt); err != nil {
+			if err := rows.Scan(reqDest(&r)...); err != nil {
 				return err
 			}
+			fillCharge(&r)
 			out = append(out, r)
 		}
 		return rows.Err()
@@ -341,8 +392,9 @@ func (s *Service) Review(ctx context.Context, companyID, requestID uuid.UUID, a 
 		var empID, typeID uuid.UUID
 		var startDate, endDate string
 		var days int
-		err := tx.QueryRow(ctx, `SELECT status, employee_id, leave_type_id, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), days FROM leave_requests WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, requestID).
-			Scan(&cur, &empID, &typeID, &startDate, &endDate, &days)
+		var duration string
+		err := tx.QueryRow(ctx, `SELECT status, employee_id, leave_type_id, to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD'), days, duration FROM leave_requests WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, requestID).
+			Scan(&cur, &empID, &typeID, &startDate, &endDate, &days, &duration)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -360,8 +412,8 @@ func (s *Service) Review(ctx context.Context, companyID, requestID uuid.UUID, a 
 			if approve {
 				// Validasi ulang saat approval: bentrok dengan cuti approved lain dan sisa kuota.
 				var overlap bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_requests WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND id<>$3 AND start_date <= $5::date AND end_date >= $4::date)`,
-					companyID, empID, requestID, startDate, endDate).Scan(&overlap); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM leave_requests WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND id<>$6 AND `+overlapSQL+`)`,
+					companyID, empID, startDate, endDate, duration, requestID).Scan(&overlap); err != nil {
 					return err
 				}
 				if overlap {
@@ -379,7 +431,7 @@ func (s *Service) Review(ctx context.Context, companyID, requestID uuid.UUID, a 
 						if err != nil {
 							return err
 						}
-						if used+float64(yearPortionDays(sdt, edt, y)) > quota {
+						if used+chargeDays(duration, sdt, edt, y) > quota {
 							return ErrInsufficientQuota
 						}
 					}
@@ -394,10 +446,11 @@ func (s *Service) Review(ctx context.Context, companyID, requestID uuid.UUID, a 
 			}
 			_ = tx.QueryRow(ctx, `SELECT COALESCE(email,'') FROM employees WHERE id=$1`, empID).Scan(&empEmail)
 		}
-		return tx.QueryRow(ctx, `SELECT r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days, r.reason, r.status, COALESCE(r.review_note,''), r.created_at
+		return tx.QueryRow(ctx, `SELECT `+reqCols+`
 			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id WHERE r.company_id=$1 AND r.id=$2`, companyID, requestID).
-			Scan(&req.ID, &req.EmployeeID, &req.EmployeeName, &req.LeaveTypeID, &req.LeaveTypeName, &req.StartDate, &req.EndDate, &req.Days, &req.Reason, &req.Status, &req.ReviewNote, &req.CreatedAt)
+			Scan(reqDest(&req)...)
 	})
+	fillCharge(&req)
 	if err == nil && s.mailer != nil && strings.TrimSpace(empEmail) != "" {
 		desc := fmt.Sprintf("Pengajuan cuti %s s.d. %s (%d hari) telah %s.", req.StartDate, req.EndDate, req.Days, status)
 		if strings.TrimSpace(req.ReviewNote) != "" {
@@ -448,9 +501,10 @@ func (s *Service) CancelMine(ctx context.Context, companyID, accountID, requestI
 		if err := activity.Log(ctx, tx, companyID, &accountID, "leave.request.cancel", "leave_request", requestID.String(), map[string]any{"employee_id": ref.ID}); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT r.id, r.employee_id, e.name, r.leave_type_id, lt.name, to_char(r.start_date,'YYYY-MM-DD'), to_char(r.end_date,'YYYY-MM-DD'), r.days, r.reason, r.status, COALESCE(r.review_note,''), r.created_at
+		return tx.QueryRow(ctx, `SELECT `+reqCols+`
 			FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN leave_types lt ON lt.id=r.leave_type_id WHERE r.company_id=$1 AND r.id=$2`, companyID, requestID).
-			Scan(&req.ID, &req.EmployeeID, &req.EmployeeName, &req.LeaveTypeID, &req.LeaveTypeName, &req.StartDate, &req.EndDate, &req.Days, &req.Reason, &req.Status, &req.ReviewNote, &req.CreatedAt)
+			Scan(reqDest(&req)...)
 	})
+	fillCharge(&req)
 	return req, err
 }

@@ -789,7 +789,9 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				}
 				leaveDays := 0
 				lrows, err := tx.Query(ctx, `SELECT to_char(start_date,'YYYY-MM-DD'), to_char(end_date,'YYYY-MM-DD') FROM leave_requests
-					WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND start_date <= $4::date AND end_date >= $3::date`,
+					WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND start_date <= $4::date AND end_date >= $3::date
+					  AND duration NOT IN ('late_arrival','early_leave') -- izin jam: tetap wajib hadir
+					`,
 					companyID, em.id, dateStr(start), dateStr(elapsedEnd))
 				if err != nil {
 					return err

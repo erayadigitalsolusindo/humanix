@@ -14,6 +14,9 @@
     start_date: string;
     end_date: string;
     days: number;
+    duration?: string;
+    permit_time?: string | null;
+    charge_days?: number;
     reason: string;
     status: string;
     review_note?: string;
@@ -29,7 +32,14 @@
   let message = $state('');
   let statusFilter = $state('');
 
-  let form = $state({ employee_id: '', leave_type_id: '', start_date: '', end_date: '', reason: '' });
+  let form = $state({ employee_id: '', leave_type_id: '', start_date: '', end_date: '', reason: '', duration: 'full', permit_time: '' });
+  const durations: Record<string, string> = {
+    full: 'Sehari penuh',
+    half_am: 'Setengah hari (pagi)',
+    half_pm: 'Setengah hari (siang)',
+    late_arrival: 'Datang terlambat',
+    early_leave: 'Pulang cepat'
+  };
 
   const canApprove = $derived(auth.can('leave', 'approve'));
   const canCreate = $derived(auth.can('leave', 'create'));
@@ -76,8 +86,10 @@
           employee_id: form.employee_id || null,
           leave_type_id: form.leave_type_id,
           start_date: form.start_date,
-          end_date: form.end_date,
-          reason: form.reason
+          end_date: form.duration === 'full' ? form.end_date : form.start_date,
+          reason: form.reason,
+          duration: form.duration,
+          permit_time: form.permit_time
         })
       });
       message = 'Pengajuan cuti dikirim dan menunggu persetujuan.';
@@ -145,8 +157,21 @@
         </select>
       </div>
       <div><label class="label" for="l-start">Mulai</label><input class="input" id="l-start" type="date" bind:value={form.start_date} required /></div>
-      <div><label class="label" for="l-end">Selesai</label><input class="input" id="l-end" type="date" bind:value={form.end_date} required /></div>
-      <div class="md:col-span-4"><label class="label" for="l-reason">Alasan</label><input class="input" id="l-reason" bind:value={form.reason} required /></div>
+      <div>
+        <label class="label" for="l-dur">Durasi</label>
+        <select class="input" id="l-dur" bind:value={form.duration}>
+          {#each Object.entries(durations) as [k, v] (k)}<option value={k}>{v}</option>{/each}
+        </select>
+      </div>
+      {#if form.duration === 'full'}
+        <div><label class="label" for="l-end">Selesai</label><input class="input" id="l-end" type="date" bind:value={form.end_date} required /></div>
+      {:else if form.duration === 'late_arrival' || form.duration === 'early_leave'}
+        <div>
+          <label class="label" for="l-time">{form.duration === 'late_arrival' ? 'Jam datang' : 'Jam pulang'}</label>
+          <input class="input" id="l-time" type="time" bind:value={form.permit_time} required />
+        </div>
+      {/if}
+      <div class="md:col-span-3"><label class="label" for="l-reason">Alasan</label><input class="input" id="l-reason" bind:value={form.reason} required /></div>
       <div class="flex items-end md:col-span-2"><button class="btn btn-primary w-full" disabled={busy}>Kirim pengajuan</button></div>
     </form>
   </div>
@@ -174,7 +199,10 @@
             <td class="font-medium">{r.employee_name}</td>
             <td>{r.leave_type_name}</td>
             <td>{r.start_date} s/d {r.end_date}</td>
-            <td>{r.days}</td>
+            <td>
+              {r.charge_days ?? r.days}
+              {#if r.duration && r.duration !== 'full'}<p class="text-xs text-muted">{durations[r.duration]}{r.permit_time ? ` ${r.permit_time}` : ''}</p>{/if}
+            </td>
             <td class="max-w-xs truncate">{r.reason}</td>
             <td>
               <span class="badge {r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-warning'}">{r.status}</span>
