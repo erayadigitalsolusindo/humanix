@@ -121,12 +121,12 @@ func (s *Service) UpdateMemberRole(ctx context.Context, companyID, actorID, acco
 	m := Member{AccountID: accountID}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var current string
-		err := tx.QueryRow(ctx, `SELECT a.name, a.email, r.name, cm.created_at
+		err := tx.QueryRow(ctx, `SELECT a.name, a.email, r.name, a.email_verified_at IS NOT NULL, cm.created_at
 			FROM company_members cm
 			JOIN accounts a ON a.id = cm.account_id
 			JOIN roles r ON r.id = cm.role_id
 			WHERE cm.company_id = $1 AND cm.account_id = $2
-			FOR UPDATE OF cm`, companyID, accountID).Scan(&m.Name, &m.Email, &current, &m.JoinedAt)
+			FOR UPDATE OF cm`, companyID, accountID).Scan(&m.Name, &m.Email, &current, &m.EmailVerified, &m.JoinedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMemberNotFound
 		}
@@ -145,6 +145,69 @@ func (s *Service) UpdateMemberRole(ctx context.Context, companyID, actorID, acco
 		}
 		return activity.Log(ctx, tx, companyID, &actorID, "member.role", "account", accountID.String(),
 			map[string]any{"from": current, "to": m.Role})
+	})
+	return m, err
+}
+
+// memberForUpdate memastikan akun adalah anggota perusahaan aktif dan mengembalikan datanya.
+func memberForUpdate(ctx context.Context, tx pgx.Tx, companyID, accountID uuid.UUID) (Member, string, error) {
+	m := Member{AccountID: accountID}
+	var role string
+	err := tx.QueryRow(ctx, `SELECT a.name, a.email, r.name, a.email_verified_at IS NOT NULL, cm.created_at
+		FROM company_members cm
+		JOIN accounts a ON a.id = cm.account_id
+		JOIN roles r ON r.id = cm.role_id
+		WHERE cm.company_id = $1 AND cm.account_id = $2
+		FOR UPDATE OF cm`, companyID, accountID).Scan(&m.Name, &m.Email, &role, &m.EmailVerified, &m.JoinedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Member{}, "", ErrMemberNotFound
+	}
+	return m, role, err
+}
+
+// SetMemberPassword mengganti kata sandi anggota oleh HR (tanpa email). Sesi anggota itu dicabut.
+func (s *Service) SetMemberPassword(ctx context.Context, companyID, actorID, accountID uuid.UUID, in PasswordInput) error {
+	if len(in.Password) < 8 {
+		return &InputError{Fields: map[string]string{"password": "minimal 8 karakter"}}
+	}
+	hash, err := crypto.HashPassword(in.Password)
+	if err != nil {
+		return err
+	}
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		_, role, err := memberForUpdate(ctx, tx, companyID, accountID)
+		if err != nil {
+			return err
+		}
+		if strings.EqualFold(role, "owner") {
+			return ErrOwnerRole
+		}
+		if _, err := tx.Exec(ctx, `UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1`, accountID, hash); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE auth_sessions SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL`, accountID); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &actorID, "member.password", "account", accountID.String(), nil)
+	})
+}
+
+// VerifyMemberEmail menandai email anggota terverifikasi secara manual oleh HR.
+func (s *Service) VerifyMemberEmail(ctx context.Context, companyID, actorID, accountID uuid.UUID) (Member, error) {
+	var m Member
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var err error
+		if m, _, err = memberForUpdate(ctx, tx, companyID, accountID); err != nil {
+			return err
+		}
+		if m.EmailVerified {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE accounts SET email_verified_at = now(), updated_at = now() WHERE id = $1`, accountID); err != nil {
+			return err
+		}
+		m.EmailVerified = true
+		return activity.Log(ctx, tx, companyID, &actorID, "member.email.verify", "account", accountID.String(), nil)
 	})
 	return m, err
 }

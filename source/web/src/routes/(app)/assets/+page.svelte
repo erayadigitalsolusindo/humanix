@@ -252,7 +252,7 @@
       <div class="md:col-span-2">
         <label class="label" for="as-emp">Karyawan</label>
         <select class="input" id="as-emp" bind:value={assignForm.employee_id} required>
-          <option value="">— pilih karyawan —</option>
+          <option value="">Pilih Karyawan…</option>
           {#each employees as e (e.id)}<option value={e.id}>{e.name} ({e.employee_no})</option>{/each}
         </select>
       </div>

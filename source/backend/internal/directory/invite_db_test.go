@@ -114,6 +114,39 @@ func TestInvitationAndEmailVerificationDB(t *testing.T) {
 		t.Fatalf("akun undangan harus terverifikasi: %+v %v", st, err)
 	}
 
+	// HR menambah anggota langsung dengan kata sandi, ganti sandi, dan verifikasi email manual.
+	manualEmail := uuid.NewString() + "@undang.test"
+	defer owner.Exec(ctx, `DELETE FROM accounts WHERE lower(email)=$1`, manualEmail)
+	m, err := svc.CreateMember(ctx, co.ID, ownerID, MemberInput{Email: manualEmail, Name: "Manual", Password: "RahasiaAwal1", Role: "employee"})
+	if err != nil || m.EmailVerified {
+		t.Fatalf("tambah anggota manual: %+v %v", m, err)
+	}
+	if err := svc.SetMemberPassword(ctx, co.ID, ownerID, m.AccountID, PasswordInput{Password: "pendek"}); err == nil {
+		t.Fatal("sandi pendek harus ditolak")
+	}
+	if err := svc.SetMemberPassword(ctx, co.ID, ownerID, m.AccountID, PasswordInput{Password: "RahasiaBaru2"}); err != nil {
+		t.Fatalf("ganti sandi anggota: %v", err)
+	}
+	if _, err := authSvc.Login(ctx, manualEmail, "RahasiaBaru2"); err != nil {
+		t.Fatalf("login sandi baru: %v", err)
+	}
+	if _, err := svc.VerifyMemberEmail(ctx, co.ID, ownerID, m.AccountID); err != nil {
+		t.Fatalf("verifikasi email manual: %v", err)
+	}
+	list, err := svc.ListMembers(ctx, co.ID)
+	if err != nil {
+		t.Fatalf("daftar anggota: %v", err)
+	}
+	found := false
+	for _, it := range list {
+		if it.AccountID == m.AccountID {
+			found = it.EmailVerified
+		}
+	}
+	if !found {
+		t.Fatalf("email manual harus terverifikasi: %+v", list)
+	}
+
 	// Verifikasi email akun lokal (butuh Redis).
 	redisURL := os.Getenv("TEST_REDIS_URL")
 	if redisURL == "" {

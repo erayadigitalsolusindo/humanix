@@ -71,7 +71,7 @@
     <div class="relative max-w-md">
       <p class="text-3xl leading-tight font-extrabold">Kelola karyawan, kehadiran, dan gaji dalam satu tempat.</p>
       <p class="mt-4 text-sm leading-relaxed text-white/80">
-        Terhubung ke SIAK Accounting (IAS). Presensi wajah berjalan lokal di perangkat, data tetap di kendali
+        Terhubung ke Intelligent Accounting System (IAS). Presensi wajah berjalan lokal di perangkat, data tetap di kendali
         rumah sakit.
       </p>
     </div>

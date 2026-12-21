@@ -334,7 +334,7 @@
       <div class="md:col-span-2">
         <label class="label" for="tr-emp">Karyawan</label>
         <select class="input" id="tr-emp" bind:value={sessEmployee}>
-          <option value="">Semua karyawan</option>
+          <option value="">Semua Karyawan</option>
           {#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
         </select>
       </div>
@@ -426,7 +426,7 @@
       <div class="md:col-span-2">
         <label class="label" for="lr-emp">Karyawan</label>
         <select class="input" id="lr-emp" bind:value={repEmployee}>
-          <option value="">Semua karyawan</option>
+          <option value="">Semua Karyawan</option>
           {#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
         </select>
       </div>

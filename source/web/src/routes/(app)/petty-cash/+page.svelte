@@ -160,7 +160,7 @@
         <div>
           <label class="label" for="pc-acct">Akun</label>
           <select class="input" id="pc-acct" bind:value={txnForm.account_id} required>
-            <option value="">— pilih —</option>
+            <option value="">Pilih…</option>
             {#each accounts.filter((a) => a.is_active) as a (a.id)}<option value={a.id}>{a.name} ({rp(a.balance)})</option>{/each}
           </select>
         </div>
@@ -205,7 +205,7 @@
     <div class="w-64">
       <label class="label" for="pc-filter">Saring akun</label>
       <select class="input py-2" id="pc-filter" bind:value={filterAccount}>
-        <option value="">Semua akun</option>
+        <option value="">Semua Akun</option>
         {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
       </select>
     </div>

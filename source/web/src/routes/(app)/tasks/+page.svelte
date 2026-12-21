@@ -159,7 +159,7 @@
           <div>
             <label class="label" for="tm-task">Tugas</label>
             <select class="input" id="tm-task" bind:value={timerForm.task_id}>
-              <option value="">— tanpa tugas (tulis manual) —</option>
+              <option value="">Tanpa Tugas (Tulis Manual)</option>
               {#each tasks.filter((t) => t.status !== 'done') as t (t.id)}<option value={t.id}>{t.title}{t.client_name ? ` · ${t.client_name}` : ''}</option>{/each}
             </select>
           </div>
@@ -195,9 +195,9 @@
     {#if canEdit}
       <form class="card-pad grid gap-3 border-b border-line md:grid-cols-6" onsubmit={(e) => { e.preventDefault(); createTask(); }}>
         <div class="md:col-span-2"><label class="label" for="tk-title">Judul tugas</label><input class="input" id="tk-title" bind:value={taskForm.title} required /></div>
-        <div><label class="label" for="tk-client">Klien</label><select class="input" id="tk-client" bind:value={taskForm.client_id}><option value="">—</option>{#each clients as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></div>
+        <div><label class="label" for="tk-client">Klien</label><select class="input" id="tk-client" bind:value={taskForm.client_id}><option value="">Pilih…</option>{#each clients as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></div>
         <div><label class="label" for="tk-due">Tenggat</label><input class="input" id="tk-due" type="date" bind:value={taskForm.due_date} /></div>
-        <div><label class="label" for="tk-emp">Ditugaskan ke</label><select class="input" id="tk-emp" bind:value={taskForm.assigned_employee_id}><option value="">—</option>{#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></div>
+        <div><label class="label" for="tk-emp">Ditugaskan ke</label><select class="input" id="tk-emp" bind:value={taskForm.assigned_employee_id}><option value="">Pilih…</option>{#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}</select></div>
         <div><label class="label" for="tk-status">Status</label><select class="input" id="tk-status" bind:value={taskForm.status}><option value="todo">Belum</option><option value="in_progress">Dikerjakan</option><option value="done">Selesai</option></select></div>
         <div class="md:col-span-6"><button class="btn btn-primary" disabled={busy}><Icon name="plus" /> Tambah tugas</button></div>
       </form>

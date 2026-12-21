@@ -476,21 +476,21 @@
       <div>
         <label class="label" for="e-dept">Departemen</label>
         <select class="input" id="e-dept" bind:value={form.department_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
       <div>
         <label class="label" for="e-pos">Jabatan</label>
         <select class="input" id="e-pos" bind:value={form.position_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each positions as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </div>
       <div>
         <label class="label" for="e-shift">Shift</label>
         <select class="input" id="e-shift" bind:value={form.shift_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each shifts as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
         </select>
       </div>
@@ -585,28 +585,28 @@
         <div>
           <label class="label" for="cr-branch">Cabang</label>
           <select class="input" id="cr-branch" bind:value={careerForm.branch_id}>
-            <option value="">—</option>
+            <option value="">Pilih…</option>
             {#each branches as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="cr-dept">Departemen</label>
           <select class="input" id="cr-dept" bind:value={careerForm.department_id}>
-            <option value="">—</option>
+            <option value="">Pilih…</option>
             {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="cr-pos">Jabatan</label>
           <select class="input" id="cr-pos" bind:value={careerForm.position_id}>
-            <option value="">—</option>
+            <option value="">Pilih…</option>
             {#each positions as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
           </select>
         </div>
         <div class="md:col-span-2">
           <label class="label" for="cr-sup">Atasan langsung</label>
           <select class="input" id="cr-sup" bind:value={careerForm.supervisor_id}>
-            <option value="">—</option>
+            <option value="">Pilih…</option>
             {#each items.filter((e) => e.id !== careerEmp?.id) as e (e.id)}<option value={e.id}>{e.name} ({e.employee_no})</option>{/each}
           </select>
         </div>

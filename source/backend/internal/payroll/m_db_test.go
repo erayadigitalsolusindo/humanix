@@ -1,6 +1,7 @@
 package payroll
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -269,5 +270,59 @@ func TestReportPPh26SplitDB(t *testing.T) {
 	cost, err := f.svc.ReportLaborCost(ctx, f.co, "2026")
 	if err != nil || len(cost) != 1 || cost[0].PPh26 != 1_000_000 {
 		t.Fatalf("biaya: %+v %v", cost, err)
+	}
+}
+
+// Honorarium: nomor bukti potong berurutan, PDF bukti potong, jurnal IAS (bruto = PPh + neto), hapus diblok setelah terkirim.
+func TestHonorariumBPAndIASDB(t *testing.T) {
+	f := newMFixture(t, "M Honor IAS")
+	defer f.teardown()
+	ctx := context.Background()
+	var posted []ias.JournalInput
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in ias.JournalInput
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &in)
+		posted = append(posted, in)
+		_, _ = w.Write([]byte(`{"id":"j1","status":"draft","total":"0"}`))
+	}))
+	defer srv.Close()
+	f.svc = New(f.app, employee.New(f.app), ias.New(ias.Config{BaseURL: srv.URL, KeyID: "k", Secret: "s"}), nil, nil)
+	in := HonorariumInput{PayeeName: "dr. Tamu", PayeeNIK: "3374000000000002", PaymentDate: "2026-05-02", Description: "Narasumber", Gross: 2_000_000}
+	a, err := f.svc.CreateHonorarium(ctx, f.co, f.acc, in)
+	if err != nil || a.BPNo != "BP21/2026/0001" || a.IASStatus != "none" {
+		t.Fatalf("pertama: %+v %v", a, err)
+	}
+	in.PayeeNIK = "3374000000000003"
+	b, err := f.svc.CreateHonorarium(ctx, f.co, f.acc, in)
+	if err != nil || b.BPNo != "BP21/2026/0002" {
+		t.Fatalf("kedua: %+v %v", b, err)
+	}
+	pdf, name, err := f.svc.HonorariumPDF(ctx, f.co, a.ID)
+	if err != nil || !bytes.HasPrefix(pdf, []byte("%PDF")) || name == "" {
+		t.Fatalf("pdf: %s %v", name, err)
+	}
+	if _, err := f.svc.PostHonorariumToIAS(ctx, f.co, f.acc, a.ID); err == nil {
+		t.Fatal("tanpa mapping harus gagal")
+	}
+	for _, k := range []string{"expense_honorarium", "payable_tax", "payable_net"} {
+		f.exec(t, `INSERT INTO ias_account_mappings (company_id, key, account_code) VALUES ($1,$2,$3)`, f.co, k, "1"+k[:4])
+	}
+	got, err := f.svc.PostHonorariumToIAS(ctx, f.co, f.acc, a.ID)
+	if err != nil || got.IASStatus != "draft" || len(posted) != 1 || posted[0].Ref != "HONOR/BP21/2026/0001" {
+		t.Fatalf("kirim IAS: %+v %v %+v", got, err, posted)
+	}
+	var debit, credit int64
+	for _, l := range posted[0].Lines {
+		debit, credit = debit+l.Debit, credit+l.Credit
+	}
+	if debit != credit || debit != a.Gross*100 {
+		t.Fatalf("jurnal tidak seimbang: %d vs %d", debit, credit)
+	}
+	if _, err := f.svc.PostHonorariumToIAS(ctx, f.co, f.acc, a.ID); err == nil {
+		t.Fatal("kirim ulang jurnal draft harus ditolak")
+	}
+	if err := f.svc.DeleteHonorarium(ctx, f.co, f.acc, a.ID); err == nil {
+		t.Fatal("honorarium yang sudah dikirim ke IAS tidak boleh dihapus")
 	}
 }

@@ -99,7 +99,7 @@
       <div class="md:col-span-2">
         <label class="label" for="ex-emp">Karyawan</label>
         <select class="input" id="ex-emp" bind:value={form.employee_id} required>
-          <option value="">— pilih —</option>
+          <option value="">Pilih…</option>
           {#each emps as e (e.id)}<option value={e.id}>{e.employee_no} · {e.name}</option>{/each}
         </select>
       </div>

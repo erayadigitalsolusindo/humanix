@@ -1,4 +1,4 @@
-# PRD — Eraya HR (HRIS, Absensi, dan Penggajian Terintegrasi SIAK Accounting)
+# PRD — Eraya HR (HRIS, Absensi, dan Penggajian Terintegrasi Intelligent Accounting System)
 
 | | |
 |---|---|
@@ -6,7 +6,7 @@
 | Tanggal | 2026-12-19 |
 | Lokasi dokumen | `D:\Coding\apps\eraya_hr\workspace\PRD-ERAYA-HR.md` |
 | Calon repo | `D:\Coding\apps\eraya_hr` |
-| Sistem terkait | **SIAK Accounting / IAS** (`D:\Coding\apps\eraya_accounting`, domain `accounting.erayadigital.co.id`) |
+| Sistem terkait | **Intelligent Accounting System / IAS** (`D:\Coding\apps\eraya_accounting`, domain `accounting.erayadigital.co.id`) |
 | Pembanding | [Gajihub](https://gajihub.com/) — HR, absensi, dan payroll dalam satu platform |
 | Stack acuan | Mengikuti IAS: Go (chi, pgx/v5, goose, slog) · PostgreSQL 16 + RLS · Redis · SvelteKit SPA + Tailwind v4 + bits-ui + TanStack Query + zod · UI Dreams Core |
 | Aplikasi mobile | **Native Android & iOS** — **Flutter** (rekomendasi; satu basis kode) atau **Kotlin** (Android dulu). Presensi wajah, GPS, offline, notifikasi native (§6.4–6.5) |
@@ -17,7 +17,7 @@
 
 ## 1. Ringkasan
 
-Eraya HR adalah aplikasi cloud untuk mengelola **data karyawan (HR), absensi, cuti/izin, dan penggajian (payroll)** dalam satu platform, dengan aplikasi mandiri untuk karyawan (Employee Self Service/ESS). Aplikasi ini terhubung ke **IAS (SIAK Accounting)** supaya data karyawan dan hasil payroll langsung menjadi **jurnal akuntansi dan dokumen pajak** (PPh 21, BPJS, 1721-A1) tanpa input ulang.
+Eraya HR adalah aplikasi cloud untuk mengelola **data karyawan (HR), absensi, cuti/izin, dan penggajian (payroll)** dalam satu platform, dengan aplikasi mandiri untuk karyawan (Employee Self Service/ESS). Aplikasi ini terhubung ke **IAS (Intelligent Accounting System)** supaya data karyawan dan hasil payroll langsung menjadi **jurnal akuntansi dan dokumen pajak** (PPh 21, BPJS, 1721-A1) tanpa input ulang.
 
 Pembagian tanggung jawab yang disarankan:
 
@@ -33,10 +33,10 @@ Prinsip: **data cukup diinput sekali**. Absensi → lembur/keterlambatan → pay
 
 ---
 
-## 2. Hasil pembelajaran project IAS (SIAK Accounting)
+## 2. Hasil pembelajaran project IAS (Intelligent Accounting System)
 
 ### 2.1 Identitas dan posisi produk
-- Nama produk: **SIAK Accounting** (Intelligent Accounting System), software akuntansi & pajak online untuk UKM Indonesia.
+- Nama produk: **Intelligent Accounting System** (IAS), software akuntansi & pajak online untuk UKM Indonesia.
 - Domain: `accounting.erayadigital.co.id`. Repo: `D:\Coding\apps\eraya_accounting`.
 - Prefiks branding teknis: `siak` (namespace Go `siak/internal/...`, cookie `siak_rt`, header `X-Siak-*`, prefix key `sk_`/`ss_`).
 - Produk berdiri sendiri. Integrasi ke sistem lain hanya lewat **API terbuka** dan **webhook**.
@@ -509,7 +509,7 @@ HR-ATT-11 ditingkatkan ke prioritas S. Rencana implementasi mengikuti kemampuan 
 Rencana detail juga dicatat di file terpisah: `rencana-live-tracking.md` (workspace eraya_hr).
 
 
-## 5. Cara koneksi ke IAS (SIAK Accounting)
+## 5. Cara koneksi ke IAS (Intelligent Accounting System)
 
 Ada **tiga jalur koneksi** yang saling melengkapi:
 

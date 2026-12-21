@@ -264,7 +264,7 @@
       <div class="md:col-span-2">
         <label class="label" for="c-emp">Karyawan</label>
         <select class="input" id="c-emp" bind:value={corr.employee_id} required>
-          <option value="">Pilih karyawan…</option>
+          <option value="">Pilih Karyawan…</option>
           {#each employees as e (e.id)}<option value={e.id}>{e.name} ({e.employee_no})</option>{/each}
         </select>
       </div>

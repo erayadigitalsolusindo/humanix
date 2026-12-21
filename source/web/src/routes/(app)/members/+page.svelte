@@ -11,6 +11,7 @@
     email: string;
     role_id: string;
     role: string;
+    email_verified: boolean;
     joined_at: string;
   };
   type Role = { id: string; name: string; is_system: boolean; permissions: string[] };
@@ -23,6 +24,9 @@
   let busy = $state(false);
   let notice = $state('');
   let f = $state({ email: '', name: '', password: '', role: 'employee' });
+  let pwFor = $state<Member | null>(null);
+  let newPass = $state('');
+  let pwBusy = $state(false);
   // owner tidak bisa diberikan lewat API anggota.
   const assignable = $derived(roles.filter((r) => r.name !== 'owner'));
 
@@ -45,6 +49,40 @@
       error = errMsg(err, 'Gagal menambah anggota.');
     } finally {
       busy = false;
+    }
+  }
+
+  async function verifyEmail(m: Member) {
+    error = '';
+    notice = '';
+    try {
+      const res = await api<Member>(`/api/v1/members/${m.account_id}/verify-email`, { method: 'POST' });
+      m.email_verified = res.email_verified;
+      members = [...members];
+      notice = `Email ${m.email} diverifikasi secara manual.`;
+    } catch (err) {
+      error = errMsg(err, 'Gagal memverifikasi email.');
+    }
+  }
+
+  async function saveMemberPassword() {
+    if (!pwFor) return;
+    if (newPass.length < 8) {
+      error = 'Kata sandi baru minimal 8 karakter.';
+      return;
+    }
+    pwBusy = true;
+    error = '';
+    notice = '';
+    try {
+      await api(`/api/v1/members/${pwFor.account_id}/password`, { method: 'PUT', body: JSON.stringify({ password: newPass }) });
+      notice = `Kata sandi ${pwFor.name} diganti. Sesi anggota itu dicabut.`;
+      pwFor = null;
+      newPass = '';
+    } catch (err) {
+      error = errMsg(err, 'Gagal mengganti kata sandi anggota.');
+    } finally {
+      pwBusy = false;
     }
   }
 
@@ -130,30 +168,49 @@
 {:else if tab === 'anggota'}
   <InviteCard {roles} canCreate={auth.can('members', 'create')} />
   {#if auth.can('members', 'create')}
-    <form class="card card-pad mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); addMember(); }}>
-      <div><label class="label" for="m-email">Email</label><input class="input" id="m-email" type="email" bind:value={f.email} required /></div>
-      <div><label class="label" for="m-name">Nama</label><input class="input" id="m-name" bind:value={f.name} /></div>
-      <div>
-        <label class="label" for="m-pass">Kata sandi awal</label>
-        <input class="input" id="m-pass" type="password" minlength="8" autocomplete="new-password" bind:value={f.password} />
+    <details class="card card-pad mt-4">
+      <summary class="cursor-pointer text-sm font-semibold">Cara lain: tambah anggota dengan email dan kata sandi (tanpa undangan email)</summary>
+      <form class="mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); addMember(); }}>
+        <div><label class="label" for="m-email">Email (nama pengguna)</label><input class="input" id="m-email" type="email" bind:value={f.email} required /></div>
+        <div><label class="label" for="m-name">Nama</label><input class="input" id="m-name" bind:value={f.name} /></div>
+        <div>
+          <label class="label" for="m-pass">Kata sandi awal</label>
+          <input class="input" id="m-pass" type="password" minlength="8" autocomplete="new-password" bind:value={f.password} />
+        </div>
+        <div>
+          <label class="label" for="m-role">Peran</label>
+          <select class="input" id="m-role" bind:value={f.role}>
+            {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
+          </select>
+        </div>
+        <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah anggota</button></div>
+        <p class="text-xs text-muted md:col-span-5">
+          Akun otomatis tertaut ke data karyawan yang emailnya sama. Bila email sudah punya akun (mis. di perusahaan lain), akun itu
+          hanya ditambahkan ke perusahaan ini, nama dan kata sandi lamanya tidak berubah. Email bisa diverifikasi manual lewat tombol di tabel.
+        </p>
+      </form>
+    </details>
+  {/if}
+  {#if pwFor}
+    <form class="card card-pad mt-4 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveMemberPassword(); }}>
+      <div class="md:col-span-3">
+        <p class="font-semibold">Ganti kata sandi: {pwFor.name}</p>
+        <p class="text-xs text-muted">{pwFor.email} · sesi anggota ini akan dicabut setelah kata sandi diganti.</p>
       </div>
       <div>
-        <label class="label" for="m-role">Peran</label>
-        <select class="input" id="m-role" bind:value={f.role}>
-          {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
-        </select>
+        <label class="label" for="m-newpass">Kata sandi baru</label>
+        <input class="input" id="m-newpass" type="password" minlength="8" autocomplete="new-password" bind:value={newPass} required />
       </div>
-      <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah anggota</button></div>
-      <p class="text-xs text-muted md:col-span-5">
-        Akun otomatis tertaut ke data karyawan yang emailnya sama. Bila email sudah punya akun (mis. di perusahaan lain), akun itu
-        hanya ditambahkan ke perusahaan ini — nama dan kata sandi lamanya tidak berubah.
-      </p>
+      <div class="flex items-end gap-2 md:col-span-2">
+        <button class="btn btn-primary" disabled={pwBusy}>{pwBusy ? 'Menyimpan…' : 'Simpan kata sandi'}</button>
+        <button type="button" class="btn btn-ghost" disabled={pwBusy} onclick={() => { pwFor = null; newPass = ''; }}>Batal</button>
+      </div>
     </form>
   {/if}
   <div class="table-wrap mt-4">
     <table class="table">
       <thead>
-        <tr><th>Nama</th><th>Email</th><th>Peran</th><th>Bergabung</th></tr>
+        <tr><th>Nama</th><th>Email</th><th>Peran</th><th>Bergabung</th><th>Aksi</th></tr>
       </thead>
       <tbody>
         {#each members as m (m.account_id)}
@@ -164,7 +221,17 @@
                 <span class="font-medium">{m.name}</span>
               </div>
             </td>
-            <td>{m.email}</td>
+            <td>
+              <p>{m.email}</p>
+              {#if m.email_verified}
+                <span class="badge badge-success">Terverifikasi</span>
+              {:else}
+                <span class="badge badge-warning">Belum diverifikasi</span>
+                {#if auth.can('members', 'edit')}
+                  <button class="btn btn-outline btn-sm ml-1" onclick={() => verifyEmail(m)}>Verifikasi manual</button>
+                {/if}
+              {/if}
+            </td>
             <td>
               {#if auth.can('members', 'edit') && m.role !== 'owner' && m.account_id !== auth.me?.account.id}
                 <select class="input py-1" aria-label="Peran {m.name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget.value)}>
@@ -175,6 +242,13 @@
               {/if}
             </td>
             <td>{fmtDate(m.joined_at)}</td>
+            <td>
+              {#if auth.can('members', 'edit') && m.role !== 'owner'}
+                <button class="btn btn-outline btn-sm" onclick={() => { pwFor = m; newPass = ''; }}>Ubah sandi</button>
+              {:else}
+                <span class="text-xs text-muted">—</span>
+              {/if}
+            </td>
           </tr>
         {/each}
       </tbody>

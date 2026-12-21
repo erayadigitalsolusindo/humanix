@@ -381,8 +381,8 @@ func TestRLSF2TenantIsolation(t *testing.T) {
 			return err
 		}
 		// 0044: honorarium bukan pegawai.
-		if _, err := tx.Exec(ctx, `INSERT INTO honorarium_payments (company_id, payee_name, payee_nik, payment_date, description, gross, dpp, pph21, net)
-			VALUES ($1,'Tamu','3374000000000001','2026-03-10','Narasumber',1000000,500000,25000,975000)`, coA); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO honorarium_payments (company_id, payee_name, payee_nik, payment_date, description, gross, dpp, pph21, net, bp_no)
+			VALUES ($1,'Tamu','3374000000000001','2026-03-10','Narasumber',1000000,500000,25000,975000,'BP21/2026/0001')`, coA); err != nil {
 			return err
 		}
 		return nil

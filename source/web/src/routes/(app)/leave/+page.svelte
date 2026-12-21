@@ -155,7 +155,7 @@
         <div class="md:col-span-2">
           <label class="label" for="l-emp">Karyawan (kosong = diri sendiri)</label>
           <select class="input" id="l-emp" bind:value={form.employee_id}>
-            <option value="">— diri sendiri —</option>
+            <option value="">Diri Sendiri</option>
             {#each employees as e (e.id)}<option value={e.id}>{e.name} ({e.employee_no})</option>{/each}
           </select>
         </div>
@@ -194,7 +194,7 @@
 <div class="mt-6 flex items-center justify-between gap-3">
   <h2 class="text-sm font-bold tracking-tight">Daftar pengajuan</h2>
   <select class="input max-w-44 py-1.5" aria-label="Filter status" bind:value={statusFilter} onchange={load}>
-    <option value="">Semua status</option>
+    <option value="">Semua Status</option>
     <option value="pending">Menunggu</option>
     <option value="approved">Disetujui</option>
     <option value="rejected">Ditolak</option>

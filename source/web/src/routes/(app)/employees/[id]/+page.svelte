@@ -321,7 +321,7 @@
         <div>
           <label class="label" for="m-gender">Jenis kelamin</label>
           <select class="input" id="m-gender" bind:value={memberForm.gender}>
-            <option value="">—</option><option value="male">Laki-laki</option><option value="female">Perempuan</option>
+            <option value="">Pilih…</option><option value="male">Laki-laki</option><option value="female">Perempuan</option>
           </select>
         </div>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={memberForm.is_dependent} /> Tanggungan (PTKP)</label>

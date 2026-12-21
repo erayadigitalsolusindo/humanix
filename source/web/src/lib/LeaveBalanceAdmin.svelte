@@ -113,7 +113,7 @@
     <div class="md:col-span-2">
       <label class="label" for="bal-emp">Karyawan</label>
       <select class="input" id="bal-emp" bind:value={empID} onchange={() => run(loadEmployee)}>
-        <option value="">Pilih karyawan…</option>
+        <option value="">Pilih Karyawan…</option>
         {#each employees as e (e.id)}<option value={e.id}>{e.name} ({e.employee_no})</option>{/each}
       </select>
     </div>

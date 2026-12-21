@@ -196,7 +196,7 @@
           <div>
             <label class="label" for="fl-dept">Departemen</label>
             <select class="input" id="fl-dept" bind:value={flowDept} onchange={pickFlow}>
-              <option value="">Semua departemen (alur umum)</option>
+              <option value="">Semua Departemen (Alur Umum)</option>
               {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
             </select>
           </div>
@@ -219,7 +219,7 @@
                 <div>
                   <label class="label" for="st-role-{i}">Peran</label>
                   <select class="input" id="st-role-{i}" bind:value={s.approver_role} disabled={!canEditFlows}>
-                    <option value="">— pilih —</option>
+                    <option value="">Pilih…</option>
                     {#each roles as r (r.name)}<option value={r.name}>{r.name}</option>{/each}
                   </select>
                 </div>
@@ -227,7 +227,7 @@
                 <div>
                   <label class="label" for="st-acc-{i}">Akun</label>
                   <select class="input" id="st-acc-{i}" bind:value={s.approver_account_id} disabled={!canEditFlows}>
-                    <option value="">— pilih —</option>
+                    <option value="">Pilih…</option>
                     {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
                   </select>
                 </div>
@@ -263,7 +263,7 @@
           <div>
             <label class="label" for="dl-from">Dari</label>
             <select class="input" id="dl-from" bind:value={delForm.from_account_id}>
-              <option value="">Saya sendiri</option>
+              <option value="">Saya Sendiri</option>
               {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
             </select>
           </div>
@@ -271,7 +271,7 @@
         <div>
           <label class="label" for="dl-to">Kepada</label>
           <select class="input" id="dl-to" bind:value={delForm.to_account_id} required>
-            <option value="">— pilih —</option>
+            <option value="">Pilih…</option>
             {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
           </select>
         </div>

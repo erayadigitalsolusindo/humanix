@@ -553,7 +553,7 @@
         <div>
           <label class="label" for="ot-emp">Karyawan</label>
           <select class="input" id="ot-emp" bind:value={otForm.employee_id} required>
-            <option value="">— pilih —</option>
+            <option value="">Pilih…</option>
             {#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
           </select>
         </div>
@@ -596,7 +596,7 @@
         <div>
           <label class="label" for="adv-emp">Karyawan</label>
           <select class="input" id="adv-emp" bind:value={advForm.employee_id} required>
-            <option value="">— pilih —</option>
+            <option value="">Pilih…</option>
             {#each employees as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
           </select>
         </div>
@@ -671,6 +671,6 @@
   {:else if tab === 'slip'}
     <PayslipLayoutCard {canEdit} />
   {:else if tab === 'honor'}
-    <HonorariumCard {canCreate} {canEdit} />
+    <HonorariumCard {canCreate} {canEdit} {canApprove} />
   {/if}
 {/if}

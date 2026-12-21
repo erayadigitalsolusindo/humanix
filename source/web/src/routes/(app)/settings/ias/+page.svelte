@@ -24,7 +24,8 @@
     payable_bpjs: 'Utang iuran BPJS karyawan + perusahaan (kredit)',
     payable_other: 'Utang potongan lain (kredit)',
     receivable_loan: 'Piutang kasbon karyawan (kredit)',
-    payable_net: 'Bank / kas pembayar gaji bersih (kredit)'
+    payable_net: 'Bank / kas pembayar gaji bersih (kredit)',
+    expense_honorarium: 'Beban honorarium bukan pegawai (debit)'
   };
   const classLabels: Record<string, string> = {
     asset: 'Aset', liability: 'Kewajiban', equity: 'Ekuitas', revenue: 'Pendapatan', income: 'Pendapatan', expense: 'Beban'
@@ -190,7 +191,7 @@
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
     <p class="text-xs font-semibold text-muted">Pengaturan / Integrasi IAS</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Integrasi IAS (SIAK Accounting)</h1>
+    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Integrasi IAS (Intelligent Accounting System)</h1>
     <p class="mt-1 text-sm text-muted">
       Eraya HR mengirim jurnal payroll sebagai draf ke IAS. Secret disimpan terenkripsi di server, tidak pernah ditampilkan lagi ke browser.
     </p>
@@ -209,13 +210,22 @@
 
 <div class="mt-6 grid gap-4 lg:grid-cols-2">
   <div class="card card-pad">
-    <div class="flex items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-xs font-semibold tracking-wide text-muted uppercase">Kredensial aktif</p>
-      {#if status?.configured}
-        <span class="badge badge-success"><Icon name="check" class="size-3.5" /> {sourceLabel}</span>
-      {:else}
-        <span class="badge badge-neutral">{loading ? 'Memuat…' : sourceLabel}</span>
-      {/if}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if result}
+          <span class="badge badge-success"><Icon name="check" class="size-3.5" /> Terhubung</span>
+        {:else if error}
+          <span class="badge badge-danger">Gagal</span>
+        {:else}
+          <span class="badge badge-neutral">Belum diuji</span>
+        {/if}
+        {#if status?.configured}
+          <span class="badge badge-success"><Icon name="check" class="size-3.5" /> {sourceLabel}</span>
+        {:else}
+          <span class="badge badge-neutral">{loading ? 'Memuat…' : sourceLabel}</span>
+        {/if}
+      </div>
     </div>
     {#if status}
       <p class="mt-2 text-sm text-muted">
@@ -227,6 +237,16 @@
     {:else}
       <p class="mt-2 text-sm text-muted">Muat status kredensial untuk melihat konfigurasi aktif.</p>
     {/if}
+    <div class="mt-3 border-t border-line pt-3">
+      {#if result}
+        <p class="text-sm text-muted">Profil perusahaan dari IAS (<code class="kbd">GET /api/v1/company</code>):</p>
+        <pre class="mt-3 max-h-64 overflow-auto rounded-xl bg-surface-2 p-4 text-xs">{JSON.stringify(result.company, null, 2)}</pre>
+      {:else if error}
+        <p class="text-sm text-danger">{error}</p>
+      {:else}
+        <p class="text-sm text-muted">Tekan tombol "Tes koneksi" untuk memanggil <code class="kbd">GET /api/v1/company</code> di IAS.</p>
+      {/if}
+    </div>
   </div>
 
   <div class="card card-pad" id="ias-cred">
@@ -257,29 +277,6 @@
         </div>
         {#if notice}<p class="text-sm text-success">{notice}</p>{/if}
       </form>
-    {/if}
-  </div>
-</div>
-
-<div class="card mt-4">
-  <div class="card-head">
-    <p class="card-title">Hasil tes koneksi</p>
-    {#if result}
-      <span class="badge badge-success"><Icon name="check" class="size-3.5" /> Terhubung</span>
-    {:else if error}
-      <span class="badge badge-danger">Gagal</span>
-    {:else}
-      <span class="badge badge-neutral">Belum diuji</span>
-    {/if}
-  </div>
-  <div class="card-pad">
-    {#if result}
-      <p class="text-sm text-muted">Profil perusahaan dari IAS (<code class="kbd">GET /api/v1/company</code>):</p>
-      <pre class="mt-3 overflow-x-auto rounded-xl bg-surface-2 p-4 text-xs">{JSON.stringify(result.company, null, 2)}</pre>
-    {:else if error}
-      <p class="text-sm text-danger">{error}</p>
-    {:else}
-      <p class="text-sm text-muted">Tekan tombol "Tes koneksi" untuk memanggil <code class="kbd">GET /api/v1/company</code> di IAS.</p>
     {/if}
   </div>
 </div>
@@ -337,26 +334,37 @@
           </div>
         </div>
       {:else}
-        <div class="grid gap-3 md:grid-cols-2">
-          {#each Object.keys(mappingLabels) as k (k)}
-            <div>
-              <label class="label" for={`map-${k}`}>{mappingLabels[k]}</label>
-              <select class="input" id={`map-${k}`} bind:value={() => mapping[k] ?? '', (v) => (mapping = { ...mapping, [k]: v })} disabled={!canMapEdit}>
-                <option value="">— Pilih akun —</option>
-                {#if mapping[k] && !knownCodes.has(mapping[k])}
-                  <option value={mapping[k]}>{mapping[k]} — tidak ditemukan / nonaktif di IAS</option>
-                {/if}
-                {#each accountGroups as [cls, list] (cls)}
-                  <optgroup label={classLabels[cls] ?? cls}>
-                    {#each list as a (a.code)}<option value={a.code}>{a.code} — {a.name}</option>{/each}
-                  </optgroup>
-                {/each}
-              </select>
-              {#if mapping[k] && !knownCodes.has(mapping[k])}
-                <p class="mt-1 text-xs text-danger">Kode {mapping[k]} tidak ada di bagan akun IAS aktif; pilih ulang.</p>
-              {/if}
-            </div>
-          {/each}
+        <div class="overflow-x-auto">
+          <table class="table">
+            <thead>
+              <tr><th class="w-1/2">Kebutuhan jurnal</th><th>Akun IAS</th></tr>
+            </thead>
+            <tbody>
+              {#each Object.keys(mappingLabels) as k (k)}
+                <tr>
+                  <td class="align-top">
+                    <label class="mb-0 text-sm font-medium" for={`map-${k}`}>{mappingLabels[k]}</label>
+                  </td>
+                  <td>
+                    <select class="input" id={`map-${k}`} bind:value={() => mapping[k] ?? '', (v) => (mapping = { ...mapping, [k]: v })} disabled={!canMapEdit}>
+                      <option value="">Pilih Akun…</option>
+                      {#if mapping[k] && !knownCodes.has(mapping[k])}
+                        <option value={mapping[k]}>{mapping[k]} · tidak ditemukan / nonaktif di IAS</option>
+                      {/if}
+                      {#each accountGroups as [cls, list] (cls)}
+                        <optgroup label={classLabels[cls] ?? cls}>
+                          {#each list as a (a.code)}<option value={a.code}>{a.code} · {a.name}</option>{/each}
+                        </optgroup>
+                      {/each}
+                    </select>
+                    {#if mapping[k] && !knownCodes.has(mapping[k])}
+                      <p class="mt-1 text-xs text-danger">Kode {mapping[k]} tidak ada di bagan akun IAS aktif; pilih ulang.</p>
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
         </div>
         {#if canMapEdit}
           <div class="mt-4 flex flex-wrap items-center gap-3">

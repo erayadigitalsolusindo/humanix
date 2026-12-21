@@ -34,6 +34,10 @@ type RoleInput struct {
 	Role string `json:"role"`
 }
 
+type PasswordInput struct {
+	Password string `json:"password"`
+}
+
 type BootstrapInput struct {
 	Email        string
 	Name         string
@@ -59,12 +63,13 @@ type Company struct {
 }
 
 type Member struct {
-	AccountID uuid.UUID `json:"account_id"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	RoleID    uuid.UUID `json:"role_id"`
-	Role      string    `json:"role"`
-	JoinedAt  time.Time `json:"joined_at"`
+	AccountID     uuid.UUID `json:"account_id"`
+	Name          string    `json:"name"`
+	Email         string    `json:"email"`
+	RoleID        uuid.UUID `json:"role_id"`
+	Role          string    `json:"role"`
+	EmailVerified bool      `json:"email_verified"`
+	JoinedAt      time.Time `json:"joined_at"`
 }
 
 type Role struct {

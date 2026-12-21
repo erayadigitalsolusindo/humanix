@@ -200,7 +200,7 @@
       <div>
         <label class="label" for="o-parent">Induk departemen</label>
         <select class="input" id="o-parent" bind:value={f.parent_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
@@ -211,7 +211,7 @@
       <div>
         <label class="label" for="o-dept">Departemen</label>
         <select class="input" id="o-dept" bind:value={f.department_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>

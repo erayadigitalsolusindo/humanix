@@ -2,7 +2,7 @@
 
 > Dokumen pendamping `PRD-ERAYA-HR.md` (§6 Arsitektur, §7 Roadmap).
 > Status: usulan v0.1 (Des 2026). Repo belum dibuat; dokumen ini menjadi acuan saat `git init`.
-> Prinsip utama: **ikuti pola repo IAS (SIAK Accounting)** agar tim yang sama bisa memelihara keduanya dengan mudah.
+> Prinsip utama: **ikuti pola repo IAS (Intelligent Accounting System)** agar tim yang sama bisa memelihara keduanya dengan mudah.
 
 ---
 

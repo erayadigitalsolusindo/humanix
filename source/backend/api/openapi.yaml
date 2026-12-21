@@ -211,7 +211,7 @@ paths:
     post: { summary: "Terima undangan tanpa login {token, name?, password}: email baru → akun dibuat (nama wajib, sandi ≥ 8, email terverifikasi); email yang sudah punya akun → password akun itu wajib (salah 401 HR-DIR-009). Akun lalu menjadi anggota dengan peran undangan (satu akun bisa di banyak perusahaan). Log member.invite.accept.", responses: { "200": { description: "{status: accepted}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/members:
     get:
-      summary: Daftar anggota perusahaan aktif (izin members:view)
+      summary: "Daftar anggota perusahaan aktif (izin members:view). Item memuat email_verified."
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Daftar anggota }
@@ -236,6 +236,35 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/v1/members/{account_id}/password:
+    put:
+      summary: "Ganti kata sandi anggota oleh HR tanpa email (izin members:edit). Bila sandi ≥ 8 (HR-REQ-002); anggota owner ditolak HR-DIR-003; bukan anggota 404 HR-DIR-005. Sesi anggota itu dicabut. Log member.password."
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: account_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 8 }
+      responses:
+        "200": { description: "{status: ok}" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/members/{account_id}/verify-email:
+    post:
+      summary: "Tandai email anggota terverifikasi secara manual oleh HR (izin members:edit). Log member.email.verify. Mengembalikan Member dengan email_verified=true."
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: account_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Member }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/members/{account_id}/role:
     put:
       summary: "Ubah peran anggota (izin members:edit). Tidak boleh untuk diri sendiri (HR-DIR-004), anggota owner, atau menjadikan owner (HR-DIR-003)."
@@ -567,7 +596,11 @@ paths:
     get: { summary: "Honorarium bukan pegawai per tahun (payroll:view) ?year=YYYY&format=csv|xlsx", security: [{ bearerAuth: [] }], responses: { "200": { description: "{year, items:[{id, payee_name, payee_nik, payee_npwp, payment_date, description, gross, dpp, pph21, net}]}" } } }
     post: { summary: "Catat honorarium bukan pegawai (payroll:create) {payee_name, payee_nik 16 digit, payee_npwp?, payment_date, description, gross}. PPh 21 = Pasal 17 atas DPP 50% bruto, kumulatif per NIK dalam tahun kalender (PMK 168/2023); pembayaran bertanggal sebelum pembayaran lain penerima yang sama di tahun itu ditolak 409 HR-PAY-004. Log payroll.honorarium.create.", security: [{ bearerAuth: [] }], responses: { "201": { description: Honorarium }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/honorarium/{id}:
-    delete: { summary: "Hapus honorarium (payroll:edit); hanya pembayaran terakhir penerima di tahun itu (lainnya 409 HR-PAY-004)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus } } }
+    delete: { summary: "Hapus honorarium (payroll:edit); hanya pembayaran terakhir penerima di tahun itu dan belum ada jurnal IAS draft/posted (lainnya 409 HR-PAY-004)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus } } }
+  /api/v1/honorarium/{id}/pdf:
+    get: { summary: "PDF bukti pemotongan PPh 21 bukan pegawai (payroll:view): nomor bp_no BP21/<tahun>/<urut> (otomatis per perusahaan per tahun), masa pajak, penerima, bruto, DPP 50%, PPh dipotong; kop & penanda tangan dari tata letak slip", security: [{ bearerAuth: [] }], responses: { "200": { description: application/pdf }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/honorarium/{id}/post-to-ias:
+    post: { summary: "Kirim jurnal honorarium ke IAS sebagai draf (payroll:approve), ref HONOR/<bp_no>, tanggal = tanggal bayar: debit expense_honorarium (bruto), kredit payable_tax (PPh 21) + payable_net (neto). Mapping kurang 422 HR-PAY-005; sudah draft/posted 409 HR-PAY-004; gagal kirim = ias_status failed (bisa dikirim ulang). Webhook IAS memperbarui ias_status.", security: [{ bearerAuth: [] }], responses: { "200": { description: Honorarium }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll/payslip-layout:
     get: { summary: "Tata letak slip gaji PDF (payroll:view) {logo, header_text, footer_text, signer_name, signer_title, signature}", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     put: { summary: "Ubah tata letak slip PDF (payroll:edit). logo & signature = data URL PNG/JPEG maks ±300 KB (string kosong menghapus); header_text ≤ 300, footer_text ≤ 500, signer_name/title ≤ 100 karakter. Dipakai PDF slip web & mobile.", security: [{ bearerAuth: [] }], responses: { "200": { description: Tersimpan }, "400": { $ref: "#/components/responses/Error" } } }

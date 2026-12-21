@@ -4,8 +4,12 @@
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
   // HR-PR-05: honorarium bukan pegawai, PPh 21 = Pasal 17 × 50% bruto (kumulatif per NIK setahun).
-  type Honor = { id: string; payee_name: string; payee_nik: string; payment_date: string; description: string; gross: number; dpp: number; pph21: number; net: number };
-  let { canCreate, canEdit }: { canCreate: boolean; canEdit: boolean } = $props();
+  type Honor = {
+    id: string; payee_name: string; payee_nik: string; payment_date: string; description: string;
+    gross: number; dpp: number; pph21: number; net: number; bp_no: string; ias_status: string; ias_error: string | null;
+  };
+  let { canCreate, canEdit, canApprove = false }: { canCreate: boolean; canEdit: boolean; canApprove?: boolean } = $props();
+  const iasLabel: Record<string, string> = { none: 'Belum', draft: 'Draf IAS', posted: 'Posted', reversed: 'Dibalik', failed: 'Gagal' };
   let year = $state(String(new Date().getFullYear()));
   let items = $state<Honor[]>([]);
   let f = $state({ payee_name: '', payee_nik: '', payee_npwp: '', payment_date: new Date().toISOString().slice(0, 10), description: '', gross: 0 });
@@ -34,13 +38,13 @@
     }
   }
 
-  async function exportFile(format: 'csv' | 'xlsx') {
-    const res = await fetch(`${API_BASE}/api/v1/honorarium?year=${year}&format=${format}`, { headers: { Authorization: `Bearer ${getAccessToken() ?? ''}` } });
-    if (!res.ok) return (error = 'Gagal mengekspor.');
+  async function download(path: string, filename: string) {
+    const res = await fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${getAccessToken() ?? ''}` } });
+    if (!res.ok) return (error = 'Gagal mengunduh berkas.');
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement('a');
     a.href = url;
-    a.download = `honorarium-${year}.${format}`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -51,8 +55,8 @@
     <p class="card-title">Honorarium bukan pegawai</p>
     <span class="flex items-center gap-2">
       <input class="input max-w-24 py-1" type="number" min="2000" max="2100" aria-label="Tahun" bind:value={year} />
-      <button class="btn btn-ghost" onclick={() => exportFile('csv')}>CSV</button>
-      <button class="btn btn-ghost" onclick={() => exportFile('xlsx')}>Excel</button>
+      <button class="btn btn-ghost" onclick={() => download(`/api/v1/honorarium?year=${year}&format=csv`, `honorarium-${year}.csv`)}>CSV</button>
+      <button class="btn btn-ghost" onclick={() => download(`/api/v1/honorarium?year=${year}&format=xlsx`, `honorarium-${year}.xlsx`)}>Excel</button>
     </span>
   </div>
   <p class="mt-1 text-xs text-muted">PPh 21 = tarif Pasal 17 × 50% bruto, dihitung kumulatif per NIK dalam setahun. Catat pembayaran berurutan sesuai tanggal.</p>
@@ -70,18 +74,26 @@
   {/if}
   <div class="table-wrap mt-4">
     <table class="table">
-      <thead><tr><th>Tanggal</th><th>Penerima</th><th>Keterangan</th><th>Bruto</th><th>DPP</th><th>PPh 21</th><th>Dibayar</th><th></th></tr></thead>
+      <thead><tr><th>Tanggal</th><th>Penerima</th><th>Keterangan</th><th>Bruto</th><th>DPP</th><th>PPh 21</th><th>Dibayar</th><th>IAS</th><th></th></tr></thead>
       <tbody>
         {#each items as h (h.id)}
           <tr>
-            <td class="whitespace-nowrap">{h.payment_date}</td>
+            <td class="whitespace-nowrap">{h.payment_date}<p class="font-mono text-xs text-muted">{h.bp_no}</p></td>
             <td><p class="font-medium">{h.payee_name}</p><p class="font-mono text-xs text-muted">{h.payee_nik}</p></td>
             <td>{h.description}</td>
             <td>{rp(h.gross)}</td><td>{rp(h.dpp)}</td><td>{rp(h.pph21)}</td><td class="font-semibold">{rp(h.net)}</td>
-            <td>{#if canEdit}<button class="btn btn-ghost btn-sm text-danger" onclick={() => confirm('Hapus pembayaran ini?') && run(() => api(`/api/v1/honorarium/${h.id}`, { method: 'DELETE' }))} disabled={busy}>Hapus</button>{/if}</td>
+            <td>
+              <span class="badge {h.ias_status === 'failed' ? 'badge-danger' : h.ias_status === 'none' ? 'badge-neutral' : 'badge-success'}">{iasLabel[h.ias_status] ?? h.ias_status}</span>
+              {#if h.ias_error}<p class="text-xs text-danger">{h.ias_error}</p>{/if}
+            </td>
+            <td class="whitespace-nowrap">
+              <button class="btn btn-ghost btn-sm" onclick={() => download(`/api/v1/honorarium/${h.id}/pdf`, `bukti-potong-${h.bp_no.replaceAll('/', '-')}.pdf`)}>Bukti potong</button>
+              {#if canApprove && (h.ias_status === 'none' || h.ias_status === 'failed')}<button class="btn btn-outline btn-sm" onclick={() => run(() => api(`/api/v1/honorarium/${h.id}/post-to-ias`, { method: 'POST' }))} disabled={busy}>Kirim ke IAS</button>{/if}
+              {#if canEdit && (h.ias_status === 'none' || h.ias_status === 'failed' || h.ias_status === 'reversed')}<button class="btn btn-ghost btn-sm text-danger" onclick={() => confirm('Hapus pembayaran ini?') && run(() => api(`/api/v1/honorarium/${h.id}`, { method: 'DELETE' }))} disabled={busy}>Hapus</button>{/if}
+            </td>
           </tr>
         {:else}
-          <tr><td colspan="8" class="text-center text-muted">Belum ada honorarium di tahun ini.</td></tr>
+          <tr><td colspan="9" class="text-center text-muted">Belum ada honorarium di tahun ini.</td></tr>
         {/each}
       </tbody>
     </table>

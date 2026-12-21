@@ -1,4 +1,4 @@
-// Package ias: klien API publik IAS (SIAK Accounting) dengan tanda tangan HMAC-SHA256.
+// Package ias: klien API publik IAS (Intelligent Accounting System) dengan tanda tangan HMAC-SHA256.
 // Tanda tangan: hex(HMAC-SHA256(secret, ts "\n" METHOD "\n" RequestURI "\n" sha256hex(body))).
 package ias
 

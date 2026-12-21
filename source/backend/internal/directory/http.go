@@ -30,6 +30,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("members", "view")).Get("/api/v1/members", h.listMembers)
 		r.With(auth.Require("members", "create")).Post("/api/v1/members", h.createMember)
 		r.With(auth.Require("members", "edit")).Put("/api/v1/members/{account_id}/role", h.updateMemberRole)
+		r.With(auth.Require("members", "edit")).Put("/api/v1/members/{account_id}/password", h.setMemberPassword)
+		r.With(auth.Require("members", "edit")).Post("/api/v1/members/{account_id}/verify-email", h.verifyMemberEmail)
 		r.With(auth.Require("members", "view")).Get("/api/v1/members/invitations", h.listInvitations)
 		r.With(auth.Require("members", "create")).Post("/api/v1/members/invitations", h.invite)
 		r.With(auth.Require("members", "create")).Delete("/api/v1/members/invitations/{id}", h.revokeInvitation)
@@ -111,6 +113,40 @@ func (h *Handler) updateMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := h.svc.UpdateMemberRole(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) setMemberPassword(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "account_id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "account_id tidak valid.", nil)
+		return
+	}
+	var in PasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.SetMemberPassword(r.Context(), p.CompanyID, p.AccountID, id, in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) verifyMemberEmail(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "account_id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "account_id tidak valid.", nil)
+		return
+	}
+	m, err := h.svc.VerifyMemberEmail(r.Context(), p.CompanyID, p.AccountID, id)
 	if err != nil {
 		writeErr(w, err)
 		return

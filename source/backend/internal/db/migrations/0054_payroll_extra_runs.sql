@@ -14,8 +14,11 @@ BEGIN
     (SELECT string_agg(quote_literal(v), ',') FROM unnest(vals) v));
 END $$;
 -- +goose StatementEnd
-ALTER TABLE payroll_runs DROP CONSTRAINT payroll_runs_company_id_period_run_type_key;
-CREATE UNIQUE INDEX payroll_runs_company_id_period_run_type_key ON payroll_runs (company_id, period, run_type) WHERE run_type <> 'extra';
+-- 0040 (batal payroll) sudah mengganti constraint unik dengan indeks parsial payroll_runs_active_period_key
+-- yang mengecualikan run batal; gabungkan kedua syarat dalam satu indeks.
+DROP INDEX IF EXISTS payroll_runs_active_period_key;
+ALTER TABLE payroll_runs DROP CONSTRAINT IF EXISTS payroll_runs_company_id_period_run_type_key;
+CREATE UNIQUE INDEX payroll_runs_company_id_period_run_type_key ON payroll_runs (company_id, period, run_type) WHERE run_type <> 'extra' AND status <> 'cancelled';
 
 CREATE TABLE payroll_extra_lines (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -39,7 +42,7 @@ CREATE POLICY tenant ON payroll_extra_lines
 DROP TABLE payroll_extra_lines;
 DELETE FROM payroll_runs WHERE run_type = 'extra';
 DROP INDEX payroll_runs_company_id_period_run_type_key;
-ALTER TABLE payroll_runs ADD CONSTRAINT payroll_runs_company_id_period_run_type_key UNIQUE (company_id, period, run_type);
+CREATE UNIQUE INDEX payroll_runs_active_period_key ON payroll_runs (company_id, period, run_type) WHERE status <> 'cancelled';
 -- +goose StatementBegin
 DO $$
 DECLARE vals text[];

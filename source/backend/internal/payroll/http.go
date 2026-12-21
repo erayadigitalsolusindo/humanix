@@ -70,6 +70,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/honorarium", h.listHonorarium)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/honorarium", h.createHonorarium)
 		r.With(auth.Require("payroll", "edit")).Delete("/api/v1/honorarium/{id}", h.deleteHonorarium)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/honorarium/{id}/pdf", h.honorariumPDF)
+		r.With(auth.Require("payroll", "approve")).Post("/api/v1/honorarium/{id}/post-to-ias", h.honorariumToIAS)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/accounts", h.listPettyCashAccounts)
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts", h.createPettyCashAccount)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/transactions", h.listPettyCashTxns)
@@ -628,4 +630,36 @@ func (h *Handler) deleteHonorarium(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) honorariumPDF(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	data, name, err := h.svc.HonorariumPDF(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	_, _ = w.Write(data)
+}
+
+func (h *Handler) honorariumToIAS(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, ok := idParam(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.PostHonorariumToIAS(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
 }

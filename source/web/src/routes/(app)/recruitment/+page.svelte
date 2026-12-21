@@ -347,13 +347,13 @@
       <div class="md:col-span-2"><label class="label" for="rv-title">Judul lowongan</label><input class="input" id="rv-title" maxlength="150" bind:value={vacForm.title} required /></div>
       <div><label class="label" for="rv-dept">Departemen</label>
         <select class="input" id="rv-dept" bind:value={vacForm.department_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
       <div><label class="label" for="rv-pos">Jabatan</label>
         <select class="input" id="rv-pos" bind:value={vacForm.position_id}>
-          <option value="">—</option>
+          <option value="">Pilih…</option>
           {#each positions as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </div>
@@ -416,7 +416,7 @@
       </div>
       <div class="flex gap-2">
         <select class="input" aria-label="Filter tahap" bind:value={stageFilter} onchange={() => (stageFilter = stageFilter)}>
-          <option value="">Semua tahap</option>
+          <option value="">Semua Tahap</option>
           {#each Object.entries(stageLabels) as [k, v] (k)}<option value={k}>{v}</option>{/each}
         </select>
         {#if canCreate}

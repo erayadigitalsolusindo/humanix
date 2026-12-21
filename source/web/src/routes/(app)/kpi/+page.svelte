@@ -339,7 +339,7 @@
         <div>
           <label class="label" for="ke-emp">Karyawan</label>
           <select class="input" id="ke-emp" bind:value={evalForm.employee_id} disabled={!!evalEditing} required>
-            <option value="">— pilih karyawan —</option>
+            <option value="">Pilih Karyawan…</option>
             {#each employees as e (e.id)}<option value={e.id}>{e.name} ({e.employee_no})</option>{/each}
           </select>
         </div>
