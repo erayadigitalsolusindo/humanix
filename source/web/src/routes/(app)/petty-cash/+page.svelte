@@ -41,9 +41,9 @@
   let txnForm = $state({ account_id: '', type: 'expense', date: localDate(), category: '', description: '', amount: 0 });
   let filterAccount = $state('');
 
-  const canView = $derived(auth.can('payroll', 'view'));
-  const canCreate = $derived(auth.can('payroll', 'create'));
-  const canPost = $derived(auth.can('payroll', 'approve'));
+  const canView = $derived(auth.can('petty_cash', 'view'));
+  const canCreate = $derived(auth.can('petty_cash', 'create'));
+  const canPost = $derived(auth.can('petty_cash', 'approve'));
 
   async function postToIAS(t: Txn) {
     busy = true;

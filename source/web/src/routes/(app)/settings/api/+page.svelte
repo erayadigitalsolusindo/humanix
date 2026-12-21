@@ -34,8 +34,8 @@
   let saving = $state(false);
   let form = $state({ name: '', scopes: ['auth.login'] as string[], ips: '', rate_limit: 120 });
 
-  let canView = $derived(auth.can('settings', 'view'));
-  let canEdit = $derived(auth.can('settings', 'edit'));
+  let canView = $derived(auth.can('api_clients', 'view'));
+  let canEdit = $derived(auth.can('api_clients', 'edit'));
 
   function msg(err: unknown, fallback: string) {
     if (err instanceof ApiError && err.details?.fields) {

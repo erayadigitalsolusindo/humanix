@@ -26,8 +26,8 @@
   let error = $state('');
   let message = $state('');
 
-  const canView = $derived(auth.can('payroll', 'view'));
-  const canEdit = $derived(auth.can('payroll', 'edit'));
+  const canView = $derived(auth.can('tax_withholders', 'view'));
+  const canEdit = $derived(auth.can('tax_withholders', 'edit'));
 
   function fail(err: unknown, fallback: string) {
     error = err instanceof ApiError ? err.message + (err.details?.fields ? ' ' + Object.entries(err.details.fields as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join('; ') : '') : fallback;

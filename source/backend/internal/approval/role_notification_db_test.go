@@ -71,8 +71,8 @@ func TestRoleNotificationDB(t *testing.T) {
 				return err
 			}
 		}
-		// Hanya admin_hr yang boleh approve modul payroll (cuti tidak diberi izin approve).
-		if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, company_id, module, action) VALUES ($1,$2,'payroll','approve')`, roleIDs["admin_hr"], co); err != nil {
+		// Hanya admin_hr yang boleh approve modul overtime (cuti tidak diberi izin approve).
+		if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, company_id, module, action) VALUES ($1,$2,'overtime','approve')`, roleIDs["admin_hr"], co); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, name, account_id) VALUES ($1,'E1','Karyawan',$2) RETURNING id`, co, empAcc).Scan(&empID); err != nil {
@@ -173,7 +173,7 @@ func TestRoleNotificationDB(t *testing.T) {
 	}
 	expect("reqA selesai manager", mgrAcc, 1)
 
-	// Tanpa alur (lembur) → tahap 'permission': hanya pemegang izin payroll:approve.
+	// Tanpa alur (lembur) → tahap 'permission': hanya pemegang izin overtime:approve.
 	if err := run(func(tx pgx.Tx) error { return Start(ctx, tx, co, TypeOvertime, reqB, empID, "Lembur B") }); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestRoleNotificationDB(t *testing.T) {
 
 	// Pengaju yang memegang peran admin_hr tidak diberi tahu pengajuannya sendiri
 	// (tahap peran maupun tahap izin); rekan peran lain tetap diberi tahu.
-	// Baseline: hrEmp menerima reqA (tahap peran admin_hr) dan reqB (tahap izin payroll).
+	// Baseline: hrEmp menerima reqA (tahap peran admin_hr) dan reqB (tahap izin overtime).
 	expect("baseline hrEmp (reqA peran + reqB izin)", hrEmpAcc, 2)
 	if err := run(func(tx pgx.Tx) error { return Start(ctx, tx, co, TypeLeave, reqC, hrEmpID, "Cuti HR") }); err != nil {
 		t.Fatal(err)

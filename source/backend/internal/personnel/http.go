@@ -48,9 +48,9 @@ func (h *Handler) Routes(r chi.Router) {
 		// Field khusus karyawan per perusahaan.
 		r.With(view).Get("/api/v1/employee-fields", h.listFieldDefs)
 		r.With(view).Get("/api/v1/employee-fields/values", h.fieldMatrix)
-		r.With(edit).Post("/api/v1/employee-fields", h.createFieldDef)
-		r.With(edit).Put("/api/v1/employee-fields/{fieldID}", h.updateFieldDef)
-		r.With(edit).Delete("/api/v1/employee-fields/{fieldID}", h.deleteFieldDef)
+		r.With(auth.Require("employee_fields", "create")).Post("/api/v1/employee-fields", h.createFieldDef)
+		r.With(auth.Require("employee_fields", "edit")).Put("/api/v1/employee-fields/{fieldID}", h.updateFieldDef)
+		r.With(auth.Require("employee_fields", "delete")).Delete("/api/v1/employee-fields/{fieldID}", h.deleteFieldDef)
 		r.With(view).Get("/api/v1/employees/{id}/fields", h.employeeFields)
 		r.With(edit).Put("/api/v1/employees/{id}/fields", h.setEmployeeFields)
 		// ESS: dokumen & keluarga milik sendiri (baca saja), cukup login; karyawan dari token.

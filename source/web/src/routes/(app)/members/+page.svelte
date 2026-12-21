@@ -23,6 +23,7 @@
   let roles = $state<Role[]>([]);
   let modules = $state<string[]>([]);
   let actions = $state<string[]>([]);
+  let moduleActions = $state<Record<string, string[]>>({});
   const roleLabel = (n: string) => (n === 'owner' ? 'Administrator' : n);
   // Akun karyawan tanpa email memakai email semu @tanpa-email.invalid.
   const noEmail = (m: Member) => m.email.endsWith('@tanpa-email.invalid');
@@ -128,12 +129,13 @@
     try {
       const [m, r] = await Promise.all([
         api<{ items: Member[] }>('/api/v1/members'),
-        api<{ items: Role[]; modules: string[]; actions: string[] }>('/api/v1/roles')
+        api<{ items: Role[]; modules: string[]; actions: string[]; module_actions: Record<string, string[]> }>('/api/v1/roles')
       ]);
       members = m.items;
       roles = r.items;
       modules = r.modules;
       actions = r.actions;
+      moduleActions = r.module_actions ?? {};
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Gagal memuat data.';
     } finally {
@@ -269,5 +271,5 @@
     </table>
   </div>
 {:else}
-  <RolesEditor bind:roles {modules} {actions} />
+  <RolesEditor bind:roles {modules} {actions} {moduleActions} />
 {/if}

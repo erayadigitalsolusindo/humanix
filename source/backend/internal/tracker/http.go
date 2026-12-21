@@ -33,11 +33,12 @@ func NewHandler(svc *Service, authSvc *auth.Service, emp EmployeeResolver) *Hand
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
+		// Daftar klien dipakai pemilih time tracker (mobile karyawan), jadi cukup attendance:view.
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/clients", h.listClients)
-		r.With(auth.Require("attendance", "edit")).Post("/api/v1/clients", h.createClient)
-		r.With(auth.Require("attendance", "view")).Get("/api/v1/tasks", h.listTasks)
-		r.With(auth.Require("attendance", "edit")).Post("/api/v1/tasks", h.createTask)
-		r.With(auth.Require("attendance", "edit")).Put("/api/v1/tasks/{id}", h.updateTask)
+		r.With(auth.Require("tasks", "edit")).Post("/api/v1/clients", h.createClient)
+		r.With(auth.Require("tasks", "view")).Get("/api/v1/tasks", h.listTasks)
+		r.With(auth.Require("tasks", "edit")).Post("/api/v1/tasks", h.createTask)
+		r.With(auth.Require("tasks", "edit")).Put("/api/v1/tasks/{id}", h.updateTask)
 		// ESS "Tugas saya": cukup login; karyawan dari token.
 		r.Get("/api/mobile/v1/me/tasks", h.myTasks)
 		r.Put("/api/mobile/v1/me/tasks/{id}/status", h.setMyTaskStatus)

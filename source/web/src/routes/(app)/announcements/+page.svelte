@@ -22,7 +22,7 @@
   let error = $state('');
   let editing = $state<string | null>(null);
   let f = $state({ ...empty });
-  const canEdit = $derived(auth.can('settings', 'edit'));
+  const canEdit = $derived(auth.can('announcements', 'edit'));
 
   function errMsg(err: unknown, fallback: string): string {
     if (!(err instanceof ApiError)) return fallback;
@@ -45,7 +45,7 @@
   }
 
   onMount(() => {
-    if (auth.can('settings', 'view')) load();
+    if (auth.can('announcements', 'view')) load();
     else {
       error = 'Anda tidak punya izin melihat pengumuman.';
       loading = false;

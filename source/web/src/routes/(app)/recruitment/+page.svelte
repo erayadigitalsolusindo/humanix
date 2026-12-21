@@ -83,10 +83,10 @@
   let hireFor = $state<Applicant | null>(null);
   let hireForm = $state({ employee_no: '', join_date: today });
 
-  const canView = $derived(auth.can('employees', 'view'));
-  const canCreate = $derived(auth.can('employees', 'create'));
-  const canEdit = $derived(auth.can('employees', 'edit'));
-  const canDelete = $derived(auth.can('employees', 'delete'));
+  const canView = $derived(auth.can('recruitment', 'view'));
+  const canCreate = $derived(auth.can('recruitment', 'create'));
+  const canEdit = $derived(auth.can('recruitment', 'edit'));
+  const canDelete = $derived(auth.can('recruitment', 'delete'));
   const currentVacancy = $derived(vacancies.find((v) => v.id === selected) ?? null);
   const filteredApplicants = $derived(
     stageFilter ? applicants.filter((a) => a.stage === stageFilter) : applicants

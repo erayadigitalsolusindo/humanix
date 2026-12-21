@@ -1,6 +1,9 @@
 package rbac
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDefaultRoles(t *testing.T) {
 	seen := map[string]bool{}
@@ -23,11 +26,19 @@ func TestDefaultRoles(t *testing.T) {
 			dup[p] = true
 		}
 	}
+	for m := range ModuleActions {
+		if !slices.Contains(Modules, m) {
+			t.Fatalf("ModuleActions memuat modul tak dikenal %s", m)
+		}
+	}
+	if Valid(Perm{"reports", "delete"}) || !Valid(Perm{"payroll", "delete"}) {
+		t.Fatal("Valid harus mengikuti aksi per modul")
+	}
 	if !seen["owner"] || !seen["employee"] || !seen["auditor"] {
 		t.Fatal("peran wajib belum lengkap")
 	}
 	owner := DefaultRoles[0]
-	if len(owner.Perms) != len(Modules)*len(Actions) {
+	if len(owner.Perms) != len(allPerms()) {
 		t.Fatalf("owner harus punya semua izin, dapat %d", len(owner.Perms))
 	}
 }

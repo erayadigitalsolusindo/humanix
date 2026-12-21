@@ -36,15 +36,15 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/employees/{id}/salary", h.getSalary)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/employees/{id}/salary", h.setSalary)
 		// Lembur
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/overtime-requests", h.listOvertime)
-		r.With(auth.Require("payroll", "create")).Post("/api/v1/overtime-requests", h.createOvertime)
-		// Izin approve/reject lembur & reimbursement dicek di service: penyetuju tahap alur, atau payroll:approve bila tanpa alur.
+		r.With(auth.Require("overtime", "view")).Get("/api/v1/overtime-requests", h.listOvertime)
+		r.With(auth.Require("overtime", "create")).Post("/api/v1/overtime-requests", h.createOvertime)
+		// Izin approve/reject lembur & reimbursement dicek di service: penyetuju tahap alur, atau overtime:/reimbursements:approve bila tanpa alur.
 		r.Post("/api/v1/overtime-requests/{id}/approve", h.reviewOvertime(true))
 		r.Post("/api/v1/overtime-requests/{id}/reject", h.reviewOvertime(false))
 		// Kasbon
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/cash-advances", h.listAdvances)
-		r.With(auth.Require("payroll", "create")).Post("/api/v1/cash-advances", h.createAdvance)
-		// Kasbon ESS: izin dicek di service (penyetuju tahap, atau payroll:approve bila tanpa alur).
+		r.With(auth.Require("cash_advances", "view")).Get("/api/v1/cash-advances", h.listAdvances)
+		r.With(auth.Require("cash_advances", "create")).Post("/api/v1/cash-advances", h.createAdvance)
+		// Kasbon ESS: izin dicek di service (penyetuju tahap, atau cash_advances:approve bila tanpa alur).
 		r.Post("/api/v1/cash-advances/{id}/approve", h.reviewAdvance(true))
 		r.Post("/api/v1/cash-advances/{id}/reject", h.reviewAdvance(false))
 		// Run payroll
@@ -53,10 +53,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}", h.getRun)
 		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-runs/{id}/calculate", h.calculate)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}/extra-lines", h.listExtraLines)
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/tax-withholders", h.listWithholders)
-		r.With(auth.Require("payroll", "edit")).Post("/api/v1/tax-withholders", h.saveWithholder)
-		r.With(auth.Require("payroll", "edit")).Put("/api/v1/tax-withholders/{id}", h.saveWithholder)
-		r.With(auth.Require("payroll", "edit")).Delete("/api/v1/tax-withholders/{id}", h.deleteWithholder)
+		r.With(auth.Require("tax_withholders", "view")).Get("/api/v1/tax-withholders", h.listWithholders)
+		r.With(auth.Require("tax_withholders", "edit")).Post("/api/v1/tax-withholders", h.saveWithholder)
+		r.With(auth.Require("tax_withholders", "edit")).Put("/api/v1/tax-withholders/{id}", h.saveWithholder)
+		r.With(auth.Require("tax_withholders", "edit")).Delete("/api/v1/tax-withholders/{id}", h.deleteWithholder)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/payroll-runs/{id}/extra-lines", h.setExtraLines)
 		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-runs/{id}/leave-encashment", h.leaveEncashment)
 		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-runs/{id}/finalize", h.finalize)
@@ -72,14 +72,14 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "edit")).Delete("/api/v1/honorarium/{id}", h.deleteHonorarium)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/honorarium/{id}/pdf", h.honorariumPDF)
 		r.With(auth.Require("payroll", "approve")).Post("/api/v1/honorarium/{id}/post-to-ias", h.honorariumToIAS)
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/accounts", h.listPettyCashAccounts)
-		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts", h.createPettyCashAccount)
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/petty-cash/transactions", h.listPettyCashTxns)
-		r.With(auth.Require("payroll", "create")).Post("/api/v1/petty-cash/accounts/{id}/transactions", h.createPettyCashTxn)
-		r.With(auth.Require("payroll", "approve")).Post("/api/v1/petty-cash/transactions/{id}/post-to-ias", h.pettyCashToIAS)
+		r.With(auth.Require("petty_cash", "view")).Get("/api/v1/petty-cash/accounts", h.listPettyCashAccounts)
+		r.With(auth.Require("petty_cash", "create")).Post("/api/v1/petty-cash/accounts", h.createPettyCashAccount)
+		r.With(auth.Require("petty_cash", "view")).Get("/api/v1/petty-cash/transactions", h.listPettyCashTxns)
+		r.With(auth.Require("petty_cash", "create")).Post("/api/v1/petty-cash/accounts/{id}/transactions", h.createPettyCashTxn)
+		r.With(auth.Require("petty_cash", "approve")).Post("/api/v1/petty-cash/transactions/{id}/post-to-ias", h.pettyCashToIAS)
 		// Mapping akun IAS
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/integration/ias/mapping", h.getMapping)
-		r.With(auth.Require("payroll", "edit")).Put("/api/v1/integration/ias/mapping", h.setMapping)
+		r.With(auth.Require("ias", "view")).Get("/api/v1/integration/ias/mapping", h.getMapping)
+		r.With(auth.Require("ias", "edit")).Put("/api/v1/integration/ias/mapping", h.setMapping)
 		// Parameter iuran BPJS
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll/bpjs-settings", h.getBPJSSettings)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/payroll/bpjs-settings", h.setBPJSSettings)
@@ -93,8 +93,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/api/mobile/v1/me/payslips/{id}", h.payslip(true))
 		r.Get("/api/mobile/v1/me/payslips/{id}/pdf", h.payslipPDF(true))
 		// Reimbursement (web)
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/reimbursements", h.listReimbursements)
-		r.With(auth.Require("payroll", "create")).Post("/api/v1/reimbursements", h.createReimbursement)
+		r.With(auth.Require("reimbursements", "view")).Get("/api/v1/reimbursements", h.listReimbursements)
+		r.With(auth.Require("reimbursements", "create")).Post("/api/v1/reimbursements", h.createReimbursement)
 		r.Get("/api/v1/reimbursements/{id}/attachments", h.reimbursementAttachments)
 		r.Post("/api/v1/reimbursements/{id}/approve", h.reviewReimbursement(true))
 		r.Post("/api/v1/reimbursements/{id}/reject", h.reviewReimbursement(false))
@@ -114,12 +114,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/api/mobile/v1/me/a1", h.myA1)
 		r.Get("/api/mobile/v1/me/a1/{year}/pdf", h.myA1PDF)
 		// Laporan payroll + ekspor CSV
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-reports/{report}", h.report)
+		r.With(auth.Require("reports", "view")).Get("/api/v1/payroll-reports/{report}", h.report)
 		// Bukti potong 1721-A1
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-a1", h.listA1)
-		r.With(auth.Require("payroll", "approve")).Post("/api/v1/payroll-a1/issue", h.issueA1)
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-a1/pdf", h.a1PDF)
-		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-a1/csv", h.a1CSV)
+		r.With(auth.Require("reports", "view")).Get("/api/v1/payroll-a1", h.listA1)
+		r.With(auth.Require("reports", "approve")).Post("/api/v1/payroll-a1/issue", h.issueA1)
+		r.With(auth.Require("reports", "view")).Get("/api/v1/payroll-a1/pdf", h.a1PDF)
+		r.With(auth.Require("reports", "view")).Get("/api/v1/payroll-a1/csv", h.a1CSV)
 	})
 }
 
@@ -276,7 +276,7 @@ func (h *Handler) reviewOvertime(approve bool) http.HandlerFunc {
 			httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id lembur tidak valid.", nil)
 			return
 		}
-		item, err := h.svc.ReviewOvertime(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "payroll"), approve)
+		item, err := h.svc.ReviewOvertime(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "overtime"), approve)
 		if err != nil {
 			writeErr(w, err)
 			return

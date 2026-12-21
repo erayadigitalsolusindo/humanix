@@ -3,30 +3,53 @@
   import { auth } from '#lib/auth.svelte';
 
   type Role = { id: string; name: string; is_system: boolean; permissions: string[] };
-  let { roles = $bindable(), modules, actions }: { roles: Role[]; modules: string[]; actions: string[] } = $props();
+  let {
+    roles = $bindable(),
+    modules,
+    actions,
+    moduleActions = {}
+  }: { roles: Role[]; modules: string[]; actions: string[]; moduleActions?: Record<string, string[]> } = $props();
 
-  const moduleLabels: Record<string, string> = {
-    organization: 'Organisasi (cabang, departemen, tim, shift)',
-    employees: 'Karyawan, aset, KPI, rekrutmen',
-    attendance: 'Presensi & tracking',
-    leave: 'Cuti & izin',
-    payroll: 'Payroll, kas kecil, laporan',
-    members: 'Anggota & peran',
-    settings: 'Pengaturan & integrasi',
-    audit: 'Log aktivitas',
-    web: 'Akses aplikasi web',
-    mobile: 'Akses aplikasi mobile'
+  // Satu baris = satu menu. Label pendek dipakai di lencana daftar peran.
+  const moduleInfo: Record<string, [string, string]> = {
+    organization: ['Organisasi (cabang, departemen, jabatan, tim, shift, lokasi)', 'Organisasi'],
+    employees: ['Karyawan (data, kontrak, dokumen, keluarga, akun login)', 'Karyawan'],
+    employee_fields: ['Field karyawan (definisi field khusus)', 'Field karyawan'],
+    assets: ['Inventaris aset', 'Aset'],
+    kpi: ['KPI / penilaian kinerja', 'KPI'],
+    recruitment: ['Rekrutmen (lowongan & pelamar)', 'Rekrutmen'],
+    attendance: ['Rekap kehadiran, koreksi presensi, absen mobile', 'Presensi'],
+    tracking: ['Live tracking (peta, rute, laporan, insentif)', 'Tracking'],
+    tasks: ['Klien & tugas', 'Tugas'],
+    leave: ['Cuti & izin', 'Cuti'],
+    payroll: ['Payroll (run, gaji, komponen, BPJS, slip, honorarium)', 'Payroll'],
+    overtime: ['Lembur (tab Lembur di Payroll)', 'Lembur'],
+    cash_advances: ['Kasbon (tab Kasbon di Payroll)', 'Kasbon'],
+    reimbursements: ['Reimbursement (di halaman Laporan Payroll)', 'Reimbursement'],
+    petty_cash: ['Kas kecil', 'Kas kecil'],
+    reports: ['Laporan payroll & bukti potong 1721-A1', 'Laporan'],
+    tax_withholders: ['NPWP pemotong', 'NPWP pemotong'],
+    announcements: ['Pengumuman', 'Pengumuman'],
+    members: ['Anggota & peran', 'Anggota'],
+    settings: ['Alur persetujuan & delegasi', 'Alur persetujuan'],
+    ias: ['Integrasi IAS (koneksi & mapping akun jurnal)', 'IAS'],
+    api_clients: ['REST API (kredensial klien)', 'REST API'],
+    audit: ['Log aktivitas', 'Log'],
+    web: ['Akses aplikasi web', 'Web'],
+    mobile: ['Akses aplikasi mobile', 'Mobile']
   };
   const actionLabels: Record<string, string> = { view: 'Lihat', create: 'Tambah', edit: 'Ubah', delete: 'Hapus', approve: 'Setujui' };
   const channels = ['web', 'mobile'];
-  const moduleShort: Record<string, string> = {
-    organization: 'Organisasi', employees: 'Karyawan', attendance: 'Presensi', leave: 'Cuti', payroll: 'Payroll',
-    members: 'Anggota', settings: 'Pengaturan', audit: 'Log', web: 'Web', mobile: 'Mobile'
+  const actionsOf = (m: string) => moduleActions[m] ?? actions;
+  const allowed = (p: string) => {
+    const [m, a] = p.split(':');
+    return modules.includes(m) && actionsOf(m).includes(a);
   };
   function permLabel(p: string): string {
     const [m, a] = p.split(':');
-    if (channels.includes(m)) return `Akses ${moduleShort[m]}`;
-    return `${moduleShort[m] ?? m}: ${actionLabels[a] ?? a}`;
+    const short = moduleInfo[m]?.[1] ?? m;
+    if (channels.includes(m)) return `Akses ${short}`;
+    return `${short}: ${actionLabels[a] ?? a}`;
   }
 
   let showForm = $state(false);
@@ -63,7 +86,8 @@
     busy = true;
     error = '';
     try {
-      const body = JSON.stringify({ name, permissions: [...perms] });
+      // Izin lama di luar katalog (mis. aksi yang tidak berlaku) dibuang agar validasi server lolos.
+      const body = JSON.stringify({ name, permissions: [...perms].filter(allowed) });
       if (editing) {
         const res = await api<Role>(`/api/v1/roles/${editing.id}`, { method: 'PUT', body });
         roles = roles.map((r) => (r.id === res.id ? { ...r, permissions: res.permissions } : r));
@@ -122,13 +146,13 @@
         <tbody>
           {#each modules as m (m)}
             <tr>
-              <td class="font-medium !whitespace-normal">{moduleLabels[m] ?? m}</td>
+              <td class="font-medium !whitespace-normal">{moduleInfo[m]?.[0] ?? m}</td>
               {#each actions as a (a)}
                 <td class="!px-2 text-center">
-                  {#if !channels.includes(m) || a === 'view'}
+                  {#if actionsOf(m).includes(a)}
                     <input
                       type="checkbox"
-                      aria-label="{moduleLabels[m] ?? m} {actionLabels[a] ?? a}"
+                      aria-label="{moduleInfo[m]?.[0] ?? m} {actionLabels[a] ?? a}"
                       checked={perms.has(`${m}:${a}`)}
                       onchange={() => toggle(`${m}:${a}`)}
                     />
@@ -167,7 +191,7 @@
         {#if r.name === 'owner'}
           <span class="text-sm text-muted">Administrator selalu punya semua izin, termasuk akses web dan mobile.</span>
         {:else}
-          {#each r.permissions as p (p)}
+          {#each r.permissions.filter(allowed) as p (p)}
             <span class="badge badge-primary" title={p}>{permLabel(p)}</span>
           {:else}
             <span class="text-sm text-muted">Tidak ada izin.</span>

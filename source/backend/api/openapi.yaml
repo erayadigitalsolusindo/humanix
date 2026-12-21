@@ -194,7 +194,7 @@ paths:
         "201": { description: Perusahaan dibuat }
         "400": { $ref: "#/components/responses/Error" }
   /api/v1/roles:
-    post: { summary: "Buat peran dinamis {name 2–50, permissions: ['modul:aksi']}; modul katalog + web/mobile (izin kanal, aksi view); nama ganda 409 HR-DIR-010; izin yang tidak dimiliki pembuat 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Buat peran dinamis {name 2–50, permissions: ['modul:aksi']}; modul katalog per menu, aksi harus termasuk module_actions modul itu (GET /api/v1/roles memuat modules, actions, module_actions; modul tanpa entri = semua aksi); nama ganda 409 HR-DIR-010; izin yang tidak dimiliki pembuat 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
     get:
       summary: "Daftar peran + izin perusahaan aktif, plus katalog {modules, actions} (izin members:view). owner = Administrator, selalu semua izin"
       security: [{ bearerAuth: [] }]
@@ -563,14 +563,14 @@ paths:
     get: { summary: "Daftar pengajuan lembur (payroll:view), filter ?status=", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Ajukan lembur (payroll:create); upah dihitung saat disetujui (jam pertama 1,5x, berikutnya 2x, upah sejam = gaji pokok/173)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat (pending) } } }
   /api/v1/overtime-requests/{id}/approve:
-    post: { summary: "Setujui lembur dan hitung upah (payroll:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui }, "409": { description: Sudah diproses } } }
+    post: { summary: "Setujui lembur dan hitung upah (overtime:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui }, "409": { description: Sudah diproses } } }
   /api/v1/overtime-requests/{id}/reject:
-    post: { summary: "Tolak lembur (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Ditolak } } }
+    post: { summary: "Tolak lembur (overtime:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Ditolak } } }
   /api/v1/cash-advances:
     get: { summary: "Daftar kasbon karyawan (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Catat kasbon baru (payroll:create), langsung active; cicilan dipotong otomatis saat payroll difinalisasi", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/cash-advances/{id}/approve:
-    post: { summary: "Setujui kasbon pending (ajuan ESS) → active. Izin: penyetuju tahap aktif, atau payroll:approve bila tanpa alur. Body opsional {note}. 403 HR-APR-003/004, 409 HR-PAY-004 bukan pending.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Setujui kasbon pending (ajuan ESS) → active. Izin: penyetuju tahap aktif, atau cash_advances:approve bila tanpa alur. Body opsional {note}. 403 HR-APR-003/004, 409 HR-PAY-004 bukan pending.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/cash-advances/{id}/reject:
     post: { summary: "Tolak kasbon pending → rejected (tidak dipotong). Body opsional {note}.", security: [{ bearerAuth: [] }], responses: { "200": { description: CashAdvance }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/payroll-runs:
@@ -638,11 +638,11 @@ paths:
     get: { summary: "Daftar reimbursement (?status=pending|approved|rejected) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Catat reimbursement (payroll:create; tanpa employee_id = karyawan sendiri). Body boleh berisi attachments: data URL gambar nota, maks 5, tiap foto maks 700 KB (body maks 4 MB). Respons memuat attachment_count.", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/reimbursements/{id}/attachments:
-    get: { summary: "Foto nota reimbursement {items: [data URL]}. Boleh untuk payroll:view, pengaju sendiri, atau penyetuju tahap mana pun (termasuk tahap 'permission' bagi pemegang payroll:approve).", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
+    get: { summary: "Foto nota reimbursement {items: [data URL]}. Boleh untuk reimbursements:view, pengaju sendiri, atau penyetuju tahap mana pun (termasuk tahap 'permission' bagi pemegang payroll:approve).", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/reimbursements/{id}/approve:
-    post: { summary: "Setujui reimbursement pending (payroll:approve bila tanpa alur); masuk payroll berikutnya. Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Setujui reimbursement pending (reimbursements:approve bila tanpa alur); masuk payroll berikutnya. Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/reimbursements/{id}/reject:
-    post: { summary: "Tolak reimbursement pending (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
+    post: { summary: "Tolak reimbursement pending (reimbursements:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "409": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/reimbursements:
     get: { summary: "Reimbursement milik karyawan yang login (ESS)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Ajukan reimbursement untuk diri sendiri (ESS); attachments = foto nota (lihat POST /api/v1/reimbursements)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
@@ -821,7 +821,7 @@ paths:
   /api/v1/payroll-a1:
     get: { summary: "Daftar bukti potong 1721-A1 setahun (?year=YYYY); nomor kosong bila belum diterbitkan (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-a1/issue:
-    post: { summary: "Terbitkan nomor A1/<tahun>/<urut> untuk karyawan yang belum punya (payroll:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Terbitkan nomor A1/<tahun>/<urut> untuk karyawan yang belum punya (reports:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
   /api/v1/payroll-a1/csv:
     get: { summary: "Ekspor 1721-A1 setahun (?year=YYYY&format=csv|xlsx, default csv); kolom terakhir npwp_pemotong, nama_pemotong (HR-PR-19) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Berkas CSV atau Excel } } }
   /api/v1/payroll-a1/pdf:
@@ -927,7 +927,7 @@ paths:
   /api/mobile/v1/me/notifications/{id}/read:
     post: { summary: "Tandai satu notifikasi mobile sebagai terbaca", security: [{ bearerAuth: [] }], responses: { "204": { description: "Ditandai" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/approvals/inbox:
-    get: { summary: "Tahap approval aktif yang boleh diputus akun ini (langsung, per peran, lewat delegasi hari ini, atau tahap 'permission' = pengajuan tanpa alur bagi pemegang izin approve modulnya: leave→leave, attendance_correction→attendance, overtime/reimbursement→payroll). Putuskan lewat endpoint approve/reject modul masing-masing", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{request_type, request_id, employee_id, employee_name, summary, step_no, total_steps, created_at}]}" } } }
+    get: { summary: "Tahap approval aktif yang boleh diputus akun ini (langsung, per peran, lewat delegasi hari ini, atau tahap 'permission' = pengajuan tanpa alur bagi pemegang izin approve modulnya: leave→leave, attendance_correction→attendance, overtime→overtime, reimbursement→reimbursements, cash_advance→cash_advances). Putuskan lewat endpoint approve/reject modul masing-masing", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{request_type, request_id, employee_id, employee_name, summary, step_no, total_steps, created_at}]}" } } }
   /api/v1/approvals/accounts:
     get: { summary: "Anggota perusahaan aktif (id, name) untuk memilih penerima delegasi; tanpa izin khusus", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{id, name}]}" } } }
   /api/v1/approvals/{type}/{id}:

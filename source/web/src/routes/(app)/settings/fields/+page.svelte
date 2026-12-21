@@ -33,7 +33,9 @@
   let message = $state('');
 
   const canView = $derived(auth.can('employees', 'view'));
-  const canEdit = $derived(auth.can('employees', 'edit'));
+  const canCreate = $derived(auth.can('employee_fields', 'create'));
+  const canEdit = $derived(auth.can('employee_fields', 'edit'));
+  const canDelete = $derived(auth.can('employee_fields', 'delete'));
 
   function fail(err: unknown, fallback: string) {
     error =
@@ -125,7 +127,7 @@
 {:else}
   {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
   {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
-  {#if canEdit}
+  {#if editing ? canEdit : canCreate}
     <form class="card card-pad mt-5 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); save(); }}>
       <p class="card-title md:col-span-3">{editing ? 'Ubah field' : 'Tambah field'}</p>
       <div>
@@ -173,10 +175,8 @@
             <td>{f.required ? 'Ya' : '—'}</td>
             <td>{#if f.active}<span class="badge badge-primary">Aktif</span>{:else}<span class="badge">Nonaktif</span>{/if}</td>
             <td class="whitespace-nowrap">
-              {#if canEdit}
-                <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => edit(f)}>Ubah</button>
-                <button class="btn btn-ghost px-2 py-1 text-xs text-danger" onclick={() => remove(f)}>Hapus</button>
-              {/if}
+              {#if canEdit}<button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => edit(f)}>Ubah</button>{/if}
+              {#if canDelete}<button class="btn btn-ghost px-2 py-1 text-xs text-danger" onclick={() => remove(f)}>Hapus</button>{/if}
             </td>
           </tr>
         {:else}

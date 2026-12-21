@@ -6,10 +6,47 @@ package rbac
 import "slices"
 
 var (
-	// web & mobile = izin kanal (hanya aksi view yang dipakai): boleh masuk aplikasi web / mobile.
-	Modules = []string{"organization", "employees", "attendance", "leave", "payroll", "members", "settings", "audit", "web", "mobile"}
+	// Satu modul ≈ satu menu, supaya izin bisa diatur rinci per menu.
+	// web & mobile = izin kanal: boleh masuk aplikasi web / mobile.
+	Modules = []string{
+		"organization", "employees", "employee_fields", "assets", "kpi", "recruitment",
+		"attendance", "tracking", "tasks", "leave",
+		"payroll", "overtime", "cash_advances", "reimbursements", "petty_cash", "reports", "tax_withholders",
+		"announcements", "members", "settings", "ias", "api_clients", "audit", "web", "mobile",
+	}
 	Actions = []string{"view", "create", "edit", "delete", "approve"}
+
+	// ModuleActions = aksi yang bermakna per modul (yang dicek route). Modul inti tetap semua aksi.
+	ModuleActions = map[string][]string{
+		"employee_fields": {"create", "edit", "delete"},
+		"assets":          {"view", "create", "edit", "delete"},
+		"kpi":             {"view", "edit", "delete"},
+		"recruitment":     {"view", "create", "edit", "delete"},
+		"tracking":        {"view", "edit", "approve"},
+		"tasks":           {"view", "edit"},
+		"overtime":        {"view", "create", "approve"},
+		"cash_advances":   {"view", "create", "approve"},
+		"reimbursements":  {"view", "create", "approve"},
+		"petty_cash":      {"view", "create", "approve"},
+		"reports":         {"view", "approve"},
+		"tax_withholders": {"view", "edit"},
+		"announcements":   {"view", "edit"},
+		"settings":        {"view", "edit"},
+		"ias":             {"view", "edit"},
+		"api_clients":     {"view", "edit"},
+		"audit":           {"view"},
+		"web":             {"view"},
+		"mobile":          {"view"},
+	}
 )
+
+// ActionsOf mengembalikan aksi yang berlaku untuk modul.
+func ActionsOf(module string) []string {
+	if a, ok := ModuleActions[module]; ok {
+		return a
+	}
+	return Actions
+}
 
 // Perm adalah satu izin: modul + aksi, mis. payroll:create.
 type Perm struct {
@@ -21,7 +58,7 @@ func (p Perm) String() string { return p.Module + ":" + p.Action }
 
 // Valid benar bila modul dan aksi ada di katalog.
 func Valid(p Perm) bool {
-	return slices.Contains(Modules, p.Module) && slices.Contains(Actions, p.Action)
+	return slices.Contains(Modules, p.Module) && slices.Contains(ActionsOf(p.Module), p.Action)
 }
 
 // Role adalah peran bawaan beserta izinnya.
@@ -38,21 +75,41 @@ var DefaultRoles = []Role{
 	{"admin_hr", append([]Perm{
 		{"organization", "view"}, {"organization", "edit"},
 		{"employees", "view"}, {"employees", "create"}, {"employees", "edit"}, {"employees", "delete"},
+		{"employee_fields", "create"}, {"employee_fields", "edit"}, {"employee_fields", "delete"},
+		{"assets", "view"}, {"assets", "create"}, {"assets", "edit"}, {"assets", "delete"},
+		{"kpi", "view"}, {"kpi", "edit"}, {"kpi", "delete"},
+		{"recruitment", "view"}, {"recruitment", "create"}, {"recruitment", "edit"}, {"recruitment", "delete"},
 		{"attendance", "view"}, {"attendance", "edit"}, {"attendance", "approve"},
+		{"tracking", "view"}, {"tracking", "edit"}, {"tracking", "approve"},
+		{"tasks", "view"}, {"tasks", "edit"},
 		{"leave", "view"}, {"leave", "edit"}, {"leave", "approve"},
 		{"payroll", "view"}, {"payroll", "create"}, {"payroll", "edit"}, {"payroll", "approve"},
+		{"overtime", "view"}, {"overtime", "create"}, {"overtime", "approve"},
+		{"cash_advances", "view"}, {"cash_advances", "create"}, {"cash_advances", "approve"},
+		{"reimbursements", "view"}, {"reimbursements", "create"}, {"reimbursements", "approve"},
+		{"petty_cash", "view"}, {"petty_cash", "create"}, {"petty_cash", "approve"},
+		{"reports", "view"}, {"reports", "approve"},
+		{"tax_withholders", "view"}, {"tax_withholders", "edit"},
 		{"members", "view"}, {"members", "create"}, {"members", "edit"},
+		{"announcements", "view"}, {"announcements", "edit"},
 		{"settings", "view"}, {"settings", "edit"},
+		{"ias", "view"}, {"ias", "edit"},
+		{"api_clients", "view"}, {"api_clients", "edit"},
 		{"audit", "view"},
 	}, webMobile...)},
 	{"payroll_staff", append([]Perm{
 		{"employees", "view"}, {"attendance", "view"}, {"leave", "view"},
 		{"payroll", "view"}, {"payroll", "create"}, {"payroll", "edit"},
-		{"settings", "view"},
+		{"overtime", "view"}, {"overtime", "create"}, {"cash_advances", "view"}, {"cash_advances", "create"},
+		{"reimbursements", "view"}, {"reimbursements", "create"},
+		{"petty_cash", "view"}, {"petty_cash", "create"}, {"reports", "view"},
+		{"tax_withholders", "view"}, {"tax_withholders", "edit"},
+		{"settings", "view"}, {"announcements", "view"}, {"ias", "view"}, {"api_clients", "view"},
 	}, webMobile...)},
 	{"manager", append([]Perm{
 		{"employees", "view"},
 		{"attendance", "view"}, {"attendance", "approve"},
+		{"tracking", "view"}, {"tracking", "approve"}, {"tasks", "view"},
 		{"leave", "view"}, {"leave", "approve"},
 	}, webMobile...)},
 	{"employee", []Perm{
@@ -61,9 +118,12 @@ var DefaultRoles = []Role{
 		{"mobile", "view"},
 	}},
 	{"auditor", append([]Perm{
-		{"organization", "view"}, {"employees", "view"}, {"attendance", "view"},
-		{"leave", "view"}, {"payroll", "view"}, {"members", "view"},
-		{"settings", "view"}, {"audit", "view"},
+		{"organization", "view"}, {"employees", "view"}, {"assets", "view"}, {"kpi", "view"},
+		{"recruitment", "view"}, {"attendance", "view"}, {"tracking", "view"}, {"tasks", "view"},
+		{"leave", "view"}, {"payroll", "view"}, {"overtime", "view"}, {"cash_advances", "view"},
+		{"reimbursements", "view"}, {"petty_cash", "view"}, {"reports", "view"},
+		{"tax_withholders", "view"}, {"members", "view"}, {"announcements", "view"},
+		{"settings", "view"}, {"ias", "view"}, {"api_clients", "view"}, {"audit", "view"},
 	}, webMobile...)},
 }
 
@@ -71,9 +131,9 @@ var DefaultRoles = []Role{
 func All() []Perm { return allPerms() }
 
 func allPerms() []Perm {
-	out := make([]Perm, 0, len(Modules)*len(Actions))
+	var out []Perm
 	for _, m := range Modules {
-		for _, a := range Actions {
+		for _, a := range ActionsOf(m) {
 			out = append(out, Perm{Module: m, Action: a})
 		}
 	}

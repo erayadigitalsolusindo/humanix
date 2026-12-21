@@ -25,15 +25,15 @@ func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/recruitment/vacancies", h.listVacancies)
-		r.With(auth.Require("employees", "create")).Post("/api/v1/recruitment/vacancies", h.createVacancy)
-		r.With(auth.Require("employees", "edit")).Put("/api/v1/recruitment/vacancies/{id}", h.updateVacancy)
-		r.With(auth.Require("employees", "delete")).Delete("/api/v1/recruitment/vacancies/{id}", h.deleteVacancy)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/recruitment/applicants", h.listApplicants)
-		r.With(auth.Require("employees", "create")).Post("/api/v1/recruitment/applicants", h.createApplicant)
-		r.With(auth.Require("employees", "edit")).Put("/api/v1/recruitment/applicants/{id}", h.updateApplicant)
-		r.With(auth.Require("employees", "delete")).Delete("/api/v1/recruitment/applicants/{id}", h.deleteApplicant)
-		r.With(auth.Require("employees", "create")).Post("/api/v1/recruitment/applicants/{id}/hire", h.hire)
+		r.With(auth.Require("recruitment", "view")).Get("/api/v1/recruitment/vacancies", h.listVacancies)
+		r.With(auth.Require("recruitment", "create")).Post("/api/v1/recruitment/vacancies", h.createVacancy)
+		r.With(auth.Require("recruitment", "edit")).Put("/api/v1/recruitment/vacancies/{id}", h.updateVacancy)
+		r.With(auth.Require("recruitment", "delete")).Delete("/api/v1/recruitment/vacancies/{id}", h.deleteVacancy)
+		r.With(auth.Require("recruitment", "view")).Get("/api/v1/recruitment/applicants", h.listApplicants)
+		r.With(auth.Require("recruitment", "create")).Post("/api/v1/recruitment/applicants", h.createApplicant)
+		r.With(auth.Require("recruitment", "edit")).Put("/api/v1/recruitment/applicants/{id}", h.updateApplicant)
+		r.With(auth.Require("recruitment", "delete")).Delete("/api/v1/recruitment/applicants/{id}", h.deleteApplicant)
+		r.With(auth.Require("recruitment", "create")).Post("/api/v1/recruitment/applicants/{id}/hire", h.hire)
 	})
 }
 

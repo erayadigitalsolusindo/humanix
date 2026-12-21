@@ -83,9 +83,9 @@
 
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  const canView = $derived(auth.can('attendance', 'view'));
-  const canApprove = $derived(auth.can('attendance', 'approve'));
-  const canEdit = $derived(auth.can('attendance', 'edit'));
+  const canView = $derived(auth.can('tracking', 'view'));
+  const canApprove = $derived(auth.can('tracking', 'approve'));
+  const canEdit = $derived(auth.can('tracking', 'edit'));
 
   const selectedLive = $derived(live.find((x) => x.session_id === selectedSession) ?? live[0] ?? null);
   const mapUrl = $derived(

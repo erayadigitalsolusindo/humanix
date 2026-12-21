@@ -22,15 +22,15 @@ func NewHandler(client *Client, store *Store, authSvc *auth.Service) *Handler {
 }
 
 func (h *Handler) Routes(r chi.Router) {
-	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
+	r.With(h.auth.Authenticate, auth.Require("ias", "view")).
 		Get("/api/v1/integration/ias", h.status)
-	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).
+	r.With(h.auth.Authenticate, auth.Require("ias", "edit")).
 		Put("/api/v1/integration/ias", h.save)
-	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).
+	r.With(h.auth.Authenticate, auth.Require("ias", "edit")).
 		Delete("/api/v1/integration/ias", h.remove)
-	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
+	r.With(h.auth.Authenticate, auth.Require("ias", "view")).
 		Get("/api/v1/integration/ias/test", h.test)
-	r.With(h.auth.Authenticate, auth.Require("settings", "view")).
+	r.With(h.auth.Authenticate, auth.Require("ias", "view")).
 		Get("/api/v1/integration/ias/accounts", h.accounts)
 }
 

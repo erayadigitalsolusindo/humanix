@@ -25,15 +25,15 @@ func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/kpi/indicators", h.listIndicators)
-		r.With(auth.Require("employees", "edit")).Post("/api/v1/kpi/indicators", h.createIndicator)
-		r.With(auth.Require("employees", "edit")).Put("/api/v1/kpi/indicators/{id}", h.updateIndicator)
-		r.With(auth.Require("employees", "delete")).Delete("/api/v1/kpi/indicators/{id}", h.deleteIndicator)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/kpi/evaluations", h.listEvaluations)
-		r.With(auth.Require("employees", "edit")).Post("/api/v1/kpi/evaluations", h.createEvaluation)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/kpi/evaluations/{id}", h.getEvaluation)
-		r.With(auth.Require("employees", "edit")).Put("/api/v1/kpi/evaluations/{id}", h.updateEvaluation)
-		r.With(auth.Require("employees", "delete")).Delete("/api/v1/kpi/evaluations/{id}", h.deleteEvaluation)
+		r.With(auth.Require("kpi", "view")).Get("/api/v1/kpi/indicators", h.listIndicators)
+		r.With(auth.Require("kpi", "edit")).Post("/api/v1/kpi/indicators", h.createIndicator)
+		r.With(auth.Require("kpi", "edit")).Put("/api/v1/kpi/indicators/{id}", h.updateIndicator)
+		r.With(auth.Require("kpi", "delete")).Delete("/api/v1/kpi/indicators/{id}", h.deleteIndicator)
+		r.With(auth.Require("kpi", "view")).Get("/api/v1/kpi/evaluations", h.listEvaluations)
+		r.With(auth.Require("kpi", "edit")).Post("/api/v1/kpi/evaluations", h.createEvaluation)
+		r.With(auth.Require("kpi", "view")).Get("/api/v1/kpi/evaluations/{id}", h.getEvaluation)
+		r.With(auth.Require("kpi", "edit")).Put("/api/v1/kpi/evaluations/{id}", h.updateEvaluation)
+		r.With(auth.Require("kpi", "delete")).Delete("/api/v1/kpi/evaluations/{id}", h.deleteEvaluation)
 	})
 }
 

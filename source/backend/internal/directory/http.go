@@ -76,7 +76,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": roles, "modules": rbac.Modules, "actions": rbac.Actions})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": roles, "modules": rbac.Modules, "actions": rbac.Actions, "module_actions": rbac.ModuleActions})
 }
 
 func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {

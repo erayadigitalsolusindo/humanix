@@ -25,10 +25,10 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.Get("/api/mobile/v1/me/announcements", h.list(true))
-		r.With(auth.Require("settings", "view")).Get("/api/v1/announcements", h.list(false))
-		r.With(auth.Require("settings", "edit")).Post("/api/v1/announcements", h.create)
-		r.With(auth.Require("settings", "edit")).Put("/api/v1/announcements/{id}", h.update)
-		r.With(auth.Require("settings", "edit")).Delete("/api/v1/announcements/{id}", h.delete)
+		r.With(auth.Require("announcements", "view")).Get("/api/v1/announcements", h.list(false))
+		r.With(auth.Require("announcements", "edit")).Post("/api/v1/announcements", h.create)
+		r.With(auth.Require("announcements", "edit")).Put("/api/v1/announcements/{id}", h.update)
+		r.With(auth.Require("announcements", "edit")).Delete("/api/v1/announcements/{id}", h.delete)
 	})
 }
 

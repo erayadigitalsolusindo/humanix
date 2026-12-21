@@ -50,9 +50,9 @@
   let filterPeriod = $state('');
   let filterEmployee = $state('');
 
-  const canView = $derived(auth.can('employees', 'view'));
-  const canEdit = $derived(auth.can('employees', 'edit'));
-  const canDelete = $derived(auth.can('employees', 'delete'));
+  const canView = $derived(auth.can('kpi', 'view'));
+  const canEdit = $derived(auth.can('kpi', 'edit'));
+  const canDelete = $derived(auth.can('kpi', 'delete'));
   const filteredEvals = $derived(
     evals.filter(
       (e) =>

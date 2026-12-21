@@ -57,17 +57,25 @@
   const canCreate = $derived(auth.can('payroll', 'create'));
   const canEdit = $derived(auth.can('payroll', 'edit'));
   const canApprove = $derived(auth.can('payroll', 'approve'));
+  // Lembur & kasbon punya izin sendiri: peran bisa hanya mengurus tab itu tanpa izin payroll.
+  const canOtView = $derived(auth.can('overtime', 'view'));
+  const canOtCreate = $derived(auth.can('overtime', 'create'));
+  const canOtApprove = $derived(auth.can('overtime', 'approve'));
+  const canAdvView = $derived(auth.can('cash_advances', 'view'));
+  const canAdvCreate = $derived(auth.can('cash_advances', 'create'));
+  const canAny = $derived(canView || canOtView || canAdvView);
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'runs', label: 'Payroll' },
-    { id: 'salary', label: 'Gaji Karyawan' },
-    { id: 'components', label: 'Komponen' },
-    { id: 'overtime', label: 'Lembur' },
-    { id: 'advances', label: 'Kasbon' },
-    { id: 'bpjs', label: 'BPJS' },
-    { id: 'slip', label: 'Slip PDF' },
-    { id: 'honor', label: 'Honorarium' }
+  const allTabs: { id: Tab; label: string; perm: string }[] = [
+    { id: 'runs', label: 'Payroll', perm: 'payroll' },
+    { id: 'salary', label: 'Gaji Karyawan', perm: 'payroll' },
+    { id: 'components', label: 'Komponen', perm: 'payroll' },
+    { id: 'overtime', label: 'Lembur', perm: 'overtime' },
+    { id: 'advances', label: 'Kasbon', perm: 'cash_advances' },
+    { id: 'bpjs', label: 'BPJS', perm: 'payroll' },
+    { id: 'slip', label: 'Slip PDF', perm: 'payroll' },
+    { id: 'honor', label: 'Honorarium', perm: 'payroll' }
   ];
+  const tabs = $derived(allTabs.filter((t) => auth.can(t.perm, 'view')));
 
   const jkkRates = [0.24, 0.54, 0.89, 1.27, 1.74];
 
@@ -87,20 +95,21 @@
     loading = true;
     error = '';
     try {
+      const none = <T,>(v: T) => Promise.resolve(v);
       const [e, c, r, o, a, b] = await Promise.all([
-        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
-        api<{ items: Component[] }>('/api/v1/payroll-components'),
-        api<{ items: Run[] }>('/api/v1/payroll-runs'),
-        api<{ items: Overtime[] }>('/api/v1/overtime-requests'),
-        api<{ items: Advance[] }>('/api/v1/cash-advances'),
-        api<BPJSSettings>('/api/v1/payroll/bpjs-settings')
+        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200').catch(() => ({ items: [] as Employee[] })),
+        canView ? api<{ items: Component[] }>('/api/v1/payroll-components') : none({ items: [] as Component[] }),
+        canView ? api<{ items: Run[] }>('/api/v1/payroll-runs') : none({ items: [] as Run[] }),
+        canOtView ? api<{ items: Overtime[] }>('/api/v1/overtime-requests') : none({ items: [] as Overtime[] }),
+        canAdvView ? api<{ items: Advance[] }>('/api/v1/cash-advances') : none({ items: [] as Advance[] }),
+        canView ? api<BPJSSettings>('/api/v1/payroll/bpjs-settings') : none(null)
       ]);
       employees = e.items;
       components = c.items;
       runs = r.items;
       overtime = o.items;
       advances = a.items;
-      bpjs = b;
+      if (b) bpjs = b;
       if (!salaryEmp && employees.length > 0) salaryEmp = employees[0].id;
     } catch (err) {
       error = fail(err, 'Gagal memuat data payroll.');
@@ -316,7 +325,8 @@
   }
 
   onMount(() => {
-    if (canView) load();
+    if (!tabs.some((t) => t.id === tab) && tabs.length > 0) tab = tabs[0].id;
+    if (canAny) load();
     else loading = false;
   });
 
@@ -341,8 +351,8 @@
 
 {#if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
-{:else if !canView}
-  <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data payroll.</p>
+{:else if !canAny}
+  <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data payroll, lembur, atau kasbon.</p>
 {:else}
   {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
   {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
@@ -548,7 +558,7 @@
     </div>
 
   {:else if tab === 'overtime'}
-    {#if canCreate}
+    {#if canOtCreate}
       <form class="card card-pad mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); createOvertime(); }}>
         <div>
           <label class="label" for="ot-emp">Karyawan</label>
@@ -577,7 +587,7 @@
               <td>{rp(o.amount)}</td>
               <td><span class="badge {o.status === 'approved' ? 'badge-success' : o.status === 'rejected' ? 'badge-danger' : 'badge-neutral'}">{o.status}</span><ApprovalSteps type="overtime" id={o.id} /></td>
               <td class="space-x-1 whitespace-nowrap">
-                {#if o.status === 'pending' && canApprove}
+                {#if o.status === 'pending' && canOtApprove}
                   <button class="btn btn-primary" onclick={() => reviewOvertime(o.id, true)} disabled={busy}>Setujui</button>
                   <button class="btn btn-ghost" onclick={() => reviewOvertime(o.id, false)} disabled={busy}>Tolak</button>
                 {/if}
@@ -591,7 +601,7 @@
     </div>
 
   {:else if tab === 'advances'}
-    {#if canCreate}
+    {#if canAdvCreate}
       <form class="card card-pad mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); createAdvance(); }}>
         <div>
           <label class="label" for="adv-emp">Karyawan</label>

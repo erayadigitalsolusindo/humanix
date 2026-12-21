@@ -39,9 +39,9 @@ func (e *InputError) Error() string { return "input tidak valid" }
 var Modules = map[string]string{
 	TypeLeave:         "leave",
 	TypeCorrection:    "attendance",
-	TypeOvertime:      "payroll",
-	TypeReimbursement: "payroll",
-	TypeCashAdvance:   "payroll",
+	TypeOvertime:      "overtime",
+	TypeReimbursement: "reimbursements",
+	TypeCashAdvance:   "cash_advances",
 }
 
 // Actor adalah pemutus approval. CanApprove = izin modul:approve untuk tahap 'permission' (pengajuan tanpa alur).

@@ -157,7 +157,7 @@ func TestFlowDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := svc.Inbox(ctx, co, Actor{AccountID: hrAcc, Role: "admin_hr", Approvable: []string{TypeOvertime}}); len(got) != 1 || got[0].RequestID != reqC {
-		t.Fatalf("kotak masuk pemegang payroll:approve harus berisi reqC: %+v", got)
+		t.Fatalf("kotak masuk pemegang overtime:approve harus berisi reqC: %+v", got)
 	}
 	if got, _ := svc.Inbox(ctx, co, Actor{AccountID: delAcc, Role: "employee", Approvable: []string{}}); len(got) != 0 {
 		t.Fatalf("tanpa izin approve kotak masuk harus kosong: %+v", got)

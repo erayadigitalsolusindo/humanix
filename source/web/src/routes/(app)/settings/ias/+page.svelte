@@ -53,10 +53,10 @@
   let mapNotice = $state('');
   let mapSaveError = $state('');
 
-  let canView = $derived(auth.can('settings', 'view'));
-  let canEdit = $derived(auth.can('settings', 'edit'));
-  let canMapView = $derived(auth.can('payroll', 'view'));
-  let canMapEdit = $derived(auth.can('payroll', 'edit'));
+  let canView = $derived(auth.can('ias', 'view'));
+  let canEdit = $derived(auth.can('ias', 'edit'));
+  let canMapView = $derived(auth.can('ias', 'view'));
+  let canMapEdit = $derived(auth.can('ias', 'edit'));
   let accountGroups = $derived(
     Object.entries(
       accounts.reduce<Record<string, IasAccount[]>>((g, a) => ((g[a.class] ??= []).push(a), g), {})

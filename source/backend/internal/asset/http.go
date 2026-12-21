@@ -25,13 +25,13 @@ func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/assets", h.list)
-		r.With(auth.Require("employees", "view")).Get("/api/v1/assets/assignments", h.assignments)
-		r.With(auth.Require("employees", "create")).Post("/api/v1/assets", h.create)
-		r.With(auth.Require("employees", "edit")).Put("/api/v1/assets/{id}", h.update)
-		r.With(auth.Require("employees", "edit")).Post("/api/v1/assets/{id}/assign", h.assign)
-		r.With(auth.Require("employees", "edit")).Post("/api/v1/assets/{id}/return", h.returnAsset)
-		r.With(auth.Require("employees", "delete")).Delete("/api/v1/assets/{id}", h.delete)
+		r.With(auth.Require("assets", "view")).Get("/api/v1/assets", h.list)
+		r.With(auth.Require("assets", "view")).Get("/api/v1/assets/assignments", h.assignments)
+		r.With(auth.Require("assets", "create")).Post("/api/v1/assets", h.create)
+		r.With(auth.Require("assets", "edit")).Put("/api/v1/assets/{id}", h.update)
+		r.With(auth.Require("assets", "edit")).Post("/api/v1/assets/{id}/assign", h.assign)
+		r.With(auth.Require("assets", "edit")).Post("/api/v1/assets/{id}/return", h.returnAsset)
+		r.With(auth.Require("assets", "delete")).Delete("/api/v1/assets/{id}", h.delete)
 	})
 }
 

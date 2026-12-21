@@ -23,8 +23,8 @@
   let taskForm = $state({ client_id: '', title: '', description: '', status: 'todo', due_date: '', assigned_employee_id: '' });
   let timerForm = $state({ task_id: '', task: '', note: '' });
 
-  const canView = $derived(auth.can('attendance', 'view'));
-  const canEdit = $derived(auth.can('attendance', 'edit'));
+  const canView = $derived(auth.can('tasks', 'view'));
+  const canEdit = $derived(auth.can('tasks', 'edit'));
   const statusLabel: Record<string, string> = { todo: 'Belum', in_progress: 'Dikerjakan', done: 'Selesai' };
 
   function fail(err: unknown, fallback: string): string {

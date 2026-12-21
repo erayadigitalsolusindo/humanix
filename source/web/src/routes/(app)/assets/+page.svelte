@@ -63,10 +63,10 @@
   let assigning = $state<Asset | null>(null);
   let assignForm = $state({ employee_id: '', note: '' });
 
-  const canView = $derived(auth.can('employees', 'view'));
-  const canCreate = $derived(auth.can('employees', 'create'));
-  const canEdit = $derived(auth.can('employees', 'edit'));
-  const canDelete = $derived(auth.can('employees', 'delete'));
+  const canView = $derived(auth.can('assets', 'view'));
+  const canCreate = $derived(auth.can('assets', 'create'));
+  const canEdit = $derived(auth.can('assets', 'edit'));
+  const canDelete = $derived(auth.can('assets', 'delete'));
 
   function rp(n: number | null | undefined): string {
     return 'Rp ' + (n ?? 0).toLocaleString('id-ID');

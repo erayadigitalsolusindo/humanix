@@ -52,11 +52,11 @@ func NewHandler(svc *Service, rdb *redis.Client, authSvc *auth.Service, emp *emp
 }
 
 func (h *Handler) Routes(r chi.Router) {
-	r.With(h.auth.Authenticate, auth.Require("settings", "view")).Get("/api/v1/api-clients", h.list)
-	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).Post("/api/v1/api-clients", h.create)
-	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).Put("/api/v1/api-clients/{id}", h.update)
-	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).Post("/api/v1/api-clients/{id}/rotate", h.rotate)
-	r.With(h.auth.Authenticate, auth.Require("settings", "edit")).Delete("/api/v1/api-clients/{id}", h.revoke)
+	r.With(h.auth.Authenticate, auth.Require("api_clients", "view")).Get("/api/v1/api-clients", h.list)
+	r.With(h.auth.Authenticate, auth.Require("api_clients", "edit")).Post("/api/v1/api-clients", h.create)
+	r.With(h.auth.Authenticate, auth.Require("api_clients", "edit")).Put("/api/v1/api-clients/{id}", h.update)
+	r.With(h.auth.Authenticate, auth.Require("api_clients", "edit")).Post("/api/v1/api-clients/{id}/rotate", h.rotate)
+	r.With(h.auth.Authenticate, auth.Require("api_clients", "edit")).Delete("/api/v1/api-clients/{id}", h.revoke)
 
 	r.Route("/api/ext/v1", func(r chi.Router) {
 		r.Use(h.verify)

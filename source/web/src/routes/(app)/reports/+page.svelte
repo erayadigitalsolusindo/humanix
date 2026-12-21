@@ -58,9 +58,12 @@
 
   let reimbForm = $state({ employee_id: '', category: '', expense_date: localDate(), amount: 0, note: '' });
 
-  const canView = $derived(auth.can('payroll', 'view'));
-  const canCreate = $derived(auth.can('payroll', 'create'));
-  const canApprove = $derived(auth.can('payroll', 'approve'));
+  const canView = $derived(auth.can('reports', 'view'));
+  const canIssueA1 = $derived(auth.can('reports', 'approve'));
+  // Kartu reimbursement di halaman ini memakai izin reimbursements, terpisah dari laporan.
+  const canReimbView = $derived(auth.can('reimbursements', 'view'));
+  const canCreate = $derived(auth.can('reimbursements', 'create'));
+  const canApprove = $derived(auth.can('reimbursements', 'approve'));
   const hasUnissuedA1 = $derived(a1.some((a) => !a.number));
 
   function rp(n: number | null | undefined): string {
@@ -84,18 +87,20 @@
     error = '';
     try {
       const q = `year=${encodeURIComponent(year)}`;
+      const none = { items: [] };
+      const rep = <T,>(path: string): Promise<{ items: T[] }> => (canView ? api<{ items: T[] }>(path) : Promise.resolve(none));
       const [s, d, p, o, c, a, r, e, b, w, rr] = await Promise.all([
-        api<{ items: SummaryRow[] }>(`/api/v1/payroll-reports/summary?${q}`),
-        api<{ items: DeptRow[] }>(`/api/v1/payroll-reports/departments?${q}`),
-        api<{ items: PPhRow[] }>(`/api/v1/payroll-reports/pph21?${q}`),
-        api<{ items: OvertimeRow[] }>(`/api/v1/payroll-reports/overtime?${q}`),
-        api<{ items: CostRow[] }>(`/api/v1/payroll-reports/cost?${q}`),
-        api<{ items: A1Row[] }>(`/api/v1/payroll-a1?${q}`),
-        api<{ items: Reimb[] }>('/api/v1/reimbursements'),
-        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200'),
-        api<{ items: BPJSRow[] }>(`/api/v1/payroll-reports/bpjs?${q}`),
-        api<{ items: WithholderRow[] }>(`/api/v1/payroll-reports/pph21-withholders?${q}`),
-        api<{ items: ReimbReportRow[] }>(`/api/v1/payroll-reports/reimbursements?${q}`)
+        rep<SummaryRow>(`/api/v1/payroll-reports/summary?${q}`),
+        rep<DeptRow>(`/api/v1/payroll-reports/departments?${q}`),
+        rep<PPhRow>(`/api/v1/payroll-reports/pph21?${q}`),
+        rep<OvertimeRow>(`/api/v1/payroll-reports/overtime?${q}`),
+        rep<CostRow>(`/api/v1/payroll-reports/cost?${q}`),
+        rep<A1Row>(`/api/v1/payroll-a1?${q}`),
+        canReimbView ? api<{ items: Reimb[] }>('/api/v1/reimbursements') : Promise.resolve({ items: [] as Reimb[] }),
+        api<{ items: Employee[] }>('/api/v1/employees?status=active&limit=200').catch(() => ({ items: [] as Employee[] })),
+        rep<BPJSRow>(`/api/v1/payroll-reports/bpjs?${q}`),
+        rep<WithholderRow>(`/api/v1/payroll-reports/pph21-withholders?${q}`),
+        rep<ReimbReportRow>(`/api/v1/payroll-reports/reimbursements?${q}`)
       ]);
       summary = s.items;
       departments = d.items;
@@ -174,7 +179,7 @@
   }
 
   onMount(() => {
-    if (canView) load();
+    if (canView || canReimbView) load();
     else loading = false;
   });
 </script>
@@ -187,17 +192,18 @@
   </div>
   <div class="flex items-end gap-2">
     <div><label class="label" for="rp-year">Tahun pajak</label><input class="input" id="rp-year" bind:value={year} style="width: 100px" /></div>
-    <button class="btn btn-outline" onclick={() => load()} disabled={busy || !canView}><Icon name="refresh" /> Muat</button>
+    <button class="btn btn-outline" onclick={() => load()} disabled={busy || !(canView || canReimbView)}><Icon name="refresh" /> Muat</button>
   </div>
 </div>
 
 {#if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
-{:else if !canView}
-  <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat laporan payroll.</p>
+{:else if !canView && !canReimbView}
+  <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat laporan payroll atau reimbursement.</p>
 {:else}
   {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
   {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
+  {#if canView}
 
   <div class="card mt-5">
     <div class="card-head">
@@ -334,7 +340,7 @@
     <div class="card-head">
       <p class="card-title">Bukti potong 1721-A1 ({year})</p>
       <div class="flex flex-wrap items-center gap-2">
-        {#if canApprove && hasUnissuedA1}
+        {#if canIssueA1 && hasUnissuedA1}
           <button class="btn btn-outline" onclick={issueA1} disabled={busy}>Terbitkan nomor A1</button>
         {:else if a1.length > 0 && !hasUnissuedA1}
           <span class="text-xs text-muted">Semua nomor A1 sudah diterbitkan</span>
@@ -394,6 +400,9 @@
     </div>
   </div>
 
+  {/if}
+
+  {#if canReimbView}
   <div class="card mt-4">
     <div class="card-head"><p class="card-title">Reimbursement</p></div>
     {#if canCreate}
@@ -451,4 +460,5 @@
       </table>
     </div>
   </div>
+  {/if}
 {/if}

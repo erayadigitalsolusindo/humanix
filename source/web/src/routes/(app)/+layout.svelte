@@ -24,28 +24,32 @@
     }
   }
 
-  const nav = [
+  // perm = izin yang dibutuhkan agar menu tampil (salah satu cukup); tanpa perm = selalu tampil.
+  // Server tetap menolak akses tanpa izin; ini hanya menyembunyikan menu.
+  const nav: { href: string; label: string; icon: string; perm?: string[] }[] = [
     { href: '/', label: 'Dashboard', icon: 'dashboard' },
-    { href: '/employees', label: 'Karyawan', icon: 'users' },
-    { href: '/assets', label: 'Inventaris Aset', icon: 'box' },
-    { href: '/kpi', label: 'KPI', icon: 'target' },
-    { href: '/recruitment', label: 'Rekrutmen', icon: 'briefcase' },
-    { href: '/org', label: 'Organisasi', icon: 'building' },
-    { href: '/attendance', label: 'Rekap Kehadiran', icon: 'clock' },
-    { href: '/tracking', label: 'Live Tracking', icon: 'map' },
-    { href: '/leave', label: 'Cuti & Izin', icon: 'calendar' },
+    { href: '/employees', label: 'Karyawan', icon: 'users', perm: ['employees:view'] },
+    { href: '/assets', label: 'Inventaris Aset', icon: 'box', perm: ['assets:view'] },
+    { href: '/kpi', label: 'KPI', icon: 'target', perm: ['kpi:view'] },
+    { href: '/recruitment', label: 'Rekrutmen', icon: 'briefcase', perm: ['recruitment:view'] },
+    { href: '/org', label: 'Organisasi', icon: 'building', perm: ['organization:view'] },
+    { href: '/attendance', label: 'Rekap Kehadiran', icon: 'clock', perm: ['attendance:view'] },
+    { href: '/tracking', label: 'Live Tracking', icon: 'map', perm: ['tracking:view'] },
+    { href: '/leave', label: 'Cuti & Izin', icon: 'calendar', perm: ['leave:view'] },
+    // Persetujuan selalu tampil: atasan langsung & penerima delegasi bisa menyetujui tanpa izin approve.
     { href: '/approvals', label: 'Persetujuan', icon: 'check' },
-    { href: '/payroll', label: 'Payroll', icon: 'wallet' },
-    { href: '/petty-cash', label: 'Kas Kecil', icon: 'wallet' },
-    { href: '/reports', label: 'Laporan Payroll', icon: 'layers' },
-    { href: '/tasks', label: 'Klien & Tugas', icon: 'timer' },
-    { href: '/announcements', label: 'Pengumuman', icon: 'alert' },
-    { href: '/members', label: 'Anggota & Peran', icon: 'shield' },
-    { href: '/settings/fields', label: 'Field Karyawan', icon: 'layers' },
-    { href: '/settings/tax', label: 'NPWP Pemotong', icon: 'layers' },
-    { href: '/settings/ias', label: 'Integrasi IAS', icon: 'plug' },
-    { href: '/settings/api', label: 'REST API', icon: 'plug' }
+    { href: '/payroll', label: 'Payroll', icon: 'wallet', perm: ['payroll:view', 'overtime:view', 'cash_advances:view'] },
+    { href: '/petty-cash', label: 'Kas Kecil', icon: 'wallet', perm: ['petty_cash:view'] },
+    { href: '/reports', label: 'Laporan Payroll', icon: 'layers', perm: ['reports:view', 'reimbursements:view'] },
+    { href: '/tasks', label: 'Klien & Tugas', icon: 'timer', perm: ['tasks:view'] },
+    { href: '/announcements', label: 'Pengumuman', icon: 'alert', perm: ['announcements:view'] },
+    { href: '/members', label: 'Anggota & Peran', icon: 'shield', perm: ['members:view'] },
+    { href: '/settings/fields', label: 'Field Karyawan', icon: 'layers', perm: ['employee_fields:create', 'employee_fields:edit', 'employee_fields:delete'] },
+    { href: '/settings/tax', label: 'NPWP Pemotong', icon: 'layers', perm: ['tax_withholders:view'] },
+    { href: '/settings/ias', label: 'Integrasi IAS', icon: 'plug', perm: ['ias:view'] },
+    { href: '/settings/api', label: 'REST API', icon: 'plug', perm: ['api_clients:view'] }
   ];
+  const visibleNav = $derived(nav.filter((i) => !i.perm || i.perm.some((p) => auth.me?.permissions.includes(p))));
 
   function toggleTheme() {
     dark = !dark;
@@ -112,7 +116,7 @@
 
       <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-5">
         <p class="px-3 pb-2 text-[10px] font-bold tracking-widest text-muted/80 uppercase">Menu</p>
-        {#each nav as item (item.href)}
+        {#each visibleNav as item (item.href)}
           <a
             href={item.href}
             class="sidebar-link {path === item.href || (item.href !== '/' && path.startsWith(item.href)) ? 'active' : ''}"

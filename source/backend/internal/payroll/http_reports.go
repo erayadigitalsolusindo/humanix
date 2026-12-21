@@ -241,7 +241,7 @@ func (h *Handler) reviewReimbursement(approve bool) http.HandlerFunc {
 		}
 		var in reimburseReviewInput
 		_ = httpx.Decode(r, &in) // body opsional
-		item, err := h.svc.ReviewReimbursement(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "payroll"), approve, in.Note)
+		item, err := h.svc.ReviewReimbursement(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "reimbursements"), approve, in.Note)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -257,7 +257,7 @@ func (h *Handler) reimbursementAttachments(w http.ResponseWriter, r *http.Reques
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id reimbursement tidak valid.", nil)
 		return
 	}
-	items, err := h.svc.ReimbursementAttachments(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "payroll"), p.Can("payroll", "view"))
+	items, err := h.svc.ReimbursementAttachments(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "reimbursements"), p.Can("reimbursements", "view"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -275,7 +275,7 @@ func (h *Handler) reviewAdvance(approve bool) http.HandlerFunc {
 		}
 		var in reimburseReviewInput
 		_ = httpx.Decode(r, &in) // body opsional
-		item, err := h.svc.ReviewAdvance(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "payroll"), approve, in.Note)
+		item, err := h.svc.ReviewAdvance(r.Context(), p.CompanyID, id, approval.ActorFrom(p, "cash_advances"), approve, in.Note)
 		if err != nil {
 			writeErr(w, err)
 			return
