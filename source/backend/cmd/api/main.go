@@ -84,6 +84,16 @@ func run() error {
 		RedirectURI:  cfg.SSO.RedirectURI,
 	}, cfg.WebBaseURL)
 	authH := auth.NewHandler(authSvc, ssoSvc)
+	oidcH, err := auth.NewOIDC(authSvc, rdb, auth.OIDCConfig{
+		WebBaseURL:   cfg.WebBaseURL,
+		IASWebURL:    cfg.IASWebURL,
+		ClientSecret: cfg.IASSSOClientSecret,
+		SigningKey:   cfg.OIDCSigningKey,
+	})
+	if err != nil {
+		return err
+	}
+	slog.Info("oidc server for IAS", "enabled", oidcH.Enabled())
 	dirSvc := directory.New(pool)
 	mailer := notify.NewMailer()
 	dirSvc.SetInviteMailer(mailer.Send, mailer.Enabled(), cfg.WebBaseURL)
@@ -95,6 +105,7 @@ func run() error {
 	}
 	iasClient := ias.New(iasEnv)
 	iasStore := ias.NewStore(pool, cfg.SecretKey, iasEnv)
+	authSvc.SetIASPush(ias.NewSyncer(pool, iasStore, cfg.WebBaseURL).Run)
 	iasH := ias.NewHandler(iasClient, iasStore, authSvc)
 	orgSvc := org.New(pool)
 	orgH := org.NewHandler(orgSvc, authSvc)
@@ -105,6 +116,7 @@ func run() error {
 	attH := attendance.NewHandler(attSvc, authSvc)
 	authSvc.SetEmailVerifier(rdb, mailer)
 	authSvc.SetWebBaseURL(cfg.WebBaseURL)
+	authSvc.SetIASWebURL(cfg.IASWebURL, oidcH.Enabled())
 	leaveSvc := leave.New(pool, empSvc)
 	leaveSvc.SetMailer(mailer)
 	leaveH := leave.NewHandler(leaveSvc, authSvc)
@@ -139,7 +151,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, notificationH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc, empSvc)...)...),
+		Handler:           httpx.NewRouter(pool, append([]func(chi.Router){authH.Routes, oidcH.Routes, dirH.Routes, iasH.Routes, orgH.Routes, empH.Routes, attH.Routes, leaveH.Routes, dashH.Routes, payrollH.Routes, payrollWebhookH.Routes, trackerH.Routes, approvalH.Routes, notificationH.Routes, announcementH.Routes, assetH.Routes, kpiH.Routes, recruitmentH.Routes, extH.Routes, ready}, sRoutes(pool, authSvc, empSvc)...)...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

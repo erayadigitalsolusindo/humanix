@@ -69,6 +69,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-EMP-006", "Username sudah dipakai akun lain.", nil)
 	case errors.Is(err, ErrLoginLocked):
 		httpx.Error(w, http.StatusForbidden, "HR-EMP-007", "Akun login ini berperan selain karyawan; ubah lewat menu Anggota.", nil)
+	case errors.Is(err, auth.ErrAppAccess):
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-008", "Akun ini punya akses IAS atau hak mengatur akses aplikasi; sandinya hanya boleh diganti pemegang izin Akses aplikasi.", nil)
 	case errors.Is(err, ErrInactive):
 		httpx.Error(w, http.StatusConflict, "HR-EMP-005", "Karyawan nonaktif tidak bisa dimutasi atau dipromosikan.", nil)
 	default:
@@ -207,6 +209,9 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if item.Status == "inactive" {
+		h.auth.PushIAS(p.CompanyID, uuid.Nil)
+	}
 	httpx.JSON(w, http.StatusOK, item)
 }
 
@@ -221,6 +226,7 @@ func (h *Handler) deactivate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	h.auth.PushIAS(p.CompanyID, uuid.Nil)
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -496,6 +502,9 @@ func (h *Handler) setLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if li.AccountID != nil {
+		h.auth.PushIAS(uuid.Nil, *li.AccountID)
 	}
 	httpx.JSON(w, http.StatusOK, li)
 }

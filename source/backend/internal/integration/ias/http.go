@@ -1,9 +1,12 @@
 package ias
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -32,6 +35,8 @@ func (h *Handler) Routes(r chi.Router) {
 		Get("/api/v1/integration/ias/test", h.test)
 	r.With(h.auth.Authenticate, auth.Require("ias", "view")).
 		Get("/api/v1/integration/ias/accounts", h.accounts)
+	r.With(h.auth.Authenticate, auth.Require("app_access", "view")).
+		Get("/api/v1/integration/ias/roles", h.roles)
 }
 
 func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +125,10 @@ func writeRemoteErr(w http.ResponseWriter, op string, err error) {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
 		slog.Warn(op, "status", apiErr.Status, "body", apiErr.Body)
+		if strings.Contains(apiErr.Body, `"insufficient_scope"`) {
+			httpx.Error(w, http.StatusBadGateway, "HR-IAS-008", "Kunci API IAS belum punya scope yang dibutuhkan. Centang scope itu di IAS, menu Pengaturan > API.", nil)
+			return
+		}
 		httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
 		return
 	}
@@ -139,6 +148,23 @@ func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "ok", "company": co})
+}
+
+// roles mengembalikan peran IAS untuk pilihan akses di /members.
+func (h *Handler) roles(w http.ResponseWriter, r *http.Request) {
+	client, ok := h.clientFor(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
+	defer cancel()
+	items, err := client.GetRoles(ctx)
+	if err != nil {
+		writeRemoteErr(w, "ias roles", err)
+		return
+	}
+	items = slices.DeleteFunc(items, func(x Role) bool { return x.Key == "owner" })
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // accounts mengembalikan akun aktif non-grup IAS untuk pilihan mapping jurnal payroll.

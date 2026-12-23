@@ -1,5 +1,6 @@
 <script lang="ts">
   // HR-PR-19: multi NPWP pemotong PPh 21 (per cabang).
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -67,7 +68,7 @@
   }
 
   async function remove(w: Withholder) {
-    if (!confirm(`Hapus pemotong ${w.name}? Cabangnya kembali memakai pemotong default.`)) return;
+    if (!(await ask(`Hapus pemotong ${w.name}? Cabangnya kembali memakai pemotong default.`))) return;
     try {
       await api(`/api/v1/tax-withholders/${w.id}`, { method: 'DELETE' });
       await load();
@@ -89,8 +90,7 @@
 </script>
 
 <div>
-  <p class="text-xs font-semibold text-muted">Payroll / Pajak</p>
-  <h1 class="mt-1 text-2xl font-extrabold tracking-tight">NPWP Pemotong PPh 21</h1>
+  <h1 class="text-2xl font-semibold">NPWP Pemotong PPh 21</h1>
   <p class="mt-1 text-sm text-muted">
     Bukti potong 1721-A1 memakai pemotong cabang karyawan; bila cabang tidak diatur, pemotong default; bila belum ada, NPWP perusahaan.
   </p>

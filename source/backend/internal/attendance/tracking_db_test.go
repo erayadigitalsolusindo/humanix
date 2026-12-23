@@ -85,7 +85,7 @@ func TestClientVisitsDB(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, company_id, module, action) VALUES ($1,$2,'attendance','approve')`, roleMgr, co); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, company_id, module, action) VALUES ($1,$2,'attendance','approve'), ($1,$2,'tracking','approve')`, roleMgr, co); err != nil {
 			return err
 		}
 		for acc, role := range map[uuid.UUID]uuid.UUID{accA: roleEmp, accB: roleEmp, accMgr: roleMgr} {

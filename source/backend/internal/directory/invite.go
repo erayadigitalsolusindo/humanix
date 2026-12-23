@@ -79,7 +79,7 @@ func (s *Service) Invite(ctx context.Context, companyID, actorID uuid.UUID, in I
 	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var roleUUID uuid.UUID
 		var err error
-		if roleUUID, inv.Role, err = roleID(ctx, tx, companyID, in.Role); err != nil {
+		if roleUUID, inv.Role, err = roleID(ctx, tx, companyID, actorID, in.Role); err != nil {
 			return err
 		}
 		var member bool

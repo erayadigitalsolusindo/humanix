@@ -12,7 +12,7 @@ var (
 		"organization", "employees", "employee_fields", "assets", "kpi", "recruitment",
 		"attendance", "tracking", "tasks", "leave",
 		"payroll", "overtime", "cash_advances", "reimbursements", "petty_cash", "reports", "tax_withholders",
-		"announcements", "members", "settings", "ias", "api_clients", "audit", "web", "mobile",
+		"announcements", "members", "app_access", "settings", "ias", "api_clients", "audit", "web", "mobile",
 	}
 	Actions = []string{"view", "create", "edit", "delete", "approve"}
 
@@ -31,6 +31,7 @@ var (
 		"reports":         {"view", "approve"},
 		"tax_withholders": {"view", "edit"},
 		"announcements":   {"view", "edit"},
+		"app_access":      {"view", "edit"}, // akses HR/IAS per anggota + ganti sandi akun ber-akses IAS
 		"settings":        {"view", "edit"},
 		"ias":             {"view", "edit"},
 		"api_clients":     {"view", "edit"},
@@ -122,7 +123,7 @@ var DefaultRoles = []Role{
 		{"recruitment", "view"}, {"attendance", "view"}, {"tracking", "view"}, {"tasks", "view"},
 		{"leave", "view"}, {"payroll", "view"}, {"overtime", "view"}, {"cash_advances", "view"},
 		{"reimbursements", "view"}, {"petty_cash", "view"}, {"reports", "view"},
-		{"tax_withholders", "view"}, {"members", "view"}, {"announcements", "view"},
+		{"tax_withholders", "view"}, {"members", "view"}, {"app_access", "view"}, {"announcements", "view"},
 		{"settings", "view"}, {"ias", "view"}, {"api_clients", "view"}, {"audit", "view"},
 	}, webMobile...)},
 }

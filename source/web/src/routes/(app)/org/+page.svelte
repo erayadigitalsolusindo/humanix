@@ -174,15 +174,14 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Kepegawaian / Organisasi</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Organisasi</h1>
+    <h1 class="text-2xl font-semibold">Organisasi</h1>
     <p class="mt-1 text-sm text-muted">Cabang, departemen, jabatan, shift kerja, hari libur, lokasi presensi (geofence), dan tim/ruangan beserta ketuanya.</p>
   </div>
 </div>
 
 {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
 
-<div class="mt-5 flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+<div class="mt-5 tabs-bar">
   {#each tabs as t (t.id)}
     <button class="tab {tab === t.id ? 'active' : ''}" onclick={() => (tab = t.id)}>{t.label}</button>
   {/each}

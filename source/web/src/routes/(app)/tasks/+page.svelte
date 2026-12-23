@@ -137,8 +137,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Organisasi / Time Tracker</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Klien & Tugas</h1>
+    <h1 class="text-2xl font-semibold">Klien & Tugas</h1>
     <p class="mt-1 text-sm text-muted">Kelola klien, tugas dengan status/tenggat, dan catat waktu kerja per tugas.</p>
   </div>
 </div>

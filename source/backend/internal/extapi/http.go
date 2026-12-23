@@ -376,7 +376,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusTooManyRequests, "HR-EXT-022", "Terlalu banyak percobaan login gagal. Coba lagi nanti.", nil)
 		return
 	}
-	if errors.Is(err, auth.ErrBadCredentials) || errors.Is(err, auth.ErrNoAccess) || errors.Is(err, auth.ErrMFAInvalid) {
+	if errors.Is(err, auth.ErrBadCredentials) || errors.Is(err, auth.ErrNoAccess) || errors.Is(err, auth.ErrNoApp) || errors.Is(err, auth.ErrMFAInvalid) {
 		n, _ := h.rdb.Incr(ctx, failKey).Result()
 		if n == 1 {
 			h.rdb.Expire(ctx, failKey, loginWindow)
@@ -390,6 +390,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, auth.ErrNoAccess) {
 			httpx.Error(w, http.StatusForbidden, "HR-EXT-021", "Akun ini bukan anggota perusahaan pemilik kredensial.", nil)
+			return
+		}
+		if errors.Is(err, auth.ErrNoApp) {
+			httpx.Error(w, http.StatusForbidden, "HR-EXT-025", "Akun ini tidak punya akses Eraya HR.", nil)
 			return
 		}
 		if errors.Is(err, auth.ErrMFAInvalid) {

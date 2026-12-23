@@ -263,6 +263,9 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 		if err != nil {
 			return err
 		}
+		if err := revokeIAS(ctx, tx, companyID, accountID, id); err != nil {
+			return err
+		}
 		return activity.Log(ctx, tx, companyID, &accountID, "employee.update", "employee", emp.ID.String(), map[string]any{"employee_no": emp.EmployeeNo})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -334,6 +337,23 @@ func (s *Service) SetTax(ctx context.Context, companyID, accountID, id uuid.UUID
 	return emp, err
 }
 
+// revokeIAS mencabut akses IAS akun milik karyawan yang nonaktif (tertaut, atau beremail sama bila belum pernah tertaut).
+// Akses HR tetap. Pengiriman ke IAS dilakukan setelah commit.
+func revokeIAS(ctx context.Context, tx pgx.Tx, companyID, actorID, id uuid.UUID) error {
+	var accountID uuid.UUID
+	err := tx.QueryRow(ctx, `UPDATE company_members cm SET apps = array_remove(cm.apps, 'ias'), ias_role = NULL, ias_sync_pending = true, ias_sync_error = NULL
+		FROM employees e JOIN accounts a ON a.id = e.account_id OR (e.account_id IS NULL AND lower(a.email) = lower(e.email))
+		WHERE e.company_id = $1 AND e.id = $2 AND e.status = 'inactive' AND cm.company_id = $1 AND cm.account_id = a.id AND 'ias' = ANY(cm.apps)
+		RETURNING cm.account_id`, companyID, id).Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return activity.Log(ctx, tx, companyID, &actorID, "member.apps", "account", accountID.String(), map[string]any{"revoked": "ias", "reason": "karyawan nonaktif"})
+}
+
 func (s *Service) Deactivate(ctx context.Context, companyID, accountID, id uuid.UUID) error {
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE employees SET status='inactive', device_id=NULL, device_bound_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
@@ -342,6 +362,9 @@ func (s *Service) Deactivate(ctx context.Context, companyID, accountID, id uuid.
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		if err := revokeIAS(ctx, tx, companyID, accountID, id); err != nil {
+			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "employee.deactivate", "employee", id.String(), map[string]any{})
 	})

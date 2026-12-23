@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -80,7 +81,7 @@
   }
 
   async function remove(a: Announcement) {
-    if (!confirm(`Hapus pengumuman "${a.title}"?`)) return;
+    if (!(await ask(`Hapus pengumuman "${a.title}"?`))) return;
     error = '';
     try {
       await api(`/api/v1/announcements/${a.id}`, { method: 'DELETE' });
@@ -93,8 +94,7 @@
 </script>
 
 <div>
-  <p class="text-xs font-semibold text-muted">Pengaturan / Pengumuman</p>
-  <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Pengumuman</h1>
+  <h1 class="text-2xl font-semibold">Pengumuman</h1>
   <p class="mt-1 text-sm text-muted">
     Tampil di beranda aplikasi mobile karyawan selama aktif dan hari ini berada di antara tanggal mulai dan akhir (kosong = tanpa batas).
   </p>

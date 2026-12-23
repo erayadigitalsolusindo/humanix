@@ -106,6 +106,9 @@ func (s *Service) VerifyEmail(ctx context.Context, token string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrVerifyInvalid
 	}
+	if accountID, err := uuid.Parse(id); err == nil {
+		s.PushIAS(uuid.Nil, accountID) // akses IAS yang menunggu verifikasi
+	}
 	return nil
 }
 

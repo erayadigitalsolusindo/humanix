@@ -34,6 +34,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("members", "view")).Get("/api/v1/members", h.listMembers)
 		r.With(auth.Require("members", "create")).Post("/api/v1/members", h.createMember)
 		r.With(auth.Require("members", "edit")).Put("/api/v1/members/{account_id}/role", h.updateMemberRole)
+		r.With(auth.Require("app_access", "edit")).Put("/api/v1/members/{account_id}/apps", h.setMemberApps)
 		r.With(auth.Require("members", "edit")).Put("/api/v1/members/{account_id}/password", h.setMemberPassword)
 		r.With(auth.Require("members", "edit")).Post("/api/v1/members/{account_id}/verify-email", h.verifyMemberEmail)
 		r.With(auth.Require("members", "view")).Get("/api/v1/members/invitations", h.listInvitations)
@@ -135,6 +136,9 @@ func (h *Handler) listMembers(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	for i := range members {
+		members[i] = visible(p, members[i])
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": members})
 }
 
@@ -150,7 +154,7 @@ func (h *Handler) createMember(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, m)
+	httpx.JSON(w, http.StatusCreated, visible(p, m))
 }
 
 func (h *Handler) updateMemberRole(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +170,40 @@ func (h *Handler) updateMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := h.svc.UpdateMemberRole(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, visible(p, m))
+}
+
+// visible menyembunyikan akses aplikasi dari pemanggil tanpa app_access:view.
+func visible(p auth.Principal, m Member) Member {
+	if !p.Can("app_access", "view") {
+		m.Apps, m.IASRole, m.IASSyncPending, m.IASSyncError = nil, "", false, ""
+	}
+	return m
+}
+
+func (h *Handler) setMemberApps(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "account_id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "account_id tidak valid.", nil)
+		return
+	}
+	var in AppsInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if _, err := h.svc.SetMemberApps(r.Context(), p.CompanyID, p.AccountID, id, in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	// Tersimpan dulu, lalu dikirim; respons memuat hasilnya (ias_sync_pending, ias_sync_error).
+	h.auth.SyncIAS(r.Context(), p.CompanyID, id)
+	m, err := h.svc.Member(r.Context(), p.CompanyID, id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -189,6 +227,7 @@ func (h *Handler) setMemberPassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	h.auth.PushIAS(uuid.Nil, id)
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -204,7 +243,8 @@ func (h *Handler) verifyMemberEmail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, m)
+	h.auth.PushIAS(uuid.Nil, id)
+	httpx.JSON(w, http.StatusOK, visible(p, m))
 }
 
 func writeErr(w http.ResponseWriter, err error) {
@@ -218,6 +258,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-DIR-002", "Akun belum terhubung ke organisasi.", nil)
 	case errors.Is(err, ErrOwnerRole):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-003", "Peran owner tidak bisa diberikan atau diubah.", nil)
+	case errors.Is(err, auth.ErrAppAccess):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-015", "Akun atau peran ini menyangkut akses IAS; hanya pemegang izin Akses aplikasi yang boleh melakukannya.", nil)
+	case errors.Is(err, ErrOwnerApp):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-016", "Akses HR milik Administrator tidak bisa dicabut.", nil)
 	case errors.Is(err, ErrSelfRole):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-004", "Anda tidak boleh mengubah peran sendiri.", nil)
 	case errors.Is(err, ErrMemberNotFound):

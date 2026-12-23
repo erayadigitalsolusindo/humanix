@@ -186,8 +186,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Payroll / Laporan</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Laporan Payroll & 1721-A1</h1>
+    <h1 class="text-2xl font-semibold">Laporan Payroll & 1721-A1</h1>
     <p class="mt-1 text-sm text-muted">Ringkasan gaji, per departemen, PPh 21, lembur, kasbon, biaya tenaga kerja, bukti potong tahunan, dan reimbursement.</p>
   </div>
   <div class="flex items-end gap-2">

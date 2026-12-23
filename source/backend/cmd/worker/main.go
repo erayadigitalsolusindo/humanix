@@ -1,4 +1,5 @@
-// Command worker menjalankan job latar Eraya HR per perusahaan: presensi pulang otomatis (tiap 5 menit)
+// Command worker menjalankan job latar Eraya HR per perusahaan: presensi pulang otomatis (tiap 5 menit),
+// pengiriman ulang akses dan logout yang belum diterima IAS (tiap 5 menit),
 // pengingat kontrak berakhir lewat email dan carry-over sisa cuti (sepanjang Januari) sekali per hari WIB.
 package main
 
@@ -17,6 +18,7 @@ import (
 	"eraya-hr/backend/internal/config"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/employee"
+	"eraya-hr/backend/internal/integration/ias"
 	"eraya-hr/backend/internal/leave"
 	"eraya-hr/backend/internal/notify"
 	"eraya-hr/backend/internal/org"
@@ -43,6 +45,11 @@ func main() {
 	}
 	defer pool.Close()
 	w := newWorker(pool)
+	w.ias = ias.NewSyncer(pool, ias.NewStore(pool, cfg.SecretKey, ias.Config{
+		BaseURL: os.Getenv("IAS_BASE_URL"),
+		KeyID:   os.Getenv("IAS_API_KEY_ID"),
+		Secret:  os.Getenv("IAS_API_SECRET"),
+	}), cfg.WebBaseURL)
 
 	slog.Info("worker started")
 	t := time.NewTicker(5 * time.Minute)
@@ -64,6 +71,7 @@ type worker struct {
 	emp     *employee.Service
 	leave   *leave.Service
 	mailer  *notify.Mailer
+	ias     *ias.Syncer
 	lastDay string // tanggal WIB job harian terakhir dijalankan
 }
 
@@ -106,6 +114,7 @@ func (w *worker) tick(ctx context.Context, now time.Time) {
 		} else if n > 0 {
 			slog.Info("auto checkout", "company_id", id, "closed", n)
 		}
+		w.ias.Run(ctx, id, uuid.Nil)
 		if !daily {
 			continue
 		}

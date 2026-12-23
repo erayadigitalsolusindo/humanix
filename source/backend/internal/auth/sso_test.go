@@ -10,12 +10,15 @@ import (
 
 func TestSanitizeRedirect(t *testing.T) {
 	cases := map[string]string{
-		"":                 "/",
-		"/members":         "/members",
-		"//evil.example":   "/",
-		"https://evil.com": "/",
-		"/a\\b":            "/",
-		"members":          "/",
+		"":                                       "/",
+		"/members":                               "/members",
+		"//evil.example":                         "/",
+		"https://evil.com":                       "/",
+		"/a\\b":                                  "/",
+		"/\t/evil.example":                       "/",
+		"/a\x7f":                                 "/",
+		"/auth/callback?next=%2Fsso%2Fauthorize": "/auth/callback?next=%2Fsso%2Fauthorize",
+		"members":                                "/",
 	}
 	for in, want := range cases {
 		if got := sanitizeRedirect(in); got != want {

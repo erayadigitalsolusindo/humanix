@@ -95,7 +95,7 @@ export const groups: Group[] = [
           employee: employeeExample,
           login_at: '2026-12-21T03:15:02Z'
         },
-        errors: ['HR-EXT-013', 'HR-EXT-020', 'HR-EXT-021', 'HR-EXT-022', 'HR-EXT-023', 'HR-EXT-024'],
+        errors: ['HR-EXT-013', 'HR-EXT-020', 'HR-EXT-021', 'HR-EXT-022', 'HR-EXT-023', 'HR-EXT-024', 'HR-EXT-025'],
         notes: [
           'Username/kata sandi salah dan username tak dikenal sama-sama dijawab 401 HR-EXT-020 (tidak membocorkan akun mana yang ada).',
           '5 kali gagal untuk username yang sama dalam 15 menit → 429 HR-EXT-022 dengan header Retry-After. Login berhasil mengosongkan hitungan.',
@@ -505,6 +505,7 @@ export const errorCodes: [number, string, string][] = [
   [429, 'HR-EXT-022', 'Login dikunci sementara: 5 kali gagal dalam 15 menit untuk username yang sama (atau 5 kode MFA salah).'],
   [401, 'HR-EXT-023', 'Akun memakai MFA: sertakan totp (kode 6 digit aplikasi autentikator).'],
   [401, 'HR-EXT-024', 'Kode autentikator (totp) salah atau sudah dipakai.'],
+  [403, 'HR-EXT-025', 'Login gagal: akun tidak punya akses aplikasi Eraya HR.'],
   [400, 'HR-REQ-001', 'Body bukan satu objek JSON yang valid, atau berisi field tak dikenal.'],
   [500, 'HR-INT-001', 'Galat server. Ulangi; bila berlanjut hubungi admin Eraya HR.']
 ];

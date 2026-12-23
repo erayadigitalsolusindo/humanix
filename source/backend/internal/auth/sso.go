@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -130,9 +131,10 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// sanitizeRedirect hanya mengizinkan path lokal yang diawali satu "/" (bukan "//" atau URL penuh).
+// sanitizeRedirect hanya mengizinkan path lokal yang diawali satu "/" (bukan "//" atau URL penuh), tanpa "\" dan karakter kontrol.
 func sanitizeRedirect(raw string) string {
-	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n") {
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
+		strings.ContainsFunc(raw, func(r rune) bool { return r == '\\' || unicode.IsControl(r) }) {
 		return "/"
 	}
 	return raw
@@ -319,6 +321,16 @@ func (s *Service) LoginSSO(ctx context.Context, issuer, sub, email, name string)
 	if err != nil {
 		return TokenPair{}, err
 	}
+	if cid != nil {
+		// Kanal tidak diketahui di callback SSO (dipakai web dan mobile); Authenticate yang memeriksanya.
+		role, perms, apps, err := s.loadRolePerms(ctx, *cid, acc.ID)
+		if err != nil {
+			return TokenPair{}, err
+		}
+		if err := checkEntry(role, perms, apps, ""); err != nil {
+			return TokenPair{}, err
+		}
+	}
 	sessionID, refresh, err := s.newSession(ctx, acc.ID, cid, "eraya")
 	if err != nil {
 		return TokenPair{}, err
@@ -375,5 +387,6 @@ func (s *Service) RevokeSession(ctx context.Context, accountID, sessionID uuid.U
 	if tag.RowsAffected() == 0 {
 		return ErrInvalidSession
 	}
+	s.PushIAS(uuid.Nil, accountID)
 	return nil
 }

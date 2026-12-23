@@ -17,6 +17,7 @@ var (
 	ErrEmailTaken     = errors.New("email sudah terdaftar")
 	ErrNoOrganization = errors.New("akun belum terhubung ke organisasi")
 	ErrOwnerRole      = errors.New("peran owner tidak bisa diberikan atau diubah")
+	ErrOwnerApp       = errors.New("akses HR owner tidak bisa dicabut")
 	ErrSelfRole       = errors.New("tidak boleh mengubah peran sendiri")
 	ErrMemberNotFound = errors.New("anggota tidak ditemukan")
 	ErrAlreadyMember  = errors.New("akun sudah menjadi anggota perusahaan ini")
@@ -36,6 +37,12 @@ type RoleInput struct {
 
 type PasswordInput struct {
 	Password string `json:"password"`
+}
+
+// AppsInput: akses aplikasi anggota; ias_role wajib bila apps memuat ias.
+type AppsInput struct {
+	Apps    []string `json:"apps"`
+	IASRole string   `json:"ias_role"`
 }
 
 type BootstrapInput struct {
@@ -71,6 +78,11 @@ type Member struct {
 	Role          string    `json:"role"`
 	EmailVerified bool      `json:"email_verified"`
 	JoinedAt      time.Time `json:"joined_at"`
+	// Akses aplikasi; dihilangkan dari respons bila pemanggil tanpa app_access:view.
+	Apps           []string `json:"apps,omitzero"`
+	IASRole        string   `json:"ias_role,omitempty"`
+	IASSyncPending bool     `json:"ias_sync_pending,omitempty"`
+	IASSyncError   string   `json:"ias_sync_error,omitempty"` // alasan pengiriman terakhir gagal
 }
 
 type Role struct {

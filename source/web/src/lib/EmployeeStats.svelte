@@ -75,20 +75,20 @@
   <h2 class="mt-8 text-sm font-bold tracking-tight">Statistik karyawan</h2>
   <div class="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Aktif / nonaktif</p>
-      <p class="mt-2 text-2xl font-extrabold">{stats.active} <span class="text-base text-muted">/ {stats.inactive}</span></p>
+      <p class="text-sm text-slate-500">Aktif / nonaktif</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{stats.active} <span class="text-base text-muted">/ {stats.inactive}</span></p>
     </div>
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Rata-rata usia</p>
-      <p class="mt-2 text-2xl font-extrabold">{stats.avg_age != null ? stats.avg_age.toFixed(1) + ' th' : '—'}</p>
+      <p class="text-sm text-slate-500">Rata-rata usia</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{stats.avg_age != null ? stats.avg_age.toFixed(1) + ' th' : '—'}</p>
     </div>
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Rata-rata masa kerja</p>
-      <p class="mt-2 text-2xl font-extrabold">{stats.avg_tenure_years.toFixed(1)} th</p>
+      <p class="text-sm text-slate-500">Rata-rata masa kerja</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{stats.avg_tenure_years.toFixed(1)} th</p>
     </div>
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Dokumen ≤ 30 hari kedaluwarsa</p>
-      <p class="mt-2 text-2xl font-extrabold">{docs.length}</p>
+      <p class="text-sm text-slate-500">Dokumen ≤ 30 hari kedaluwarsa</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{docs.length}</p>
     </div>
   </div>
 

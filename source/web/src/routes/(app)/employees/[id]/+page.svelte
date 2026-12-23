@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, api } from '#lib/api';
@@ -215,8 +216,8 @@
     }
   }
 
-  function deleteDoc(d: Doc) {
-    if (!confirm(`Hapus dokumen "${d.title}"?`)) return;
+  async function deleteDoc(d: Doc) {
+    if (!(await ask(`Hapus dokumen "${d.title}"?`))) return;
     run(() => api(`/api/v1/employees/${id}/documents/${d.id}`, { method: 'DELETE' }), 'Dokumen dihapus.', 'Gagal menghapus dokumen.');
   }
 
@@ -294,8 +295,8 @@
     memberForm = { ...m, birth_date: m.birth_date ?? '' };
   }
 
-  function deleteMember(m: Member) {
-    if (!confirm(`Hapus ${m.name} dari data keluarga?`)) return;
+  async function deleteMember(m: Member) {
+    if (!(await ask(`Hapus ${m.name} dari data keluarga?`))) return;
     run(() => api(`/api/v1/employees/${id}/family/${m.id}`, { method: 'DELETE' }), 'Data keluarga dihapus.', 'Gagal menghapus.');
   }
 
@@ -310,7 +311,7 @@
 
 <div>
   <a href="/employees" class="text-xs font-semibold text-muted">← Karyawan</a>
-  <h1 class="mt-1 text-2xl font-extrabold tracking-tight">{emp?.name ?? 'Karyawan'}</h1>
+  <h1 class="text-2xl font-semibold">{emp?.name ?? 'Karyawan'}</h1>
   {#if emp}<p class="mt-1 text-sm text-muted">No. {emp.employee_no} · PTKP {emp.ptkp_status || '—'}</p>{/if}
 </div>
 
@@ -322,14 +323,14 @@
   {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
   {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
 
-  <div class="mt-5 flex flex-wrap gap-2">
-    <button class="btn {tab === 'profile' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'profile')}>Data karyawan</button>
-    <button class="btn {tab === 'login' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'login')}>Akun login</button>
-    <button class="btn {tab === 'docs' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'docs')}>Dokumen ({docs.length})</button>
-    <button class="btn {tab === 'family' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'family')}>
+  <div class="mt-5 tabs-bar">
+    <button class="tab {tab === 'profile' ? 'active' : ''}" onclick={() => (tab = 'profile')}>Data karyawan</button>
+    <button class="tab {tab === 'login' ? 'active' : ''}" onclick={() => (tab = 'login')}>Akun login</button>
+    <button class="tab {tab === 'docs' ? 'active' : ''}" onclick={() => (tab = 'docs')}>Dokumen ({docs.length})</button>
+    <button class="tab {tab === 'family' ? 'active' : ''}" onclick={() => (tab = 'family')}>
       Keluarga & tanggungan ({family?.items.length ?? 0})
     </button>
-    <button class="btn {tab === 'fields' ? 'btn-primary' : 'btn-ghost'}" onclick={() => (tab = 'fields')}>
+    <button class="tab {tab === 'fields' ? 'active' : ''}" onclick={() => (tab = 'fields')}>
       Data khusus ({fields.length})
     </button>
   </div>

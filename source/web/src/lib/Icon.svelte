@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { icons } from './icons';
-
+  // Ikon Lucide dari template IAS (/template/dreams.css); nama lama HR dipetakan ke nama Lucide.
+  const alias: Record<string, string> = {
+    dashboard: 'layout-dashboard', shield: 'shield-check', logout: 'log-out', refresh: 'refresh-cw', eyeOff: 'eye-off',
+    building: 'building-2', alert: 'triangle-alert', box: 'package'
+  };
   let { name, class: className = '' }: { name: string; class?: string } = $props();
 </script>
 
-<span class="inline-flex size-5 shrink-0 items-center justify-center {className}" aria-hidden="true">
-  {@html icons[name] ?? ''}
-</span>
+<i class="icon-{alias[name] ?? name} {className}" aria-hidden="true"></i>

@@ -145,8 +145,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Approval bertingkat</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Persetujuan</h1>
+    <h1 class="text-2xl font-semibold">Persetujuan</h1>
     <p class="mt-1 text-sm text-muted">Putuskan pengajuan yang menunggu Anda, atur alur per jenis pengajuan & departemen, dan delegasikan saat berhalangan.</p>
   </div>
 </div>

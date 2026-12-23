@@ -41,8 +41,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">HR Inti · F1</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Dasbor</h1>
+    <h1 class="text-2xl font-semibold">Dasbor</h1>
     <p class="mt-1 text-sm text-muted">Ringkasan karyawan, kehadiran hari ini, dan pengajuan yang menunggu.</p>
   </div>
   {#if sum}
@@ -57,24 +56,24 @@
 {#if sum}
   <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Karyawan aktif</p>
-      <p class="mt-2 text-2xl font-extrabold">{sum.active_employees}</p>
-      <p class="text-sm text-muted">Total karyawan berstatus aktif</p>
+      <p class="text-sm text-slate-500">Karyawan aktif</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{sum.active_employees}</p>
+      <p class="mt-1 text-xs text-slate-400">Total karyawan berstatus aktif</p>
     </div>
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Hadir hari ini</p>
-      <p class="mt-2 text-2xl font-extrabold">{sum.present}</p>
-      <p class="text-sm text-muted">{sum.late} terlambat · {sum.checked_out} sudah pulang</p>
+      <p class="text-sm text-slate-500">Hadir hari ini</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{sum.present}</p>
+      <p class="mt-1 text-xs text-slate-400">{sum.late} terlambat · {sum.checked_out} sudah pulang</p>
     </div>
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Belum presensi</p>
-      <p class="mt-2 text-2xl font-extrabold">{sum.not_present}</p>
-      <p class="text-sm text-muted">Dari karyawan aktif</p>
+      <p class="text-sm text-slate-500">Belum presensi</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{sum.not_present}</p>
+      <p class="mt-1 text-xs text-slate-400">Dari karyawan aktif</p>
     </div>
     <div class="card card-pad">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Menunggu persetujuan</p>
-      <p class="mt-2 text-2xl font-extrabold">{sum.pending_total}</p>
-      <p class="text-sm text-muted">{sum.pending_leave_requests} cuti · {sum.pending_attendance_corrections} koreksi</p>
+      <p class="text-sm text-slate-500">Menunggu persetujuan</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{sum.pending_total}</p>
+      <p class="mt-1 text-xs text-slate-400">{sum.pending_leave_requests} cuti · {sum.pending_attendance_corrections} koreksi</p>
     </div>
   </div>
   {#if sum.expiring_contracts?.length}

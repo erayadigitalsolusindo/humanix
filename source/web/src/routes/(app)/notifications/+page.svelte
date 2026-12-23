@@ -65,8 +65,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Akun / Notifikasi</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Notifikasi</h1>
+    <h1 class="text-2xl font-semibold">Notifikasi</h1>
     <p class="mt-1 text-sm text-muted">Persetujuan yang menunggu Anda dan keputusan atas pengajuan Anda.</p>
   </div>
   <div class="flex items-center gap-2">

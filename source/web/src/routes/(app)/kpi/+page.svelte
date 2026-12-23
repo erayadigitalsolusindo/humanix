@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -126,7 +127,7 @@
   }
 
   async function removeIndicator(x: Indicator) {
-    if (!confirm(`Hapus indikator ${x.code} — ${x.name}?`)) return;
+    if (!(await ask(`Hapus indikator ${x.code} — ${x.name}?`))) return;
     busy = true;
     error = '';
     message = '';
@@ -231,7 +232,7 @@
   }
 
   async function removeEval(ev: Eval) {
-    if (!confirm(`Hapus penilaian ${ev.employee_name} periode ${ev.period}?`)) return;
+    if (!(await ask(`Hapus penilaian ${ev.employee_name} periode ${ev.period}?`))) return;
     busy = true;
     error = '';
     message = '';
@@ -255,8 +256,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">HRIS / KPI</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">KPI</h1>
+    <h1 class="text-2xl font-semibold">KPI</h1>
     <p class="mt-1 text-sm text-muted">Indikator kinerja berbobot dan penilaian karyawan per periode. Nilai akhir = rata-rata berbobot; grade A ≥ 90, B ≥ 80, C ≥ 70, D &lt; 70.</p>
   </div>
   {#if canView && !loading}

@@ -27,6 +27,7 @@
     try {
       await api('/api/v1/auth/profile', { method: 'PUT', body: JSON.stringify({ name }) });
       await auth.load();
+      (window.parent as Window & { __hrMe?: () => void }).__hrMe?.(); // nama/email di bilah atas
       notice = 'Nama disimpan.';
     } catch (err) {
       error = errMsg(err, 'Gagal menyimpan profil.');
@@ -62,6 +63,7 @@
     try {
       await api('/api/v1/auth/email-change/confirm', { method: 'POST', body: JSON.stringify({ code: em.code }) });
       await auth.load();
+      (window.parent as Window & { __hrMe?: () => void }).__hrMe?.(); // nama/email di bilah atas
       em = { email: '', password: '', code: '', sent: false };
       notice = 'Email akun diganti. Gunakan email baru untuk masuk.';
     } catch (err) {
@@ -99,8 +101,7 @@
 </script>
 
 <div>
-  <p class="text-xs font-semibold text-muted">Akun / Profil</p>
-  <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Profil Saya</h1>
+  <h1 class="text-2xl font-semibold">Profil Saya</h1>
   <p class="mt-1 text-sm text-muted">Ubah nama, email (dengan kode verifikasi), kata sandi, verifikasi email, dan MFA akun Anda.</p>
 </div>
 

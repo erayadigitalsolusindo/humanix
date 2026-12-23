@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import MoneyInput from '#lib/MoneyInput.svelte';
@@ -178,7 +179,7 @@
   }
 
   async function returnAsset(a: Asset) {
-    if (!confirm(`Tarik aset ${a.code} — ${a.name} dari ${a.employee_name ?? 'karyawan'}?`)) return;
+    if (!(await ask(`Tarik aset ${a.code} — ${a.name} dari ${a.employee_name ?? 'karyawan'}?`))) return;
     busy = true;
     error = '';
     message = '';
@@ -195,7 +196,7 @@
   }
 
   async function remove(a: Asset) {
-    if (!confirm(`Hapus aset ${a.code} — ${a.name}?`)) return;
+    if (!(await ask(`Hapus aset ${a.code} — ${a.name}?`))) return;
     busy = true;
     error = '';
     message = '';
@@ -220,8 +221,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">HRIS / Inventaris Aset</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Inventaris Aset</h1>
+    <h1 class="text-2xl font-semibold">Inventaris Aset</h1>
     <p class="mt-1 text-sm text-muted">Catat aset perusahaan dan siapa karyawan yang memegangnya. Riwayat serah terima tersimpan otomatis.</p>
   </div>
   {#if canView && !loading}

@@ -57,6 +57,9 @@ type Service struct {
 	rdb        *redis.Client // kode verifikasi ganti email; nil = fitur nonaktif
 	mail       Mailer
 	webBaseURL string // dasar tautan email verifikasi
+	iasWebURL  string // alamat web IAS untuk portal; kosong = belum diatur
+	iasSSO     bool   // server OIDC HR aktif: IAS dibuka tanpa login ulang
+	iasPush    func(ctx context.Context, companyID, accountID uuid.UUID)
 }
 
 func New(pool *pgxpool.Pool, secret []byte, accessTTL, refreshTTL time.Duration) *Service {
@@ -103,7 +106,8 @@ func (s *Service) LoginMFA(ctx context.Context, email, password, totp string) (T
 }
 
 // LoginChannel seperti LoginMFA; login = email atau username. channel web/mobile mewajibkan izin web:view /
-// mobile:view di perusahaan bawaan (ErrChannel); "" = tanpa cek kanal.
+// mobile:view di perusahaan bawaan (ErrChannel); "" = tanpa cek kanal. Aturan akses aplikasi: lihat checkEntry.
+// Lebih dari 5 sandi salah per akun dalam 15 menit → *LoginLimitError.
 func (s *Service) LoginChannel(ctx context.Context, email, password, totp, channel string) (TokenPair, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var acc Account
@@ -112,15 +116,22 @@ func (s *Service) LoginChannel(ctx context.Context, email, password, totp, chann
 	var mfa bool
 	err := s.pool.QueryRow(ctx, accountByLoginSQL, email).
 		Scan(&acc.ID, &acc.Name, &acc.Email, &hash, &status, &mfa)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return TokenPair{}, ErrBadCredentials
+	unknown := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !unknown {
+		return TokenPair{}, err
 	}
-	if err != nil {
+	// Dihitung per akun (email dan username berbagi hitungan) sebelum sandi diperiksa, agar permintaan serentak tidak lolos.
+	limitKey := "hr:login-fail:acc:" + acc.ID.String()
+	if unknown {
+		limitKey = "hr:login-fail:acc:" + crypto.HashToken(email)
+	}
+	if err := s.hitLogin(ctx, limitKey, loginMaxAccount); err != nil {
 		return TokenPair{}, err
 	}
 	if hash == nil || status != "active" || !crypto.VerifyPassword(*hash, password) {
 		return TokenPair{}, ErrBadCredentials
 	}
+	s.clearLogin(ctx, limitKey)
 	if mfa {
 		if strings.TrimSpace(totp) == "" {
 			return TokenPair{}, ErrMFARequired
@@ -134,13 +145,13 @@ func (s *Service) LoginChannel(ctx context.Context, email, password, totp, chann
 	if err != nil {
 		return TokenPair{}, err
 	}
-	if channel != "" && cid != nil {
-		role, perms, err := s.loadRolePerms(ctx, *cid, acc.ID)
+	if cid != nil {
+		role, perms, apps, err := s.loadRolePerms(ctx, *cid, acc.ID)
 		if err != nil {
 			return TokenPair{}, err
 		}
-		if !channelAllowed(role, perms, channel) {
-			return TokenPair{}, ErrChannel
+		if err := checkEntry(role, perms, apps, channel); err != nil {
+			return TokenPair{}, err
 		}
 	}
 	sessionID, refresh, err := s.newSession(ctx, acc.ID, cid, "password")
@@ -169,7 +180,7 @@ type Member struct {
 }
 
 // VerifyMember memeriksa email + kata sandi akun lokal dan keanggotaan di perusahaan, tanpa membuat sesi.
-// Akun bukan anggota → ErrNoAccess.
+// Akun bukan anggota → ErrNoAccess; anggota tanpa akses HR → ErrNoApp.
 // totp wajib bila MFA akun aktif (ErrMFARequired / ErrMFAInvalid / ErrMFALocked).
 func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, password, totp string) (Member, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -196,9 +207,12 @@ func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, 
 			return Member{}, err
 		}
 	}
-	role, perms, err := s.loadRolePerms(ctx, companyID, m.Account.ID)
+	role, perms, apps, err := s.loadRolePerms(ctx, companyID, m.Account.ID)
 	if err != nil {
 		return Member{}, err
+	}
+	if !slices.Contains(apps, AppHR) {
+		return m, ErrNoApp
 	}
 	m.Role, m.Permissions = role, Principal{Perms: perms}.PermStrings()
 	return m, nil
@@ -244,23 +258,29 @@ func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 	if refreshToken == "" {
 		return nil
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET revoked_at = now() WHERE refresh_hash = $1 AND revoked_at IS NULL`,
-		crypto.HashToken(refreshToken))
+	var accountID uuid.UUID
+	err := s.pool.QueryRow(ctx, `UPDATE auth_sessions SET revoked_at = now() WHERE refresh_hash = $1 AND revoked_at IS NULL RETURNING account_id`,
+		crypto.HashToken(refreshToken)).Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
+		s.PushIAS(uuid.Nil, accountID)
+	}
 	return err
 }
 
-// SwitchCompany mengganti perusahaan aktif pada sesi lalu menerbitkan access token baru.
-func (s *Service) SwitchCompany(ctx context.Context, p Principal, companyID uuid.UUID) (string, error) {
+// SwitchCompany mengganti perusahaan aktif pada sesi lalu menerbitkan access token baru; syarat masuknya sama dengan login.
+func (s *Service) SwitchCompany(ctx context.Context, p Principal, companyID uuid.UUID, channel string) (string, error) {
 	if p.SessionID == uuid.Nil {
 		return "", ErrInvalidSession
 	}
-	var member bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_members WHERE company_id = $1 AND account_id = $2)`,
-		companyID, p.AccountID).Scan(&member); err != nil {
+	role, perms, apps, err := s.loadRolePerms(ctx, companyID, p.AccountID)
+	if err != nil {
 		return "", err
 	}
-	if !member {
-		return "", ErrNoAccess
+	if err := checkEntry(role, perms, apps, channel); err != nil {
+		return "", err
 	}
 	if _, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET company_id = $1 WHERE id = $2 AND account_id = $3`,
 		companyID, p.SessionID, p.AccountID); err != nil {
@@ -276,9 +296,11 @@ func (s *Service) AccountByID(ctx context.Context, accountID uuid.UUID) (Account
 	return acc, err
 }
 
+// defaultCompany memilih perusahaan pertama akun; yang punya akses HR didahulukan, lalu yang punya aplikasi lain.
 func (s *Service) defaultCompany(ctx context.Context, accountID uuid.UUID) (*uuid.UUID, error) {
 	var cid uuid.UUID
-	err := s.pool.QueryRow(ctx, `SELECT company_id FROM company_members WHERE account_id = $1 ORDER BY created_at, company_id LIMIT 1`, accountID).Scan(&cid)
+	err := s.pool.QueryRow(ctx, `SELECT company_id FROM company_members WHERE account_id = $1
+		ORDER BY 'hr' = ANY(apps) DESC, apps <> '{}' DESC, created_at, company_id LIMIT 1`, accountID).Scan(&cid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -327,6 +349,7 @@ type Principal struct {
 	SessionID uuid.UUID
 	Role      string
 	Perms     map[rbac.Perm]bool
+	Apps      []string // akses aplikasi di perusahaan aktif: hr, ias
 }
 
 // Can benar bila pemanggil punya izin modul:aksi.
@@ -385,11 +408,12 @@ func From(ctx context.Context) (Principal, bool) {
 	return p, ok
 }
 
-func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.UUID) (string, map[rbac.Perm]bool, error) {
+func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.UUID) (string, map[rbac.Perm]bool, []string, error) {
 	perms := map[rbac.Perm]bool{}
 	var role string
+	var apps []string
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT r.name, rp.module, rp.action
+		rows, err := tx.Query(ctx, `SELECT r.name, cm.apps, rp.module, rp.action
 			FROM company_members cm
 			JOIN roles r ON r.id = cm.role_id
 			LEFT JOIN role_permissions rp ON rp.role_id = cm.role_id
@@ -402,7 +426,7 @@ func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.U
 		for rows.Next() {
 			var name string
 			var mod, act *string
-			if err := rows.Scan(&name, &mod, &act); err != nil {
+			if err := rows.Scan(&name, &apps, &mod, &act); err != nil {
 				return err
 			}
 			if !found {
@@ -426,7 +450,7 @@ func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.U
 		}
 		return nil
 	})
-	return role, perms, err
+	return role, perms, apps, err
 }
 
 func channelAllowed(role string, perms map[rbac.Perm]bool, channel string) bool {
@@ -474,7 +498,7 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 				unauthorized(w)
 				return
 			}
-			role, perms, err := s.loadRolePerms(r.Context(), cid, accountID)
+			role, perms, apps, err := s.loadRolePerms(r.Context(), cid, accountID)
 			if errors.Is(err, ErrNoAccess) {
 				httpx.Error(w, http.StatusForbidden, "HR-AUTH-003", "Anda bukan anggota perusahaan ini.", nil)
 				return
@@ -483,11 +507,17 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 				httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 				return
 			}
-			p.CompanyID, p.Role, p.Perms = cid, role, perms
-			// Rute auth (me, logout, sesi) tetap boleh agar pengguna bisa keluar.
-			if !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") && !channelAllowed(role, perms, ChannelOf(r)) {
-				writeChannelErr(w, ChannelOf(r))
-				return
+			p.CompanyID, p.Role, p.Perms, p.Apps = cid, role, perms, apps
+			// Rute auth (me, logout, sesi) tetap boleh: dipakai portal akun khusus IAS dan agar pengguna bisa keluar.
+			if !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
+				if !slices.Contains(apps, AppHR) {
+					writeNoApp(w)
+					return
+				}
+				if !channelAllowed(role, perms, ChannelOf(r)) {
+					writeChannelErr(w, ChannelOf(r))
+					return
+				}
 			}
 		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))

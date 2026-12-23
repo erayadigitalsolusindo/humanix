@@ -198,9 +198,13 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, accountID uuid.UUID, c
 	if err != nil {
 		return Account{}, err
 	}
+	if err := ResendIAS(ctx, tx, accountID); err != nil {
+		return Account{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Account{}, err
 	}
+	s.PushIAS(uuid.Nil, accountID)
 	s.rdb.Del(ctx, key)
 	s.mail.SendBestEffort(old, "Email akun Eraya HR diganti",
 		fmt.Sprintf("Email masuk akun Eraya HR Anda telah diganti menjadi %s.\n\n"+
@@ -248,9 +252,14 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in PasswordIn
 		p.AccountID, p.SessionID); err != nil {
 		return err
 	}
+	// Sesi ini tetap masuk di HR, tetapi IAS yang dibuka dengan sandi lama ikut berakhir.
+	if _, err := tx.Exec(ctx, `UPDATE auth_sessions SET ias_logout_at = now() WHERE id = $1 AND ias_company_id IS NOT NULL`, p.SessionID); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	s.PushIAS(uuid.Nil, p.AccountID)
 	if s.mail != nil {
 		s.mail.SendBestEffort(email, "Kata sandi Eraya HR diganti",
 			"Kata sandi akun Eraya HR Anda baru saja diganti dan sesi di perangkat lain telah dikeluarkan.\n\n"+

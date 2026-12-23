@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -304,7 +305,7 @@
 
   // Hapus templat wajah karyawan (mis. karyawan keluar / ganti perangkat): karyawan daftar ulang di aplikasi.
   async function deleteFace(emp: Employee) {
-    if (!confirm(`Hapus data wajah ${emp.name}? Karyawan harus mendaftar ulang wajah di aplikasi.`)) return;
+    if (!(await ask(`Hapus data wajah ${emp.name}? Karyawan harus mendaftar ulang wajah di aplikasi.`))) return;
     error = '';
     message = '';
     try {
@@ -318,7 +319,7 @@
 
   // Lepas ikatan perangkat karyawan agar bisa presensi dari perangkat baru (HR-ATT-04).
   async function resetDevice(emp: Employee) {
-    if (!confirm(`Reset ikatan perangkat ${emp.name}? Karyawan bisa presensi dari perangkat baru.`)) return;
+    if (!(await ask(`Reset ikatan perangkat ${emp.name}? Karyawan bisa presensi dari perangkat baru.`))) return;
     error = '';
     message = '';
     try {
@@ -446,8 +447,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Kepegawaian / Karyawan</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Karyawan</h1>
+    <h1 class="text-2xl font-semibold">Karyawan</h1>
     <p class="mt-1 text-sm text-muted">{total} karyawan terdaftar di perusahaan aktif.</p>
   </div>
   <div class="flex flex-wrap items-center gap-2">

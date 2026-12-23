@@ -132,8 +132,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Absensi / Cuti &amp; Izin</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Cuti &amp; Izin</h1>
+    <h1 class="text-2xl font-semibold">Cuti &amp; Izin</h1>
     <p class="mt-1 text-sm text-muted">Pengajuan cuti/izin dari karyawan dan persetujuan atasan/HR.</p>
   </div>
 </div>

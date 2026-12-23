@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -20,9 +21,14 @@ type Config struct {
 	LogLevel        string
 	SecretKey       []byte // 32 byte: tanda tangan token akses
 	WebBaseURL      string
+	IASWebURL       string // alamat web IAS untuk kartu portal; kosong = belum diatur
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
 	SSO             SSOConfig
+
+	// Server OIDC untuk IAS; bersama IASWebURL. Salah satu kosong = fitur mati (diperiksa di auth.NewOIDC).
+	IASSSOClientSecret string
+	OIDCSigningKey     string
 }
 
 // SSOConfig konfigurasi Eraya SSO (OIDC authorization code + PKCE).
@@ -44,7 +50,8 @@ func Load() (Config, error) {
 		OwnerURL:        os.Getenv("DATABASE_OWNER_URL"),
 		RedisURL:        get("REDIS_URL", "redis://localhost:6391/0"),
 		LogLevel:        get("LOG_LEVEL", "info"),
-		WebBaseURL:      get("WEB_BASE_URL", "http://localhost:5204"),
+		WebBaseURL:      get("WEB_BASE_URL", "http://127.0.0.1:5204"),
+		IASWebURL:       os.Getenv("IAS_WEB_URL"),
 		AccessTokenTTL:  15 * time.Minute,
 		RefreshTokenTTL: 30 * 24 * time.Hour,
 		SSO: SSOConfig{
@@ -53,6 +60,8 @@ func Load() (Config, error) {
 			ClientSecret: os.Getenv("SSO_CLIENT_SECRET"),
 			RedirectURI:  os.Getenv("SSO_REDIRECT_URI"),
 		},
+		IASSSOClientSecret: os.Getenv("IAS_SSO_CLIENT_SECRET"),
+		OIDCSigningKey:     os.Getenv("OIDC_SIGNING_KEY"),
 	}
 	key, err := base64.StdEncoding.DecodeString(os.Getenv("SECRET_KEY"))
 	if err != nil || len(key) != 32 {
@@ -61,6 +70,9 @@ func Load() (Config, error) {
 	c.SecretKey = key
 	if c.DatabaseURL == "" || c.OwnerURL == "" {
 		return c, fmt.Errorf("DATABASE_URL and DATABASE_OWNER_URL are required")
+	}
+	if u := c.IASWebURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return c, fmt.Errorf("IAS_WEB_URL must start with http:// or https://")
 	}
 	return c, nil
 }

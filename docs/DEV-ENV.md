@@ -90,6 +90,24 @@ SSO_REDIRECT_URI=http://localhost:8084/api/v1/auth/sso/callback
 - Bila kosong, tombol SSO menampilkan `HR-AUTH-010` (503).
 - Callback mengarahkan browser ke `WEB_BASE_URL` dengan token di fragmen URL; web menyimpannya lalu membuka dasbor. Akun baru dibuat otomatis saat login SSO pertama (tertaut lewat `account_identities`), tanpa kata sandi lokal.
 
+## 5a-2. HR sebagai server login IAS (OIDC)
+
+Isi di `source/backend/.env` lalu restart API:
+
+```
+WEB_BASE_URL=http://127.0.0.1:5204
+IAS_WEB_URL=http://localhost:5203
+IAS_SSO_CLIENT_SECRET=<openssl rand -hex 32>
+OIDC_SIGNING_KEY=<openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | openssl base64 -A>
+```
+
+Peralihan di server nyata: `docs/PERALIHAN-LOGIN-IAS.md`. Di IAS: `SSO_PROVIDER=hr`, `SSO_ISSUER=http://127.0.0.1:5204/api/oidc`, `SSO_CLIENT_ID=ias`, `SSO_CLIENT_SECRET` sama dengan `IAS_SSO_CLIENT_SECRET`, `SSO_REDIRECT_URI=http://localhost:5203/auth/eraya/callback`.
+
+- `SSO_ISSUER` harus sama persis dengan `<WEB_BASE_URL>/api/oidc`. Cek: `curl http://127.0.0.1:5204/api/oidc/.well-known/openid-configuration` (web dan API harus jalan).
+- **`localhost` dan `127.0.0.1` tidak bisa ditukar.** Token HR ada di localStorage per origin: bila web HR dibuka di `127.0.0.1` tetapi `WEB_BASE_URL` memakai `localhost`, pengguna diminta login lagi saat membuka IAS dan logout dari IAS tidak mengeluarkan sesi yang satunya. `.env` lama yang masih memakai `http://localhost:5204` perlu diubah ke `http://127.0.0.1:5204`.
+- Akses, peran, dan logout dikirim HR ke IAS lewat kunci API IAS (web `/settings/ias`). Kunci itu butuh scope `members:write` (IAS: Pengaturan → API; kunci lama bisa diubah tanpa membuat yang baru), selain `master:read` dan `journal:*` untuk payroll. Yang gagal terkirim diulang `cmd/worker`, jadi worker harus jalan; alasannya tampil di `/members`.
+- Ganti `OIDC_SIGNING_KEY` = restart API; IAS mengambil kunci baru dari `jwks`. Hanya login yang sedang berjalan yang gagal.
+
 ## 5b. Web admin (SvelteKit)
 
 ```bash
@@ -206,7 +224,7 @@ Catatan F1: `GET /api/v1/leave-balances` menerima `year=YYYY` (opsional); cuti l
 go run ./cmd/worker
 ```
 
-Kerangka job latar (F0 hanya heartbeat). Job nyata (ekspor, payroll async, retry webhook) menyusul.
+Tiap 5 menit per perusahaan: presensi pulang otomatis dan pengiriman ulang akses/logout yang belum diterima IAS (butuh `SECRET_KEY`, `WEB_BASE_URL`, dan `IAS_*` yang sama dengan API). Harian: pengingat kontrak dan carry-over cuti. Ekspor dan payroll async menyusul.
 
 ## 7. Tes & gerbang CI
 

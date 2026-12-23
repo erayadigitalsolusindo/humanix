@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import PayrollExtraLines from '#lib/PayrollExtraLines.svelte';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
@@ -154,8 +155,8 @@
     }, 'Perhitungan selesai. Periksa pratinjau lalu finalisasi.');
   }
 
-  function finalizeRun(id: string) {
-    if (!confirm('Finalisasi payroll? Setelah final, data terkunci dan slip gaji terbit.')) return;
+  async function finalizeRun(id: string) {
+    if (!(await ask('Finalisasi payroll? Setelah final, data terkunci dan slip gaji terbit.'))) return;
     return act(async () => {
       detail = await api<RunDetail>(`/api/v1/payroll-runs/${id}/finalize`, { method: 'POST' });
       await load();
@@ -170,10 +171,10 @@
     }, 'Jurnal payroll terkirim ke IAS (status draf).');
   }
 
-  function cancelRun(r: Run) {
+  async function cancelRun(r: Run) {
     const reason = prompt(`Batalkan payroll ${r.period} ${r.run_no}? Kasbon & reimbursement dikembalikan, slip ditarik${r.ias_status === 'none' ? '' : ', dan jurnal balik dikirim ke IAS'}.\n\nAlasan pembatalan:`);
     if (!reason?.trim()) return;
-    const recreate = confirm('Buat run koreksi (draft) untuk periode yang sama sekarang?');
+    const recreate = await ask('Buat run koreksi (draft) untuk periode yang sama sekarang?');
     return act(async () => {
       const res = await api<{ correction: Run | null }>(`/api/v1/payroll-runs/${r.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason, recreate }) });
       await load();
@@ -337,13 +338,12 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Payroll / Penggajian</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Payroll</h1>
+    <h1 class="text-2xl font-semibold">Payroll</h1>
     <p class="mt-1 text-sm text-muted">Hitung gaji dari absensi, PPh 21 TER/Pasal 17, lembur, kasbon, THR, slip gaji, dan kirim jurnal ke IAS. Mapping akun jurnal diatur di <a class="text-primary underline" href="/settings/ias#ias-mapping">Pengaturan → Integrasi IAS</a>.</p>
   </div>
 </div>
 
-<div class="mt-5 flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+<div class="mt-5 tabs-bar">
   {#each tabs as t (t.id)}
     <button class="tab {tab === t.id ? 'active' : ''}" onclick={() => (tab = t.id)}>{t.label}</button>
   {/each}

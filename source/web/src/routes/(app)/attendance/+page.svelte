@@ -198,8 +198,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Absensi / Rekap Kehadiran</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Rekap Kehadiran</h1>
+    <h1 class="text-2xl font-semibold">Rekap Kehadiran</h1>
     <p class="mt-1 text-sm text-muted">Catatan presensi dari aplikasi mobile dan koreksi oleh HR/atasan.</p>
   </div>
   <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); load(); }}>

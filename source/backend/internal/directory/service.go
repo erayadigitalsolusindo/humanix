@@ -229,7 +229,8 @@ func (s *Service) ListRoles(ctx context.Context, companyID uuid.UUID) ([]Role, e
 func (s *Service) ListMembers(ctx context.Context, companyID uuid.UUID) ([]Member, error) {
 	out := []Member{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT cm.account_id, a.name, a.email, COALESCE(a.username,''), cm.role_id, r.name, a.email_verified_at IS NOT NULL, cm.created_at
+		rows, err := tx.Query(ctx, `SELECT cm.account_id, a.name, a.email, COALESCE(a.username,''), cm.role_id, r.name, a.email_verified_at IS NOT NULL, cm.created_at,
+				cm.apps, COALESCE(cm.ias_role, ''), cm.ias_sync_pending, COALESCE(cm.ias_sync_error, '')
 			FROM company_members cm
 			JOIN accounts a ON a.id = cm.account_id
 			JOIN roles r ON r.id = cm.role_id
@@ -241,7 +242,8 @@ func (s *Service) ListMembers(ctx context.Context, companyID uuid.UUID) ([]Membe
 		defer rows.Close()
 		for rows.Next() {
 			var m Member
-			if err := rows.Scan(&m.AccountID, &m.Name, &m.Email, &m.Username, &m.RoleID, &m.Role, &m.EmailVerified, &m.JoinedAt); err != nil {
+			if err := rows.Scan(&m.AccountID, &m.Name, &m.Email, &m.Username, &m.RoleID, &m.Role, &m.EmailVerified, &m.JoinedAt,
+				&m.Apps, &m.IASRole, &m.IASSyncPending, &m.IASSyncError); err != nil {
 				return err
 			}
 			out = append(out, m)

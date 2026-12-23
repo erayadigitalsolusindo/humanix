@@ -82,7 +82,7 @@ func TestKPIDB(t *testing.T) {
 			return err
 		}
 		for _, a := range []string{"view", "create", "edit", "delete", "approve"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, company_id, module, action) VALUES ($1,$2,'employees',$3)`, roleID, co, a); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO role_permissions (role_id, company_id, module, action) VALUES ($1,$2,'kpi',$3)`, roleID, co, a); err != nil {
 				return err
 			}
 		}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -94,7 +95,7 @@
   }
 
   async function rotate(c: Client) {
-    if (!confirm(`Ganti secret "${c.name}"? Secret lama langsung tidak berlaku.`)) return;
+    if (!(await ask(`Ganti secret "${c.name}"? Secret lama langsung tidak berlaku.`))) return;
     try {
       issued = await api<Issued>(`/api/v1/api-clients/${c.id}/rotate`, { method: 'POST' });
     } catch (err) {
@@ -103,7 +104,7 @@
   }
 
   async function revoke(c: Client) {
-    if (!confirm(`Cabut kredensial "${c.name}"? Aplikasi yang memakainya langsung ditolak.`)) return;
+    if (!(await ask(`Cabut kredensial "${c.name}"? Aplikasi yang memakainya langsung ditolak.`))) return;
     try {
       await api(`/api/v1/api-clients/${c.id}`, { method: 'DELETE' });
       await load();
@@ -124,8 +125,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Pengaturan / REST API</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Kredensial REST API (HMAC)</h1>
+    <h1 class="text-2xl font-semibold">Kredensial REST API (HMAC)</h1>
     <p class="mt-1 text-sm text-muted">
       Kunci untuk aplikasi lain yang memanggil <code class="kbd">/api/ext/v1</code>: login memakai akun Eraya HR, baca karyawan, organisasi, kehadiran & cuti.
     </p>

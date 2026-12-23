@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { ApiError, api } from '#lib/api';
   import MoneyInput from '#lib/MoneyInput.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
@@ -89,7 +90,7 @@
             <td class="whitespace-nowrap">
               <button class="btn btn-ghost btn-sm" onclick={() => download(`/api/v1/honorarium/${h.id}/pdf`, `bukti-potong-${h.bp_no.replaceAll('/', '-')}.pdf`)}>Bukti potong</button>
               {#if canApprove && (h.ias_status === 'none' || h.ias_status === 'failed')}<button class="btn btn-outline btn-sm" onclick={() => run(() => api(`/api/v1/honorarium/${h.id}/post-to-ias`, { method: 'POST' }))} disabled={busy}>Kirim ke IAS</button>{/if}
-              {#if canEdit && (h.ias_status === 'none' || h.ias_status === 'failed' || h.ias_status === 'reversed')}<button class="btn btn-ghost btn-sm text-danger" onclick={() => confirm('Hapus pembayaran ini?') && run(() => api(`/api/v1/honorarium/${h.id}`, { method: 'DELETE' }))} disabled={busy}>Hapus</button>{/if}
+              {#if canEdit && (h.ias_status === 'none' || h.ias_status === 'failed' || h.ias_status === 'reversed')}<button class="btn btn-ghost btn-sm text-danger" onclick={async () => (await ask('Hapus pembayaran ini?')) && run(() => api(`/api/v1/honorarium/${h.id}`, { method: 'DELETE' }))} disabled={busy}>Hapus</button>{/if}
             </td>
           </tr>
         {:else}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // Field khusus karyawan per perusahaan (gelar, STR, dll).
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -96,7 +97,7 @@
   }
 
   async function remove(f: FieldDef) {
-    if (!confirm(`Hapus field "${f.label}"? Semua nilai field ini di data karyawan ikut terhapus.`)) return;
+    if (!(await ask(`Hapus field "${f.label}"? Semua nilai field ini di data karyawan ikut terhapus.`))) return;
     try {
       await api(`/api/v1/employee-fields/${f.id}`, { method: 'DELETE' });
       await load();
@@ -113,8 +114,7 @@
 </script>
 
 <div>
-  <p class="text-xs font-semibold text-muted">Karyawan / Pengaturan</p>
-  <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Field Khusus Karyawan</h1>
+  <h1 class="text-2xl font-semibold">Field Khusus Karyawan</h1>
   <p class="mt-1 text-sm text-muted">
     Tambah data di luar field bawaan HR, misalnya gelar, nomor STR, atau spesialisasi. Field aktif tampil sebagai form dinamis di halaman detail karyawan (tab Data khusus).
   </p>

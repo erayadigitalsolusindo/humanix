@@ -26,6 +26,7 @@ if (Test-Path (Join-Path $web 'package.json')) {
   Push-Location $web
   try {
     Step 'web check' { bun run check }
+    Step 'web test' { bun run test }
     Step 'web build' { bun run build }
   } finally {
     Pop-Location

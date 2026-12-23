@@ -58,8 +58,22 @@ export function consumeHashTokens(): boolean {
 
 let refreshing: Promise<boolean> | null = null;
 
+// Tiap jendela menu adalah iframe satu origin. Rotasi token hanya dijalankan induk: refresh token sekali pakai,
+// jadi dua iframe yang merotasi bersamaan akan membuat sesi dicabut.
+type Host = Window & { __hrRefresh?: () => Promise<boolean> };
+export const embedded = typeof window !== 'undefined' && window.self !== window.top;
+if (typeof window !== 'undefined' && !embedded) (window as Host).__hrRefresh = refreshTokens;
+
 // Rotasi refresh token. Mengembalikan true bila token akses baru tersimpan.
 export async function refreshTokens(): Promise<boolean> {
+  if (embedded) {
+    try {
+      const host = (window.top as Host).__hrRefresh;
+      if (host) return host();
+    } catch {
+      /* induk beda origin: rotasi sendiri */
+    }
+  }
   if (refreshing) return refreshing;
   refreshing = (async () => {
     const rt = getRefreshToken();

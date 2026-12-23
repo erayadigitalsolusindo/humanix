@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="id" class="dark">
+<html lang="id" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Eraya HR</title>
+    <link rel="stylesheet" href="/template/dreams.css" />
+    <script>try{var s=localStorage.getItem("theme");if(s?s=="dark":matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark"}catch(e){}</script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

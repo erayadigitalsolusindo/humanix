@@ -15,6 +15,11 @@
     role: string;
     email_verified: boolean;
     joined_at: string;
+    // Hanya dikirim server ke pemegang app_access:view.
+    apps?: string[];
+    ias_role?: string;
+    ias_sync_pending?: boolean;
+    ias_sync_error?: string;
   };
   type Role = { id: string; name: string; is_system: boolean; permissions: string[] };
 
@@ -35,6 +40,15 @@
   let pwFor = $state<Member | null>(null);
   let newPass = $state('');
   let pwBusy = $state(false);
+  let appsFor = $state<Member | null>(null);
+  let appsForm = $state({ hr: true, ias: false, ias_role: '' });
+  let appsBusy = $state(false);
+  // Peran IAS diambil dari IAS saat form akses pertama dibuka; null = belum termuat.
+  let iasRoles = $state<string[] | null>(null);
+  let iasError = $state('');
+  let iasLoading = $state(false);
+  const IAS_ROLE: Record<string, string> = { admin: 'Admin', accountant: 'Akuntan', staff: 'Staf', viewer: 'Pembaca' };
+  const iasRoleLabel = (k = '') => IAS_ROLE[k] ?? k;
   // owner tidak bisa diberikan lewat API anggota.
   const assignable = $derived(roles.filter((r) => r.name !== 'owner'));
 
@@ -94,6 +108,44 @@
     }
   }
 
+  function openApps(m: Member) {
+    appsFor = m;
+    appsForm = { hr: m.apps?.includes('hr') ?? false, ias: m.apps?.includes('ias') ?? false, ias_role: m.ias_role ?? '' };
+    if (!iasRoles) loadIasRoles();
+  }
+
+  async function loadIasRoles() {
+    iasLoading = true;
+    iasError = '';
+    try {
+      iasRoles = (await api<{ items: { key: string }[] }>('/api/v1/integration/ias/roles')).items.map((r) => r.key);
+    } catch (err) {
+      iasError = errMsg(err, 'Gagal memuat daftar peran IAS.');
+    } finally {
+      iasLoading = false;
+    }
+  }
+
+  async function saveApps() {
+    if (!appsFor) return;
+    appsBusy = true;
+    error = '';
+    notice = '';
+    try {
+      const apps = (['hr', 'ias'] as const).filter((a) => appsForm[a]);
+      const res = await api<Member>(`/api/v1/members/${appsFor.account_id}/apps`, { method: 'PUT', body: JSON.stringify({ apps, ias_role: appsForm.ias_role }) });
+      members = members.map((m) => (m.account_id === res.account_id ? { ...m, apps: res.apps, ias_role: res.ias_role, ias_sync_pending: res.ias_sync_pending, ias_sync_error: res.ias_sync_error } : m));
+      notice = res.ias_sync_pending
+        ? `Akses aplikasi ${res.name} disimpan, tetapi belum diterima IAS dan akan dikirim ulang otomatis. ${res.ias_sync_error ?? ''}`
+        : `Akses aplikasi ${res.name} disimpan.`;
+      appsFor = null;
+    } catch (err) {
+      error = errMsg(err, 'Gagal menyimpan akses aplikasi.');
+    } finally {
+      appsBusy = false;
+    }
+  }
+
   async function changeRole(m: Member, role: string) {
     error = '';
     notice = '';
@@ -146,15 +198,14 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Pengaturan / Anggota &amp; Peran</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Anggota &amp; Peran</h1>
+    <h1 class="text-2xl font-semibold">Anggota &amp; Peran</h1>
     <p class="mt-1 text-sm text-muted">
       Anggota perusahaan aktif ({auth.activeCompany?.name ?? '—'}) dan izin tiap peran. Izin final ditentukan server.
     </p>
   </div>
 </div>
 
-<div class="mt-6 inline-flex gap-1 rounded-xl border border-line bg-surface-2 p-1.5">
+<div class="mt-6 tabs-bar">
   <button class="tab {tab === 'anggota' ? 'active' : ''}" onclick={() => (tab = 'anggota')}>
     Anggota <span class="badge badge-neutral">{members.length}</span>
   </button>
@@ -218,10 +269,40 @@
       </div>
     </form>
   {/if}
+  {#if appsFor}
+    <form class="card card-pad mt-4" onsubmit={(e) => { e.preventDefault(); saveApps(); }}>
+      <p class="font-semibold">Akses aplikasi: {appsFor.name}</p>
+      <p class="text-xs text-muted">Perubahan langsung dikirim ke IAS. Mencabut akses IAS juga mengeluarkan orang ini dari IAS. Peran pemilik (owner) hanya bisa diatur di IAS.</p>
+      <div class="mt-3 flex flex-wrap items-center gap-4">
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={appsForm.hr} disabled={appsFor.role === 'owner'} /> Eraya HR</label>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={appsForm.ias} /> IAS</label>
+        {#if appsForm.ias}
+          <div>
+            <label class="label" for="m-iasrole">Peran di IAS</label>
+            <select class="input" id="m-iasrole" bind:value={appsForm.ias_role} required disabled={!iasRoles}>
+              <option value="" disabled>{iasLoading ? 'Memuat peran…' : '— pilih —'}</option>
+              {#each iasRoles ?? [] as k (k)}<option value={k}>{iasRoleLabel(k)}</option>{/each}
+              {#if appsForm.ias_role && !iasRoles?.includes(appsForm.ias_role)}
+                <option value={appsForm.ias_role}>{iasRoleLabel(appsForm.ias_role)}{iasRoles ? ' (tidak ada di IAS)' : ''}</option>
+              {/if}
+            </select>
+          </div>
+        {/if}
+        <button class="btn btn-primary" disabled={appsBusy}>{appsBusy ? 'Menyimpan…' : 'Simpan akses'}</button>
+        <button type="button" class="btn btn-ghost" disabled={appsBusy} onclick={() => (appsFor = null)}>Batal</button>
+      </div>
+      {#if appsForm.ias && iasError}
+        <p class="mt-3 text-sm text-danger" role="alert">
+          Daftar peran IAS tidak bisa dimuat. {iasError}
+          <button type="button" class="btn btn-outline btn-sm ml-1" disabled={iasLoading} onclick={loadIasRoles}>Coba lagi</button>
+        </p>
+      {/if}
+    </form>
+  {/if}
   <div class="table-wrap mt-4">
     <table class="table">
       <thead>
-        <tr><th>Nama</th><th>Email</th><th>Peran</th><th>Bergabung</th><th>Aksi</th></tr>
+        <tr><th>Nama</th><th>Email</th><th>Peran</th>{#if auth.can('app_access', 'view')}<th>Aplikasi</th>{/if}<th>Bergabung</th><th>Aksi</th></tr>
       </thead>
       <tbody>
         {#each members as m (m.account_id)}
@@ -257,6 +338,18 @@
                 <span class="badge badge-primary">{roleLabel(m.role)}</span>
               {/if}
             </td>
+            {#if auth.can('app_access', 'view')}
+              <td>
+                {#if m.apps?.includes('hr')}<span class="badge badge-primary">HR</span>{/if}
+                {#if m.apps?.includes('ias')}<span class="badge badge-primary">IAS: {iasRoleLabel(m.ias_role)}</span>{/if}
+                {#if !m.apps?.length}<span class="badge badge-neutral">Tanpa akses</span>{/if}
+                {#if m.ias_sync_pending}
+                  <span class="badge badge-warning">Menunggu sinkron ke IAS</span>
+                  {#if m.ias_sync_error}<p class="mt-1 text-xs text-muted">{m.ias_sync_error}</p>{/if}
+                {/if}
+                {#if auth.can('app_access', 'edit')}<button class="btn btn-outline btn-sm ml-1" onclick={() => openApps(m)}>Ubah akses</button>{/if}
+              </td>
+            {/if}
             <td>{fmtDate(m.joined_at)}</td>
             <td>
               {#if auth.can('members', 'edit') && m.role !== 'owner'}

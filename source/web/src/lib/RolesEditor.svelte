@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
 
@@ -31,6 +32,7 @@
     tax_withholders: ['NPWP pemotong', 'NPWP pemotong'],
     announcements: ['Pengumuman', 'Pengumuman'],
     members: ['Anggota & peran', 'Anggota'],
+    app_access: ['Akses aplikasi HR/IAS per anggota, termasuk ganti sandi akun ber-akses IAS', 'Akses aplikasi'],
     settings: ['Alur persetujuan & delegasi', 'Alur persetujuan'],
     ias: ['Integrasi IAS (koneksi & mapping akun jurnal)', 'IAS'],
     api_clients: ['REST API (kredensial klien)', 'REST API'],
@@ -106,7 +108,7 @@
   }
 
   async function remove(r: Role) {
-    if (!confirm(`Hapus peran ${r.name}?`)) return;
+    if (!(await ask(`Hapus peran ${r.name}?`))) return;
     error = '';
     notice = '';
     try {

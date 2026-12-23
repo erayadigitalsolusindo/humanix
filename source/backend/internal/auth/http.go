@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -110,8 +111,10 @@ func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
 
 // ssoCallback menukar kode, memverifikasi id_token, lalu mengarahkan ke web dengan token di fragmen URL.
 func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	q := url.Values{}
 	fail := func(code string) {
-		http.Redirect(w, r, h.sso.webBaseURL+"/login?sso_error="+url.QueryEscape(code), http.StatusFound)
+		q.Set("sso_error", code)
+		http.Redirect(w, r, h.sso.webBaseURL+"/login?"+q.Encode(), http.StatusFound)
 	}
 	cookie, err := r.Cookie(ssoCookie)
 	if err != nil {
@@ -123,6 +126,10 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil || r.URL.Query().Get("state") != st.State {
 		fail("state")
 		return
+	}
+	// Login yang gagal tetap membawa next, agar masuk dengan sandi sesudahnya kembali ke tujuan semula.
+	if u, err := url.Parse(st.Redirect); err == nil && u.Query().Has("next") {
+		q.Set("next", u.Query().Get("next"))
 	}
 	if e := r.URL.Query().Get("error"); e != "" {
 		fail("denied")
@@ -165,6 +172,10 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, ErrSSODisabled) {
 		fail("disabled")
+		return
+	}
+	if errors.Is(err, ErrNoApp) {
+		fail("no_app")
 		return
 	}
 	if err != nil {
@@ -231,13 +242,28 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Email/username dan kata sandi wajib diisi.", nil)
 		return
 	}
-	pair, err := h.svc.LoginChannel(r.Context(), in.Email, in.Password, in.TOTP, ChannelOf(r))
+	ip := clientIP(r)
+	var pair TokenPair
+	err := h.svc.checkLoginIP(r.Context(), ip)
+	if err == nil {
+		pair, err = h.svc.LoginChannel(r.Context(), in.Email, in.Password, in.TOTP, ChannelOf(r))
+	}
+	var limit *LoginLimitError
+	if errors.As(err, &limit) {
+		writeLoginLimit(w, limit)
+		return
+	}
 	if errors.Is(err, ErrBadCredentials) {
+		_ = h.svc.hitLogin(r.Context(), loginIPKey(ip), loginMaxIP)
 		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", "Email/username atau kata sandi salah.", nil)
 		return
 	}
 	if errors.Is(err, ErrChannel) {
 		writeChannelErr(w, ChannelOf(r))
+		return
+	}
+	if errors.Is(err, ErrNoApp) {
+		writeNoApp(w)
 		return
 	}
 	if errors.Is(err, ErrMFARequired) {
@@ -315,7 +341,24 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
 	}
+	companies, err := h.svc.myCompanies(r.Context(), p.AccountID)
+	if err != nil {
+		slog.Error("me companies", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
+	apps, iasURL := p.Apps, ""
+	if apps == nil {
+		apps = []string{}
+	}
+	if slices.Contains(apps, AppIAS) {
+		iasURL = h.svc.iasWebURL
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
+		"apps":        apps,
+		"ias_web_url": iasURL,
+		"ias_sso":     iasURL != "" && h.svc.iasSSO,
+		"companies":   companies,
 		"account":     acc,
 		"security":    sec,
 		"company_id":  companyID,
@@ -427,9 +470,17 @@ func (h *Handler) switchCompany(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "company_id tidak valid.", nil)
 		return
 	}
-	access, err := h.svc.SwitchCompany(r.Context(), p, cid)
+	access, err := h.svc.SwitchCompany(r.Context(), p, cid, ChannelOf(r))
 	if errors.Is(err, ErrNoAccess) {
 		httpx.Error(w, http.StatusForbidden, "HR-AUTH-003", "Anda bukan anggota perusahaan ini.", nil)
+		return
+	}
+	if errors.Is(err, ErrNoApp) {
+		writeNoApp(w)
+		return
+	}
+	if errors.Is(err, ErrChannel) {
+		writeChannelErr(w, ChannelOf(r))
 		return
 	}
 	if errors.Is(err, ErrInvalidSession) {

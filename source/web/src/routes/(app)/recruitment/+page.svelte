@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -193,7 +194,7 @@
   }
 
   async function removeVacancy(v: Vacancy) {
-    if (!confirm(`Hapus lowongan "${v.title}"?`)) return;
+    if (!(await ask(`Hapus lowongan "${v.title}"?`))) return;
     busy = true;
     error = '';
     message = '';
@@ -260,7 +261,7 @@
   }
 
   async function removeApplicant(a: Applicant) {
-    if (!confirm(`Hapus pelamar ${a.name}?`)) return;
+    if (!(await ask(`Hapus pelamar ${a.name}?`))) return;
     busy = true;
     error = '';
     message = '';
@@ -312,8 +313,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">HRIS / Rekrutmen</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Rekrutmen</h1>
+    <h1 class="text-2xl font-semibold">Rekrutmen</h1>
     <p class="mt-1 text-sm text-muted">
       Lowongan, pelamar, dan tahapan seleksi. Pelamar yang diterima langsung dibuat sebagai karyawan aktif.
     </p>

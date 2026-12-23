@@ -431,6 +431,20 @@
 
 <style>
   .dev {
+    /* Gaya global (app.css, dreams.css) mengikuti palet halaman ini, bukan tema aplikasi. */
+    --color-white: var(--panel);
+    --color-slate-50: var(--panel-2);
+    --color-slate-100: var(--line);
+    --color-slate-200: var(--line);
+    --color-slate-300: var(--line);
+    --color-slate-400: var(--muted);
+    --color-slate-500: var(--muted);
+    --color-slate-800: var(--ink);
+    --surface-raised: var(--panel);
+    --surface-sunken: var(--panel-2);
+    --border-default: var(--line);
+    --text-primary: var(--ink);
+    --text-secondary: var(--muted);
     --bg: #0a1020;
     --panel: #0f172a;
     --panel-2: #131c31;
@@ -457,6 +471,9 @@
     --accent: #0891b2;
     --accent-2: #2563eb;
     --code-bg: #0f172a;
+  }
+  .dev :is(h1, h2, h3, h4, th, button) {
+    text-transform: none;
   }
   .mono,
   code,

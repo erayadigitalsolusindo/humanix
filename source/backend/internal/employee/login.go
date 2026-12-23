@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"eraya-hr/backend/internal/activity"
+	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/platform/crypto"
 )
@@ -21,9 +22,7 @@ var (
 
 var usernameRe = regexp.MustCompile(`^[a-z0-9._-]{3,50}$`)
 
-// placeholderDomain: akun karyawan tanpa email memakai email semu <username>@tanpa-email.invalid
-// (kolom accounts.email wajib); domain .invalid tidak pernah bisa menerima email.
-const placeholderDomain = "@tanpa-email.invalid"
+const placeholderDomain = auth.PlaceholderDomain
 
 // LoginInfo adalah akun login yang tertaut ke karyawan (kosong bila belum ada).
 type LoginInfo struct {
@@ -59,7 +58,8 @@ func (s *Service) GetLogin(ctx context.Context, companyID, id uuid.UUID) (LoginI
 
 // SetLogin membuat atau mengubah akun login karyawan (username + kata sandi, tanpa email).
 // Akun baru menjadi anggota perusahaan dengan peran "employee". Akun yang sudah ada berperan selain
-// "employee" hanya boleh diubah oleh pemegang members:edit; akun owner tidak pernah.
+// "employee" hanya boleh diubah oleh pemegang members:edit; akun owner tidak pernah. Ganti sandi akun
+// ber-akses IAS butuh app_access:edit (auth.ErrAppAccess).
 func (s *Service) SetLogin(ctx context.Context, companyID, actorID, id uuid.UUID, canManageMembers bool, in LoginInput) (LoginInfo, error) {
 	in.Username = strings.ToLower(strings.TrimSpace(in.Username))
 	if in.Username != "" && !usernameRe.MatchString(in.Username) {
@@ -145,8 +145,14 @@ func (s *Service) SetLogin(ctx context.Context, companyID, actorID, id uuid.UUID
 				if err != nil {
 					return err
 				}
+				if err := auth.ResendIAS(ctx, tx, *accountID); err != nil {
+					return err
+				}
 			}
 			if hash != "" {
+				if err := auth.GuardAccount(ctx, tx, companyID, actorID, *accountID); err != nil {
+					return err
+				}
 				if _, err := tx.Exec(ctx, `UPDATE accounts SET password_hash=$2, updated_at=now() WHERE id=$1`, *accountID, hash); err != nil {
 					return err
 				}

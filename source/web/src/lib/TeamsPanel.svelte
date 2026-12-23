@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
 
@@ -86,7 +87,7 @@
   }
 
   async function remove(t: Team) {
-    if (!confirm(`Hapus tim ${t.name}? Anggotanya tidak ikut terhapus.`)) return;
+    if (!(await ask(`Hapus tim ${t.name}? Anggotanya tidak ikut terhapus.`))) return;
     error = '';
     try {
       await api(`/api/v1/teams/${t.id}`, { method: 'DELETE' });

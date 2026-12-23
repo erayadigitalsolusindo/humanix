@@ -255,8 +255,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Absensi / Live Tracking</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Live Tracking</h1>
+    <h1 class="text-2xl font-semibold">Live Tracking</h1>
     <p class="mt-1 text-sm text-muted">Pantau posisi karyawan lapangan, riwayat rute, jarak tempuh, kunjungan klien, dan insentif payroll.</p>
   </div>
   <button class="btn btn-outline" onclick={refreshAll} disabled={busy}><Icon name="refresh" /> Muat ulang</button>

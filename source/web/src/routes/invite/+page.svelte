@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import ThemeButton from '#lib/ThemeButton.svelte';
   import { ApiError, api } from '#lib/api';
 
   // Terima undangan anggota (HR-ORG-05) tanpa login.
@@ -37,7 +38,11 @@
   }
 </script>
 
-<div class="grid min-h-screen place-items-center p-6">
+<header class="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
+  <a href="/login" class="flex items-center gap-2"><img src="/logo.webp" alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">Eraya HR</span></a>
+  <ThemeButton />
+</header>
+<main class="grid place-items-center p-6 pt-16">
   <div class="card card-pad w-full max-w-sm">
     <p class="card-title">Undangan Eraya HR</p>
     {#if done}
@@ -62,4 +67,4 @@
       <p class="mt-3 text-sm text-muted">Memuat undangan…</p>
     {/if}
   </div>
-</div>
+</main>

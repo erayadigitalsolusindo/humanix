@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
@@ -114,7 +115,7 @@
   }
 
   async function deleteCredentials() {
-    if (!confirm('Hapus kredensial IAS yang tersimpan di database perusahaan?')) return;
+    if (!(await ask('Hapus kredensial IAS yang tersimpan di database perusahaan?'))) return;
     saving = true;
     error = '';
     notice = '';
@@ -193,8 +194,7 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <p class="text-xs font-semibold text-muted">Pengaturan / Integrasi IAS</p>
-    <h1 class="mt-1 text-2xl font-extrabold tracking-tight">Integrasi IAS (Intelligent Accounting System)</h1>
+    <h1 class="text-2xl font-semibold">Integrasi IAS (Intelligent Accounting System)</h1>
     <p class="mt-1 text-sm text-muted">
       Eraya HR mengirim jurnal payroll sebagai draf ke IAS. Secret disimpan terenkripsi di server, tidak pernah ditampilkan lagi ke browser.
     </p>
@@ -214,7 +214,7 @@
 <div class="mt-6 grid gap-4 lg:grid-cols-2">
   <div class="card card-pad">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="text-xs font-semibold tracking-wide text-muted uppercase">Kredensial aktif</p>
+      <p class="card-title">Kredensial aktif</p>
       <div class="flex flex-wrap items-center gap-2">
         {#if result}
           <span class="badge badge-success"><Icon name="check" class="size-3.5" /> Terhubung</span>
@@ -253,7 +253,7 @@
   </div>
 
   <div class="card card-pad" id="ias-cred">
-    <p class="text-xs font-semibold tracking-wide text-muted uppercase">Kredensial perusahaan</p>
+    <p class="card-title">Kredensial perusahaan</p>
     {#if !canEdit}
       <p class="mt-2 text-sm text-muted">Peran Anda tidak memiliki izin <code class="kbd">settings:edit</code> untuk mengubah kredensial.</p>
     {:else}
@@ -311,8 +311,8 @@
           <div class="relative flex flex-col gap-5 sm:flex-row sm:items-start">
             <div class="relative grid size-14 shrink-0 place-items-center">
               <span class="absolute inset-0 animate-ping rounded-2xl bg-danger/20"></span>
-              <span class="relative grid size-14 place-items-center rounded-2xl bg-danger text-white shadow-lg shadow-danger/30">
-                <Icon name="plug" class="size-7" />
+              <span class="relative grid size-14 place-items-center rounded-2xl bg-danger text-[#fff] shadow-lg shadow-danger/30">
+                <Icon name="plug" class="text-3xl" />
               </span>
             </div>
             <div class="min-w-0 flex-1">
