@@ -117,6 +117,7 @@ func (h *Handler) clientFor(w http.ResponseWriter, r *http.Request) (*Client, bo
 	return c, true
 }
 
+// writeRemoteErr memakai 424, bukan 502: Cloudflare mengganti isi jawaban 502 sehingga pesannya tidak sampai ke pengguna.
 func writeRemoteErr(w http.ResponseWriter, op string, err error) {
 	if errors.Is(err, ErrNotConfigured) {
 		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-001", "Kredensial IAS belum diatur di server.", nil)
@@ -126,14 +127,14 @@ func writeRemoteErr(w http.ResponseWriter, op string, err error) {
 	if errors.As(err, &apiErr) {
 		slog.Warn(op, "status", apiErr.Status, "body", apiErr.Body)
 		if strings.Contains(apiErr.Body, `"insufficient_scope"`) {
-			httpx.Error(w, http.StatusBadGateway, "HR-IAS-008", "Kunci API IAS belum punya scope yang dibutuhkan. Centang scope itu di IAS, menu Pengaturan > API.", nil)
+			httpx.Error(w, http.StatusFailedDependency, "HR-IAS-008", "Kunci API IAS belum punya scope yang dibutuhkan. Centang scope itu di IAS, menu Pengaturan > API.", nil)
 			return
 		}
-		httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
+		httpx.Error(w, http.StatusFailedDependency, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
 		return
 	}
 	slog.Warn(op, "err", err)
-	httpx.Error(w, http.StatusBadGateway, "HR-IAS-003", "Gagal terhubung ke IAS.", nil)
+	httpx.Error(w, http.StatusFailedDependency, "HR-IAS-003", "Gagal terhubung ke IAS.", nil)
 }
 
 // test mencoba GET /api/v1/company di IAS.

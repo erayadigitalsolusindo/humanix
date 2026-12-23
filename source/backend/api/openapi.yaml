@@ -79,7 +79,7 @@ paths:
           description: Path web lokal tujuan setelah login berhasil
       responses:
         "302": { description: Redirect ke halaman masuk Eraya SSO }
-        "502": { $ref: "#/components/responses/Error" }
+        "424": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/auth/sso/callback:
     get:
@@ -413,7 +413,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Terhubung }
-        "502": { $ref: "#/components/responses/Error" }
+        "424": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/integration/ias/accounts:
     get:
@@ -421,7 +421,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: "{items: [{code, name, class}]}" }
-        "502": { $ref: "#/components/responses/Error" }
+        "424": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/integration/ias/roles:
     get:
@@ -429,7 +429,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: "{items: [{key}]}" }
-        "502": { $ref: "#/components/responses/Error" }
+        "424": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   # ---- F1: HR inti ----
   /api/v1/branches:

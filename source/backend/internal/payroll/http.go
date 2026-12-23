@@ -152,7 +152,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusServiceUnavailable, "HR-IAS-001", "Kredensial IAS belum diatur di server.", nil)
 	case errors.As(err, &apiErr):
 		slog.Warn("ias journal", "status", apiErr.Status, "body", apiErr.Body)
-		httpx.Error(w, http.StatusBadGateway, "HR-IAS-002", "IAS menolak permintaan jurnal: "+apiErr.Body, nil)
+		httpx.Error(w, http.StatusFailedDependency, "HR-IAS-002", "IAS menolak permintaan jurnal: "+apiErr.Body, nil)
 	default:
 		slog.Error("payroll", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)

@@ -58,7 +58,7 @@ func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
 	disc, err := h.sso.discover(r.Context())
 	if err != nil {
 		slog.Error("sso discovery", "err", err)
-		httpx.Error(w, http.StatusBadGateway, "HR-AUTH-011", "Gagal menghubungi Eraya SSO.", nil)
+		httpx.Error(w, http.StatusFailedDependency, "HR-AUTH-011", "Gagal menghubungi Eraya SSO.", nil)
 		return
 	}
 	verifier, err := crypto.RandomToken(32)
@@ -445,7 +445,7 @@ func writeProfileErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrCodeInvalid):
 		httpx.Error(w, http.StatusBadRequest, "HR-AUTH-013", "Kode verifikasi salah atau kedaluwarsa.", nil)
 	case errors.Is(err, ErrMailFailed):
-		httpx.Error(w, http.StatusBadGateway, "HR-AUTH-014", "Gagal mengirim email verifikasi. Coba lagi nanti.", nil)
+		httpx.Error(w, http.StatusFailedDependency, "HR-AUTH-014", "Gagal mengirim email verifikasi. Coba lagi nanti.", nil)
 	case errors.Is(err, ErrBadCredentials):
 		httpx.Error(w, http.StatusNotFound, "HR-AUTH-006", "Akun tidak ditemukan.", nil)
 	default:

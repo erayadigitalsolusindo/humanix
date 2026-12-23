@@ -8,6 +8,8 @@ Browser ──► Apache/Nginx aaPanel (443)  hr-staging.contoh.id
               └─ selain itu → /www/wwwroot/hr/web (SPA)
             eraya-hr-worker (systemd) · PostgreSQL 127.0.0.1:5443 · Redis 127.0.0.1:6393 (Docker)
 ```
+**Cek dulu apakah HR sudah terpasang:** `systemctl cat humanix-api`. Bila ada, server itu memakai tata letak lama (`~/humanix-src`, `~/humanix-deploy`, update lewat `~/update-humanix.sh`); jangan ikuti panduan ini, karena portnya sama (8084) dan databasenya akan jadi dua.
+
 **Jangan pakai data production.** Uji peralihan login menghapus sandi anggota IAS.
 
 ## 0. Prasyarat
@@ -72,7 +74,7 @@ Website → situs HR → Settings → Config:
 - **Apache:** tempel `apache-site.conf` di dalam `<VirtualHost *:443>`. Aturan SPA sudah dibawa rilis sebagai `web/.htaccess`.
 - **Nginx:** tempel `nginx-site.conf` di dalam `server { }`. Jangan bersama fitur Reverse proxy aaPanel.
 
-Baris yang menimpa `X-Real-IP` dan `True-Client-IP` jangan dihapus: tanpanya batas percobaan login bisa diakali. Di balik Cloudflare, pasang dulu modul real IP (`mod_remoteip` / `set_real_ip_from`), kalau tidak semua pengguna terbaca memakai IP Cloudflare.
+Baris yang menimpa `X-Real-IP` dan `True-Client-IP` jangan dihapus: tanpanya batas percobaan login bisa diakali. Di balik Cloudflare, pakai baris khusus Cloudflare di `apache-site.conf` (Nginx: `set_real_ip_from`), kalau tidak semua pengguna terbaca memakai IP Cloudflare.
 
 ```bash
 DOMAIN=hr-staging.contoh.id ~/cek-hr.sh
