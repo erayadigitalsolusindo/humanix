@@ -15,7 +15,7 @@
     pending_leave_requests: number;
     pending_attendance_corrections: number;
     pending_total: number;
-    expiring_contracts: { id: string; employee_name: string; employee_no: string; contract_no: string; end_date: string; days_left: number }[];
+    expiring_contracts: { id: string; employee_id: string; employee_name: string; employee_no: string; contract_no: string; end_date: string; days_left: number }[];
   };
 
   let me = $derived(auth.me);
@@ -85,7 +85,7 @@
           <tbody>
             {#each sum.expiring_contracts as c (c.id)}
               <tr>
-                <td><a class="font-medium hover:text-primary" href="/employees">{c.employee_name}</a> <span class="text-xs text-muted">{c.employee_no}</span></td>
+                <td><a class="font-medium hover:text-primary" href="/employees/{c.employee_id}">{c.employee_name}</a> <span class="text-xs text-muted">{c.employee_no}</span></td>
                 <td>{c.contract_no}</td>
                 <td class="whitespace-nowrap">{c.end_date}</td>
                 <td><span class="badge {c.days_left <= 7 ? 'badge-danger' : 'badge-warning'}">{c.days_left} hari</span></td>

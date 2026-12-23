@@ -18,6 +18,7 @@ import (
 var (
 	ErrUsernameTaken = errors.New("username sudah dipakai")
 	ErrLoginLocked   = errors.New("akun login ini hanya bisa diubah lewat menu Anggota")
+	ErrAccountLinked = errors.New("akun sudah tertaut ke karyawan lain")
 )
 
 var usernameRe = regexp.MustCompile(`^[a-z0-9._-]{3,50}$`)
@@ -164,6 +165,85 @@ func (s *Service) SetLogin(ctx context.Context, companyID, actorID, id uuid.UUID
 		}
 		return activity.Log(ctx, tx, companyID, &actorID, "employee.login.set", "employee", id.String(),
 			map[string]any{"account_id": *accountID, "created": created, "username": in.Username, "password_changed": hash != ""})
+	})
+	if err != nil {
+		return LoginInfo{}, err
+	}
+	return s.GetLogin(ctx, companyID, id)
+}
+
+// LoginAccount adalah akun anggota perusahaan yang belum tertaut ke karyawan mana pun.
+type LoginAccount struct {
+	AccountID uuid.UUID `json:"account_id"`
+	Name      string    `json:"name"`
+	Username  string    `json:"username"`
+	Email     string    `json:"email"`
+	RoleLabel string    `json:"role_label"`
+}
+
+// LoginAccounts mendaftar akun Anggota & Peran yang bisa dipilih sebagai akun login karyawan.
+func (s *Service) LoginAccounts(ctx context.Context, companyID uuid.UUID) (items []LoginAccount, err error) {
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT a.id, a.name, COALESCE(a.username,''),
+				CASE WHEN a.email LIKE '%'||$2 THEN '' ELSE a.email END, COALESCE(r.label, r.name)
+			FROM company_members cm JOIN accounts a ON a.id = cm.account_id JOIN roles r ON r.id = cm.role_id
+			WHERE cm.company_id = $1 AND NOT EXISTS (SELECT 1 FROM employees e WHERE e.company_id = $1 AND e.account_id = a.id)
+			ORDER BY a.name, a.id`, companyID, placeholderDomain)
+		if err != nil {
+			return err
+		}
+		items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[LoginAccount])
+		return err
+	})
+	return
+}
+
+// LinkLogin menautkan karyawan ke akun anggota yang sudah ada (nil = lepas tautan). Akun, sandi, dan perannya tidak
+// berubah. Tautan membuka data pribadi & slip gaji karyawan, jadi akun lama maupun baru yang ber-akses IAS atau
+// app_access:edit (termasuk owner) hanya boleh dipindah pemegang app_access:edit (auth.ErrAppAccess).
+func (s *Service) LinkLogin(ctx context.Context, companyID, actorID, id uuid.UUID, target *uuid.UUID) (LoginInfo, error) {
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var current *uuid.UUID
+		var status string
+		err := tx.QueryRow(ctx, `SELECT account_id, status FROM employees WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, id).Scan(&current, &status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if current != nil {
+			if err := auth.GuardAccount(ctx, tx, companyID, actorID, *current); err != nil {
+				return err
+			}
+		}
+		if target != nil {
+			if status != "active" {
+				return ErrInactive
+			}
+			// Baris anggota dikunci agar satu akun tidak tertaut ke dua karyawan oleh permintaan bersamaan.
+			err := tx.QueryRow(ctx, `SELECT 1 FROM company_members WHERE company_id=$1 AND account_id=$2 FOR UPDATE`, companyID, *target).Scan(new(int))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return &InputError{Fields: map[string]string{"account_id": "bukan anggota perusahaan ini"}}
+			}
+			if err != nil {
+				return err
+			}
+			if err := auth.GuardAccount(ctx, tx, companyID, actorID, *target); err != nil {
+				return err
+			}
+			var linked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM employees WHERE company_id=$1 AND account_id=$2 AND id<>$3)`, companyID, *target, id).Scan(&linked); err != nil {
+				return err
+			}
+			if linked {
+				return ErrAccountLinked
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE employees SET account_id=$3, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id, target); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &actorID, "employee.login.link", "employee", id.String(), map[string]any{"from": current, "to": target})
 	})
 	if err != nil {
 		return LoginInfo{}, err

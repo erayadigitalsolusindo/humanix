@@ -1,5 +1,7 @@
 <script lang="ts">
   import { ApiError, api } from '#lib/api';
+  import FilePick from '#lib/FilePick.svelte';
+  import { fmtDate } from '#lib/employee';
 
   // Panel kontrak kerja karyawan (HR-EMP-03): daftar, tambah kontrak + PDF, unggah/ganti/hapus/lihat PDF.
   type Contract = {
@@ -11,7 +13,9 @@
     notes?: string;
     has_attachment: boolean;
   };
-  let { employee, canEdit, onclose }: { employee: { id: string; name: string }; canEdit: boolean; onclose: () => void } = $props();
+  let { employee, canEdit }: { employee: { id: string }; canEdit: boolean } = $props();
+  let open = $state(false);
+  let pdfName = $state('');
 
   const typeLabels: Record<string, string> = { pkwt: 'PKWT', pkwtt: 'PKWTT', internship: 'Magang', other: 'Lainnya' };
   const MAX = 2_800_000;
@@ -68,6 +72,8 @@
     try {
       await api(`/api/v1/employees/${employee.id}/contracts`, { method: 'POST', body: JSON.stringify(form) });
       form = { contract_no: '', contract_type: 'pkwt', start_date: '', end_date: '', notes: '', attachment: '' };
+      pdfName = '';
+      open = false;
       await load();
     } catch (err) {
       error = msg(err);
@@ -105,14 +111,14 @@
   });
 </script>
 
-<div class="card card-pad mt-5">
-  <div class="flex items-center justify-between gap-3">
-    <p class="card-title">Kontrak kerja · {employee.name}</p>
-    <button class="btn btn-ghost" onclick={onclose}>Tutup</button>
+<section class="card">
+  <div class="card-head">
+    <h2 class="card-title">Kontrak kerja</h2>
+    {#if canEdit && !open}<button class="btn btn-outline btn-sm" onclick={() => (open = true)}>Tambah kontrak</button>{/if}
   </div>
-  {#if error}<p class="mt-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
-  {#if canEdit}
-    <form class="mt-4 grid gap-4 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); create(); }}>
+  {#if error}<p class="m-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
+  {#if canEdit && open}
+    <form class="grid items-start gap-3 border-b border-line p-4 sm:grid-cols-2" onsubmit={(e) => { e.preventDefault(); create(); }}>
       <div><label class="label" for="ct-no">Nomor kontrak</label><input class="input" id="ct-no" maxlength="80" bind:value={form.contract_no} required /></div>
       <div>
         <label class="label" for="ct-type">Jenis</label>
@@ -120,18 +126,24 @@
           {#each Object.entries(typeLabels) as [v, l] (v)}<option value={v}>{l}</option>{/each}
         </select>
       </div>
-      <div><label class="label" for="ct-note">Catatan</label><input class="input" id="ct-note" bind:value={form.notes} placeholder="Opsional" /></div>
       <div><label class="label" for="ct-start">Mulai</label><input class="input" id="ct-start" type="date" bind:value={form.start_date} required /></div>
       <div><label class="label" for="ct-end">Berakhir</label><input class="input" id="ct-end" type="date" bind:value={form.end_date} /></div>
-      <div>
-        <label class="label" for="ct-pdf">PDF kontrak (maks 2 MB)</label>
-        <input class="input" id="ct-pdf" type="file" accept="application/pdf" onchange={async (e) => (form.attachment = (await pickFile(e)) ?? form.attachment)} />
+      <div class="sm:col-span-2"><label class="label" for="ct-note">Catatan</label><input class="input" id="ct-note" bind:value={form.notes} placeholder="Opsional" /></div>
+      <div class="sm:col-span-2">
+        <FilePick id="ct-pdf" label="Pilih atau seret PDF kontrak" hint="Opsional, maks 2 MB" accept="application/pdf" name={pdfName} onchange={async (e) => {
+          const name = e.currentTarget.files?.[0]?.name ?? '';
+          const data = await pickFile(e);
+          if (data) { form.attachment = data; pdfName = name; }
+        }} />
       </div>
-      <div class="md:col-span-3"><button class="btn btn-primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Tambah kontrak'}</button></div>
+      <div class="flex justify-end gap-2 sm:col-span-2">
+        <button type="button" class="btn btn-outline" onclick={() => (open = false)}>Batal</button>
+        <button class="btn btn-primary" disabled={busy}>Simpan</button>
+      </div>
     </form>
   {/if}
-  <div class="table-wrap mt-4">
-    <table class="table">
+  <div class="overflow-x-auto">
+    <table class="table" data-nofilter>
       <thead><tr><th>Nomor</th><th>Jenis</th><th>Mulai</th><th>Berakhir</th><th>PDF</th></tr></thead>
       <tbody>
         {#if loading}
@@ -141,8 +153,8 @@
             <tr>
               <td><p class="font-medium">{c.contract_no}</p>{#if c.notes}<p class="text-xs text-muted">{c.notes}</p>{/if}</td>
               <td><span class="badge badge-neutral">{typeLabels[c.contract_type] ?? c.contract_type}</span></td>
-              <td class="whitespace-nowrap">{c.start_date}</td>
-              <td class="whitespace-nowrap">{c.end_date ?? 'Tetap'}</td>
+              <td class="whitespace-nowrap">{fmtDate(c.start_date)}</td>
+              <td class="whitespace-nowrap">{c.end_date ? fmtDate(c.end_date) : 'Tetap'}</td>
               <td class="whitespace-nowrap">
                 {#if c.has_attachment}<button class="btn btn-outline px-2 py-0.5 text-xs" onclick={() => view(c)}>Lihat</button>{/if}
                 {#if canEdit}
@@ -161,4 +173,4 @@
       </tbody>
     </table>
   </div>
-</div>
+</section>

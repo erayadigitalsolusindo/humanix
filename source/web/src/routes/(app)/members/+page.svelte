@@ -44,6 +44,9 @@
   let invites = $state(0);
   let notice = $state('');
   let f = $state({ email: '', name: '', password: '', role: 'employee' });
+  // Akses anggota baru: bawaan server hanya HR; selain itu akses diatur setelah akunnya dibuat.
+  let newAccess = $state<'hr' | 'ias' | 'both'>('hr');
+  let newIasRole = $state('');
   let pwFor = $state<Member | null>(null);
   let newPass = $state('');
   let pwBusy = $state(false);
@@ -81,6 +84,14 @@
       members = [...members, m].sort((a, b) => a.name.localeCompare(b.name));
       notice = `${m.name} ditambahkan sebagai ${roleLabel(m.role)}.`;
       f = { email: '', name: '', password: '', role: f.role };
+      if (newAccess !== 'hr') {
+        const apps = newAccess === 'ias' ? ['ias'] : ['hr', 'ias'];
+        try {
+          await putApps(m, apps, newIasRole);
+        } catch (err) {
+          error = `${m.name} sudah ditambahkan, tetapi aksesnya masih Human Resource saja. ${errMsg(err, 'Gagal menyimpan akses.')} Atur lewat tombol akses aplikasi di daftar.`;
+        }
+      }
     } catch (err) {
       error = errMsg(err, 'Gagal menambah anggota.');
     } finally {
@@ -141,6 +152,14 @@
     }
   }
 
+  async function putApps(m: Member, apps: string[], ias_role?: string) {
+    const res = await api<Member>(`/api/v1/members/${m.account_id}/apps`, { method: 'PUT', body: JSON.stringify({ apps, ias_role }) });
+    members = members.map((x) => (x.account_id === res.account_id ? { ...x, apps: res.apps, ias_role: res.ias_role, ias_sync_pending: res.ias_sync_pending, ias_sync_error: res.ias_sync_error } : x));
+    notice = res.ias_sync_pending
+      ? `Akses aplikasi ${res.name} disimpan, tetapi belum diterima IAS dan akan dikirim ulang otomatis. ${res.ias_sync_error ?? ''}`
+      : `Akses aplikasi ${res.name} disimpan.${iasOwner(res) ? ' Di IAS ia tetap Pemilik; peran itu hanya bisa diubah di IAS.' : ''}`;
+  }
+
   async function saveApps() {
     if (!appsFor) return;
     appsBusy = true;
@@ -148,11 +167,7 @@
     notice = '';
     try {
       const apps = (['hr', 'ias'] as const).filter((a) => appsForm[a]);
-      const res = await api<Member>(`/api/v1/members/${appsFor.account_id}/apps`, { method: 'PUT', body: JSON.stringify({ apps, ias_role: appsForm.ias_role === 'owner' ? appsFor.ias_role : appsForm.ias_role }) });
-      members = members.map((m) => (m.account_id === res.account_id ? { ...m, apps: res.apps, ias_role: res.ias_role, ias_sync_pending: res.ias_sync_pending, ias_sync_error: res.ias_sync_error } : m));
-      notice = res.ias_sync_pending
-        ? `Akses aplikasi ${res.name} disimpan, tetapi belum diterima IAS dan akan dikirim ulang otomatis. ${res.ias_sync_error ?? ''}`
-        : `Akses aplikasi ${res.name} disimpan.${iasOwner(res) ? ' Di IAS ia tetap Pemilik; peran itu hanya bisa diubah di IAS.' : ''}`;
+      await putApps(appsFor, apps, appsForm.ias_role === 'owner' ? appsFor.ias_role : appsForm.ias_role);
       appsFor = null;
     } catch (err) {
       error = errMsg(err, 'Gagal menyimpan akses aplikasi.');
@@ -230,7 +245,7 @@
       <span class="block font-semibold">{t(`app.${key}`)}</span>
       <span class="block text-xs font-normal text-slate-500">{hint}</span>
     </span>
-    {#if locked}<span class="badge badge-success">Aktif</span>{:else}<input type="checkbox" bind:checked={appsForm[key]} />{/if}
+    {#if locked}<span class="badge badge-success"><i class="icon-lock" aria-hidden="true"></i>Wajib</span>{:else}<input type="checkbox" bind:checked={appsForm[key]} />{/if}
   </label>
 {/snippet}
 
@@ -346,7 +361,27 @@
                   {#each assignable as r (r.id)}<option value={r.name}>{r.label}</option>{/each}
                 </select>
               </div>
-              <button class="btn btn-primary w-full" disabled={busy}>Tambah anggota</button>
+              {#if auth.can('app_access', 'edit')}
+                <div>
+                  <label class="label" for="m-access">Akses aplikasi</label>
+                  <select class="input" id="m-access" bind:value={newAccess} onchange={() => { if (newAccess !== 'hr' && !iasRoles) loadIasRoles(); }}>
+                    <option value="hr">{t('app.hr')} saja</option>
+                    <option value="ias">{t('app.ias.short')} saja (mis. akuntan)</option>
+                    <option value="both">{t('app.hr')} dan {t('app.ias.short')}</option>
+                  </select>
+                </div>
+                {#if newAccess !== 'hr'}
+                  <div>
+                    <label class="label" for="m-newias">Peran di Keuangan (IAS)</label>
+                    <select class="input" id="m-newias" bind:value={newIasRole} required disabled={!iasRoles}>
+                      <option value="" disabled>{iasLoading ? 'Memuat peran…' : '— pilih —'}</option>
+                      {#each iasRoles ?? [] as k (k)}<option value={k}>{iasRoleLabel(k)}</option>{/each}
+                    </select>
+                  </div>
+                  {#if iasError}<p class="text-xs text-danger" role="alert">{iasError} <button type="button" class="underline" data-noicon onclick={loadIasRoles}>Coba lagi</button></p>{/if}
+                {/if}
+              {/if}
+              <button class="btn btn-primary w-full" disabled={busy || (newAccess !== 'hr' && !iasRoles)}>Tambah anggota</button>
               <p class="text-xs text-slate-500">
                 Tertaut otomatis ke data karyawan yang emailnya sama. Email yang sudah punya akun hanya ditambahkan ke perusahaan ini; nama dan kata sandinya tetap.
               </p>
@@ -370,7 +405,7 @@
         <p class="text-sm text-slate-500">{appsFor.name}</p>
       </div>
       {@render alertBox()}
-      {@render appCard('hr', 'users', appsFor.role === 'owner' ? 'Selalu aktif untuk pemilik.' : 'Aktif otomatis untuk setiap anggota baru.', appsFor.role === 'owner' && appsForm.hr)}
+      {@render appCard('hr', 'users', appsFor.role === 'owner' ? 'Wajib untuk Pemilik agar pengaturan perusahaan tidak terkunci.' : 'Hilangkan centang bila orang ini cukup membuka IAS saja, misalnya akuntan.', appsFor.role === 'owner' && appsForm.hr)}
       {@render appCard('ias', 'calculator', 'Tidak aktif otomatis; pilih perannya di bawah.', false)}
       {#if appsForm.ias}
         <div>

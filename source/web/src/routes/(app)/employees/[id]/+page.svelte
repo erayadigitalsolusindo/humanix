@@ -1,21 +1,47 @@
 <script lang="ts">
-  import { ask } from '#lib/alerts.svelte.ts';
   import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { ApiError, api } from '#lib/api';
+  import { act, errText } from '#lib/act';
+  import { ask, notify } from '#lib/alerts.svelte.ts';
+  import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import ContractsPanel from '#lib/ContractsPanel.svelte';
+  import EmployeeAccess from '#lib/EmployeeAccess.svelte';
+  import EmployeeCareer from '#lib/EmployeeCareer.svelte';
+  import EmployeeLogin from '#lib/EmployeeLogin.svelte';
+  import FilePick from '#lib/FilePick.svelte';
+  import { employmentLabels, fmtDate, initials, tenure } from '#lib/employee';
 
-  type Employee = Record<string, unknown> & { id: string; employee_no: string; name: string; status: string; ptkp_status?: string; gender?: string };
   type Item = { id: string; name: string; is_active?: boolean };
-  type LoginInfo = { account_id: string | null; username: string; email: string; role: string; role_label: string };
-
-  // Field yang dikirim ulang ke PUT /employees/{id} (rekening ikut agar tidak terhapus).
-  const profileKeys = [
-    'employee_no', 'nik', 'name', 'email', 'phone', 'address', 'birth_place', 'birth_date', 'gender', 'marital_status', 'ptkp_status',
-    'npwp', 'bpjs_kesehatan', 'bpjs_ketenagakerjaan', 'bank_name', 'bank_account_no', 'bank_account_name',
-    'branch_id', 'department_id', 'position_id', 'shift_id', 'supervisor_id', 'employment_status', 'join_date', 'end_date', 'status'
-  ] as const;
-  const refKeys = ['branch_id', 'department_id', 'position_id', 'shift_id', 'supervisor_id'];
+  type Ref = 'branches' | 'departments' | 'positions' | 'shifts' | 'people';
+  type Employee = Record<string, unknown> & {
+    id: string; employee_no: string; name: string; email?: string; phone?: string; status: string; employment_status: string; join_date: string; end_date?: string;
+    branch_id: string | null; department_id: string | null; position_id: string | null; shift_id: string | null; supervisor_id: string | null;
+    department_name?: string; position_name?: string; branch_name?: string; shift_name?: string;
+    tax_residency: string; pph26_rate: number; pph21_dtp: boolean; work_anywhere: boolean; device_bound_at?: string | null; ptkp_status?: string;
+  };
+  // Isian profil: dipakai untuk tampilan baca, form ubah, dan body PUT /employees/{id}.
+  type Field = { k: string; label: string; type?: string; required?: boolean; wide?: boolean; placeholder?: string; max?: number; options?: Record<string, string>; ref?: Ref };
+  const sections: { title: string; hint: string; fields: Field[] }[] = [
+    { title: 'Data pribadi', hint: 'Identitas dan kontak karyawan.', fields: [
+      { k: 'name', label: 'Nama lengkap', required: true }, { k: 'nik', label: 'NIK', max: 32 }, { k: 'gender', label: 'Jenis kelamin', options: { male: 'Laki-laki', female: 'Perempuan' } },
+      { k: 'birth_place', label: 'Tempat lahir' }, { k: 'birth_date', label: 'Tanggal lahir', type: 'date' }, { k: 'marital_status', label: 'Status perkawinan', placeholder: 'Kawin / Belum kawin' },
+      { k: 'email', label: 'Email', type: 'email' }, { k: 'phone', label: 'Telepon' }, { k: 'address', label: 'Alamat', wide: true }
+    ] },
+    { title: 'Kepegawaian', hint: 'Untuk promosi atau mutasi yang perlu tercatat, pakai tab Karier & kontrak.', fields: [
+      { k: 'employee_no', label: 'Nomor karyawan', required: true }, { k: 'employment_status', label: 'Status kepegawaian', options: employmentLabels, required: true }, { k: 'position_id', label: 'Jabatan', ref: 'positions' },
+      { k: 'department_id', label: 'Departemen', ref: 'departments' }, { k: 'branch_id', label: 'Cabang', ref: 'branches' }, { k: 'supervisor_id', label: 'Atasan langsung', ref: 'people' },
+      { k: 'shift_id', label: 'Shift', ref: 'shifts' }, { k: 'join_date', label: 'Tanggal bergabung', type: 'date', required: true }, { k: 'end_date', label: 'Tanggal berakhir', type: 'date' }
+    ] },
+    { title: 'Pajak & BPJS', hint: 'Dipakai saat menghitung payroll.', fields: [
+      { k: 'npwp', label: 'NPWP' }, { k: 'ptkp_status', label: 'Status PTKP', placeholder: 'TK/0' }, { k: 'bpjs_kesehatan', label: 'No. BPJS Kesehatan' }, { k: 'bpjs_ketenagakerjaan', label: 'No. BPJS Ketenagakerjaan' }
+    ] },
+    { title: 'Rekening gaji', hint: 'Dipakai untuk ekspor transfer gaji.', fields: [
+      { k: 'bank_name', label: 'Nama bank', placeholder: 'BCA / BRI / Mandiri' }, { k: 'bank_account_no', label: 'Nomor rekening' }, { k: 'bank_account_name', label: 'Nama pemilik rekening' }
+    ] }
+  ];
+  const fieldList = sections.flatMap((s) => s.fields);
   type Doc = {
     id: string;
     doc_type: string;
@@ -85,19 +111,17 @@
   let family = $state<Family | null>(null);
   let fields = $state<FieldValue[]>([]);
   let fieldValues = $state<Record<string, string>>({});
-  let tab = $state<'profile' | 'login' | 'docs' | 'family' | 'fields'>('profile');
+  let tab = $state<'profile' | 'login' | 'career' | 'docs' | 'family' | 'fields'>('profile');
+  let editing = $state(false);
+  let docOpen = $state(false);
+  let memberOpen = $state(false);
   let profile = $state<Record<string, string>>({});
-  let branches = $state<Item[]>([]);
-  let departments = $state<Item[]>([]);
-  let positions = $state<Item[]>([]);
-  let shifts = $state<Item[]>([]);
-  let people = $state<Item[]>([]);
-  let login = $state<LoginInfo | null>(null);
-  let loginForm = $state({ username: '', password: '' });
+  let tax = $state({ tax_residency: 'resident', pph26_rate: 20, pph21_dtp: false });
+  let refs = $state<Record<Ref, Item[]>>({ branches: [], departments: [], positions: [], shifts: [], people: [] });
   let loading = $state(true);
   let busy = $state(false);
   let error = $state('');
-  let message = $state('');
+  const canDelete = $derived(auth.can('employees', 'delete'));
 
   const emptyDoc = { doc_type: 'ktp', title: '', doc_number: '', issued_on: '', expires_on: '', notes: '', file_name: '', content: '' };
   let docForm = $state({ ...emptyDoc });
@@ -106,20 +130,11 @@
   let memberForm = $state({ ...emptyMember });
   let editingMember = $state<string | null>(null);
 
-  function fail(err: unknown, fallback: string): string {
-    let msg = err instanceof ApiError ? err.message : fallback;
-    if (err instanceof ApiError && err.details?.fields) {
-      msg += ' ' + Object.entries(err.details.fields as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join('; ');
-    }
-    return msg;
-  }
-
   function kb(n: number): string {
     return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
   }
 
   async function load() {
-    loading = true;
     error = '';
     try {
       const [e, d, f, cf] = await Promise.all([
@@ -129,9 +144,7 @@
         api<{ items: FieldValue[] }>(`/api/v1/employees/${id}/fields`)
       ]);
       emp = e;
-      const p: Record<string, string> = {};
-      for (const k of profileKeys) p[k] = (e[k] as string | null | undefined) ?? '';
-      profile = p;
+      if (!editing) resetProfile();
       docs = d.items;
       family = f;
       fields = cf.items;
@@ -139,32 +152,31 @@
       for (const item of cf.items) next[item.id] = item.value ?? '';
       fieldValues = next;
     } catch (err) {
-      error = fail(err, 'Gagal memuat data karyawan.');
+      error = errText(err, 'Gagal memuat data karyawan.');
     } finally {
       loading = false;
     }
   }
 
-  async function run(fn: () => Promise<unknown>, ok: string, fallback: string) {
-    busy = true;
-    error = '';
-    message = '';
-    try {
-      await fn();
-      message = ok;
-      await load();
-    } catch (err) {
-      error = fail(err, fallback);
-    } finally {
-      busy = false;
-    }
+  function resetProfile() {
+    if (!emp) return;
+    profile = Object.fromEntries(fieldList.map((f) => [f.k, (emp![f.k] as string | null | undefined) ?? '']));
+    tax = { tax_residency: emp.tax_residency || 'resident', pph26_rate: emp.pph26_rate, pph21_dtp: emp.pph21_dtp };
   }
 
-  function pickFile(ev: Event) {
-    const file = (ev.currentTarget as HTMLInputElement).files?.[0];
+  async function run(fn: () => Promise<unknown>, ok: string, fallback: string) {
+    busy = true;
+    if (await act(fn, ok, fallback)) await load();
+    busy = false;
+  }
+
+  function pickFile(ev: Event & { currentTarget: HTMLInputElement }) {
+    const file = ev.currentTarget.files?.[0];
     if (!file) return;
     if (file.size > 3 * 1024 * 1024) {
-      error = 'Berkas maksimal 3 MB.';
+      ev.currentTarget.value = '';
+      docForm.content = docForm.file_name = '';
+      notify('danger', 'Berkas maksimal 3 MB.');
       return;
     }
     const reader = new FileReader();
@@ -182,6 +194,7 @@
         await api(path, { method: editingDoc ? 'PUT' : 'POST', body: JSON.stringify(docForm) });
         docForm = { ...emptyDoc };
         editingDoc = null;
+        docOpen = false;
       },
       'Dokumen disimpan.',
       'Gagal menyimpan dokumen.'
@@ -190,6 +203,7 @@
 
   function editDoc(d: Doc) {
     editingDoc = d.id;
+    docOpen = true;
     docForm = {
       doc_type: d.doc_type,
       title: d.title,
@@ -212,7 +226,7 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     } catch (err) {
-      error = fail(err, 'Gagal mengunduh dokumen.');
+      notify('danger', errText(err, 'Gagal mengunduh dokumen.'));
     }
   }
 
@@ -228,56 +242,99 @@
         await api(path, { method: editingMember ? 'PUT' : 'POST', body: JSON.stringify(memberForm) });
         memberForm = { ...emptyMember };
         editingMember = null;
+        memberOpen = false;
       },
       'Data keluarga disimpan.',
       'Gagal menyimpan data keluarga.'
     );
   }
 
+  // Referensi opsional: tiap daftar yang gagal dimuat dibiarkan kosong.
   async function loadRefs() {
-    try {
-      const [b, d, p, s, e, l] = await Promise.all([
-        api<{ items: Item[] }>('/api/v1/branches'),
-        api<{ items: Item[] }>('/api/v1/departments'),
-        api<{ items: Item[] }>('/api/v1/positions'),
-        api<{ items: Item[] }>('/api/v1/shifts'),
-        // shortcut: atasan dipilih dari 200 karyawan aktif pertama; ganti ke pencarian bila karyawan > 200.
-        api<{ items: Item[] }>('/api/v1/employees?status=active&limit=200'),
-        api<LoginInfo>(`/api/v1/employees/${id}/login`)
-      ]);
-      branches = b.items;
-      departments = d.items;
-      positions = p.items;
-      shifts = s.items;
-      people = e.items.filter((x) => x.id !== id);
-      login = l;
-      loginForm = { username: l.username, password: '' };
-    } catch {
-      /* referensi opsional; form tetap bisa dipakai */
-    }
+    const get = (path: string) => api<{ items: Item[] }>(`/api/v1/${path}`).then((r) => r.items).catch(() => []);
+    const [branches, departments, positions, shifts, people] = await Promise.all([
+      get('branches'), get('departments'), get('positions'), get('shifts'),
+      // shortcut: atasan dipilih dari 200 karyawan aktif pertama; ganti ke pencarian bila karyawan > 200.
+      get('employees?status=active&limit=200')
+    ]);
+    refs = { branches, departments, positions, shifts, people: people.filter((x) => x.id !== id) };
+    await loadSupervisor();
+  }
+
+  // Atasan yang nonaktif atau di luar 200 pertama tetap harus tampil namanya.
+  async function loadSupervisor() {
+    const sup = emp?.supervisor_id;
+    if (!sup || refs.people.some((x) => x.id === sup)) return;
+    const s = await api<Employee>(`/api/v1/employees/${sup}`).catch(() => null);
+    if (s) refs.people = [...refs.people, { id: s.id, name: s.name }];
+  }
+
+  const refName = (ref: Ref, v: string | null) => refs[ref].find((x) => x.id === v)?.name ?? '';
+  function display(f: Field): string {
+    const v = String(emp?.[f.k] ?? '');
+    if (f.ref) return refName(f.ref, v) || (f.k === 'supervisor_id' ? '' : String(emp?.[f.k.replace('_id', '_name')] ?? ''));
+    if (f.options) return f.options[v] ?? v;
+    return f.type === 'date' && v ? fmtDate(v) : v;
   }
 
   function saveProfile() {
     run(
       async () => {
-        const body: Record<string, string | null> = { ...profile };
-        for (const k of refKeys) body[k] = profile[k] || null;
+        const body: Record<string, string | null> = { ...profile, status: emp!.status };
+        for (const f of fieldList) if (f.ref) body[f.k] = profile[f.k] || null;
         await api(`/api/v1/employees/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+        if (tax.tax_residency !== emp!.tax_residency || Number(tax.pph26_rate) !== emp!.pph26_rate || tax.pph21_dtp !== emp!.pph21_dtp) {
+          await api(`/api/v1/employees/${id}/tax`, { method: 'PUT', body: JSON.stringify({ ...tax, pph26_rate: Number(tax.pph26_rate) }) });
+        }
+        editing = false;
       },
       'Data karyawan disimpan.',
       'Gagal menyimpan data karyawan.'
     );
   }
 
-  function saveLogin() {
+  async function setStatus() {
+    if (!emp) return;
+    const off = emp.status === 'active';
+    if (!(await ask(off
+      ? `Nonaktifkan ${emp.name}? Semua datanya tetap tersimpan. Data wajah, ikatan perangkat, dan akses IAS dicabut.`
+      : `Aktifkan kembali ${emp.name}? Akses IAS dan data wajah harus diberikan ulang.`))) return;
     run(
-      async () => {
-        login = await api<LoginInfo>(`/api/v1/employees/${id}/login`, { method: 'PUT', body: JSON.stringify(loginForm) });
-        loginForm = { username: login.username, password: '' };
-      },
-      'Akun login disimpan. Karyawan bisa masuk ke aplikasi mobile dengan username dan kata sandi ini.',
-      'Gagal menyimpan akun login.'
+      () => (off ? api(`/api/v1/employees/${id}`, { method: 'DELETE' }) : api(`/api/v1/employees/${id}/activate`, { method: 'POST' })),
+      `${emp.name} ${off ? 'dinonaktifkan' : 'diaktifkan kembali'}.`,
+      'Gagal mengubah status karyawan.'
     );
+  }
+
+  async function purge() {
+    if (!emp) return;
+    const { name, employee_no } = emp;
+    busy = true;
+    try {
+      const x = await api<{ final_payslips: number; cash_advance_remaining: number; assets: number; subordinates: number }>(`/api/v1/employees/${id}/permanent`);
+      const notes = [
+        x.final_payslips > 0 && `- ${x.final_payslips} slip gaji final: slip dan bukti potong 1721-A1 tidak bisa dibuka lagi; angkanya tetap di payroll tanpa nama.`,
+        x.cash_advance_remaining > 0 && `- Sisa kasbon Rp${x.cash_advance_remaining.toLocaleString('id-ID')} ikut terhapus.`,
+        x.assets > 0 && `- ${x.assets} aset yang masih dipegang menjadi tersedia.`,
+        x.subordinates > 0 && `- ${x.subordinates} bawahan menjadi tanpa atasan langsung.`
+      ].filter(Boolean);
+      const typed = prompt(
+        `HAPUS PERMANEN ${name}\n\nPresensi, cuti, gaji, dokumen, akun login, dan akses IAS dihapus dan tidak bisa dikembalikan.\n${notes.join('\n')}\n\nKetik nomor karyawan ${employee_no} untuk melanjutkan:`
+      );
+      if (typed === null) return;
+      if (typed.trim() !== employee_no) {
+        notify('warning', 'Nomor karyawan tidak cocok. Tidak ada yang dihapus.');
+        return;
+      }
+      await api(`/api/v1/employees/${id}/permanent`, { method: 'DELETE' });
+      notify('success', `${name} dihapus permanen.`);
+      await goto('/employees');
+    } catch (err) {
+      notify('danger', errText(err, 'Gagal menghapus karyawan.'), undefined, 10000);
+      await load(); // bisa jadi sudah nonaktif walau belum terhapus (IAS tidak menjawab)
+    } finally {
+      busy = false;
+    }
   }
 
   function saveFields() {
@@ -292,6 +349,7 @@
 
   function editMember(m: Member) {
     editingMember = m.id;
+    memberOpen = true;
     memberForm = { ...m, birth_date: m.birth_date ?? '' };
   }
 
@@ -302,162 +360,184 @@
 
   onMount(() => {
     if (canView) {
-      load();
-      loadRefs();
+      load().then(loadRefs);
     }
     else loading = false;
   });
 </script>
 
-<div>
-  <a href="/employees" class="text-xs font-semibold text-muted">← Karyawan</a>
-  <h1 class="text-2xl font-semibold">{emp?.name ?? 'Karyawan'}</h1>
-  {#if emp}<p class="mt-1 text-sm text-muted">No. {emp.employee_no} · PTKP {emp.ptkp_status || '—'}</p>{/if}
-</div>
+{#snippet fact(icon: string, label: string, value: string | undefined)}
+  <div class="flex min-w-0 items-center gap-2" title={label}>
+    <i class="icon-{icon} text-slate-400" aria-hidden="true"></i><span class="sr-only">{label}:</span><span class="truncate {value ? '' : 'text-slate-400'}">{value || `${label} belum diisi`}</span>
+  </div>
+{/snippet}
+
+{#snippet tabBtn(key: typeof tab, icon: string, label: string, count = 0)}
+  <button data-noicon class="tab {tab === key ? 'active' : ''}" onclick={() => (tab = key)}><i class="icon-{icon}" aria-hidden="true"></i>{label}{#if count}<span class="badge badge-neutral">{count}</span>{/if}</button>
+{/snippet}
+
+<a href="/employees" class="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:underline"><i class="icon-chevron-left" aria-hidden="true"></i>Karyawan</a>
 
 {#if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
 {:else if !canView}
   <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data karyawan.</p>
 {:else}
-  {#if message}<p class="mt-4 text-sm text-success">{message}</p>{/if}
-  {#if error}<p class="mt-4 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}
+  {#if error}<p class="mt-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">{error}</p>{/if}
+  {#if emp}
+  <section class="card card-pad mt-2">
+    <div class="flex flex-wrap items-start gap-4">
+      <span class="avatar !h-14 !w-14 !text-lg">{initials(emp.name)}</span>
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl font-semibold !normal-case before:!hidden">{emp.name}</h1>
+          <span class="badge {emp.status === 'active' ? 'badge-success' : 'badge-neutral'}">{emp.status === 'active' ? 'Aktif' : 'Nonaktif'}</span>
+          <span class="badge badge-primary">{employmentLabels[emp.employment_status] ?? emp.employment_status}</span>
+          {#if emp.tax_residency === 'non_resident'}<span class="badge badge-info">PPh 26</span>{:else if emp.pph21_dtp}<span class="badge badge-info">PPh 21 DTP</span>{/if}
+        </div>
+        <p class="mt-0.5 text-sm text-muted"><span class="font-mono">{emp.employee_no}</span> · {emp.position_name || 'Jabatan belum diisi'}</p>
+      </div>
+      {#if canDelete}
+        <div class="flex gap-2">
+          <button class="btn btn-outline btn-sm" data-noicon disabled={busy} onclick={setStatus}><i class="icon-power" aria-hidden="true"></i>{emp.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}</button>
+          <button class="btn btn-ghost btn-sm text-danger" disabled={busy} onclick={purge}>Hapus permanen</button>
+        </div>
+      {/if}
+    </div>
+    <div class="mt-4 grid gap-x-6 gap-y-2 border-t border-line pt-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      {@render fact('building-2', 'Departemen', [emp.department_name, emp.branch_name].filter(Boolean).join(' · '))}
+      {@render fact('user-round', 'Atasan', refName('people', emp.supervisor_id))}
+      {@render fact('clock', 'Shift', emp.shift_name)}
+      {@render fact('calendar', 'Bergabung', `${fmtDate(emp.join_date)}${emp.status === 'active' ? ` · ${tenure(emp.join_date)}` : ''}`)}
+      {@render fact('mail', 'Email', emp.email)}
+      {@render fact('phone', 'Telepon', emp.phone)}
+      {@render fact('id-card', 'PTKP', emp.ptkp_status && `PTKP ${emp.ptkp_status}`)}
+      {#if emp.end_date}{@render fact('calendar', 'Berakhir', `Berakhir ${fmtDate(emp.end_date)}`)}{/if}
+    </div>
+  </section>
 
-  <div class="mt-5 tabs-bar">
-    <button class="tab {tab === 'profile' ? 'active' : ''}" onclick={() => (tab = 'profile')}>Data karyawan</button>
-    <button class="tab {tab === 'login' ? 'active' : ''}" onclick={() => (tab = 'login')}>Akun login</button>
-    <button class="tab {tab === 'docs' ? 'active' : ''}" onclick={() => (tab = 'docs')}>Dokumen ({docs.length})</button>
-    <button class="tab {tab === 'family' ? 'active' : ''}" onclick={() => (tab = 'family')}>
-      Keluarga & tanggungan ({family?.items.length ?? 0})
-    </button>
-    <button class="tab {tab === 'fields' ? 'active' : ''}" onclick={() => (tab = 'fields')}>
-      Data khusus ({fields.length})
-    </button>
+  <div class="tabs-bar mt-4">
+    {@render tabBtn('profile', 'user-round', 'Profil')}
+    {@render tabBtn('login', 'key-round', 'Akun & perangkat')}
+    {@render tabBtn('career', 'briefcase-business', 'Karier & kontrak')}
+    {@render tabBtn('docs', 'file-text', 'Dokumen', docs.length)}
+    {@render tabBtn('family', 'heart', 'Keluarga', family?.items.length)}
+    {@render tabBtn('fields', 'list', 'Data khusus', fields.length)}
   </div>
 
   {#if tab === 'profile'}
-    <form class="card card-pad mt-5 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveProfile(); }}>
-      <p class="card-title md:col-span-3">Data pribadi & kepegawaian</p>
-      <fieldset class="contents" disabled={!canEdit}>
-        <div><label class="label" for="p-no">Nomor karyawan</label><input class="input" id="p-no" bind:value={profile.employee_no} required /></div>
-        <div><label class="label" for="p-name">Nama lengkap</label><input class="input" id="p-name" bind:value={profile.name} required /></div>
-        <div><label class="label" for="p-nik">NIK</label><input class="input" id="p-nik" bind:value={profile.nik} maxlength="32" /></div>
-        <div><label class="label" for="p-email">Email</label><input class="input" id="p-email" type="email" bind:value={profile.email} /></div>
-        <div><label class="label" for="p-phone">Telepon</label><input class="input" id="p-phone" bind:value={profile.phone} /></div>
-        <div><label class="label" for="p-bplace">Tempat lahir</label><input class="input" id="p-bplace" bind:value={profile.birth_place} /></div>
-        <div><label class="label" for="p-bdate">Tanggal lahir</label><input class="input" id="p-bdate" type="date" bind:value={profile.birth_date} /></div>
-        <div>
-          <label class="label" for="p-gender">Jenis kelamin</label>
-          <select class="input" id="p-gender" bind:value={profile.gender}>
-            <option value="">Pilih…</option><option value="male">Laki-laki</option><option value="female">Perempuan</option>
-          </select>
-        </div>
-        <div><label class="label" for="p-marital">Status perkawinan</label><input class="input" id="p-marital" bind:value={profile.marital_status} placeholder="Kawin / Belum kawin" /></div>
-        <div class="md:col-span-3"><label class="label" for="p-addr">Alamat</label><input class="input" id="p-addr" bind:value={profile.address} /></div>
-        <div><label class="label" for="p-ptkp">Status PTKP</label><input class="input" id="p-ptkp" bind:value={profile.ptkp_status} placeholder="TK/0" /></div>
-        <div><label class="label" for="p-npwp">NPWP</label><input class="input" id="p-npwp" bind:value={profile.npwp} /></div>
-        <div><label class="label" for="p-kes">No. BPJS Kesehatan</label><input class="input" id="p-kes" bind:value={profile.bpjs_kesehatan} /></div>
-        <div><label class="label" for="p-tk">No. BPJS Ketenagakerjaan</label><input class="input" id="p-tk" bind:value={profile.bpjs_ketenagakerjaan} /></div>
-        <div>
-          <label class="label" for="p-branch">Cabang</label>
-          <select class="input" id="p-branch" bind:value={profile.branch_id}>
-            <option value="">—</option>{#each branches.filter((x) => x.is_active || x.id === profile.branch_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="p-dept">Departemen</label>
-          <select class="input" id="p-dept" bind:value={profile.department_id}>
-            <option value="">—</option>{#each departments.filter((x) => x.is_active || x.id === profile.department_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="p-pos">Jabatan</label>
-          <select class="input" id="p-pos" bind:value={profile.position_id}>
-            <option value="">—</option>{#each positions.filter((x) => x.is_active || x.id === profile.position_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="p-shift">Shift</label>
-          <select class="input" id="p-shift" bind:value={profile.shift_id}>
-            <option value="">—</option>{#each shifts.filter((x) => x.is_active || x.id === profile.shift_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="p-sup">Atasan langsung</label>
-          <select class="input" id="p-sup" bind:value={profile.supervisor_id}>
-            <option value="">—</option>{#each people as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <label class="label" for="p-estatus">Status kepegawaian</label>
-          <select class="input" id="p-estatus" bind:value={profile.employment_status}>
-            <option value="permanent">Tetap</option><option value="contract">Kontrak</option><option value="intern">Magang</option><option value="daily">Harian</option>
-          </select>
-        </div>
-        <div><label class="label" for="p-join">Tanggal bergabung</label><input class="input" id="p-join" type="date" bind:value={profile.join_date} required /></div>
-        <div><label class="label" for="p-end">Tanggal berakhir</label><input class="input" id="p-end" type="date" bind:value={profile.end_date} /></div>
-      </fieldset>
-      <p class="text-xs text-muted md:col-span-3">
-        Untuk promosi/mutasi yang perlu dicatat di riwayat jabatan, pakai tombol "Riwayat jabatan" di daftar karyawan. Rekening & pajak punya tombol tersendiri di daftar karyawan.
-      </p>
-      {#if canEdit}<div class="md:col-span-3"><button class="btn btn-primary" disabled={busy}>Simpan data karyawan</button></div>{/if}
+    <form class="card mt-4" onsubmit={(e) => { e.preventDefault(); saveProfile(); }}>
+      <div class="card-head">
+        <h2 class="card-title">Profil karyawan</h2>
+        {#if editing}
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-outline btn-sm" disabled={busy} onclick={() => { editing = false; resetProfile(); }}>Batal</button>
+            <button class="btn btn-primary btn-sm" disabled={busy}>Simpan</button>
+          </div>
+        {:else if canEdit}
+          <button type="button" class="btn btn-outline btn-sm" onclick={(e) => { e.preventDefault(); resetProfile(); editing = true; }}>Ubah data</button>
+        {/if}
+      </div>
+      <div class="divide-y divide-line">
+        {#each sections as sec, i (sec.title)}
+          <div class="grid gap-3 p-4 lg:grid-cols-[13rem_1fr]">
+            <div><h3 class="text-sm font-semibold">{sec.title}</h3><p class="text-xs text-muted">{sec.hint}</p></div>
+            {#if editing}
+              <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {#each sec.fields as f (f.k)}
+                  <div class={f.wide ? 'sm:col-span-2 xl:col-span-3' : ''}>
+                    <label class="label" for="p-{f.k}">{f.label}{f.required ? ' *' : ''}</label>
+                    {#if f.options || f.ref}
+                      <select class="input" id="p-{f.k}" bind:value={profile[f.k]} required={f.required}>
+                        {#if !f.required}<option value="">—</option>{/if}
+                        {#if f.ref}
+                          {#each refs[f.ref].filter((x) => x.is_active !== false || x.id === profile[f.k]) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+                        {:else}
+                          {#each Object.entries(f.options ?? {}) as [k, v] (k)}<option value={k}>{v}</option>{/each}
+                        {/if}
+                      </select>
+                    {:else}
+                      <input class="input" id="p-{f.k}" type={f.type ?? 'text'} maxlength={f.max} placeholder={f.placeholder} required={f.required} bind:value={profile[f.k]} />
+                    {/if}
+                  </div>
+                {/each}
+                {#if i === 2}
+                  <div>
+                    <label class="label" for="tx-res">Subjek pajak</label>
+                    <select class="input" id="tx-res" bind:value={tax.tax_residency}><option value="resident">Dalam negeri (PPh 21)</option><option value="non_resident">WNA non-residen (PPh 26)</option></select>
+                  </div>
+                  {#if tax.tax_residency === 'non_resident'}
+                    <div>
+                      <label class="label" for="tx-rate">Tarif PPh 26 (%)</label>
+                      <input class="input" id="tx-rate" type="number" min="0" max="20" step="0.01" bind:value={tax.pph26_rate} required />
+                      <p class="mt-1 text-xs text-muted">20% dari bruto; isi tarif P3B bila ada SKD/DGT.</p>
+                    </div>
+                  {:else}
+                    <label class="flex items-start gap-2 text-sm !normal-case">
+                      <input type="checkbox" class="mt-1" bind:checked={tax.pph21_dtp} />
+                      <span>PPh 21 ditanggung pemerintah (DTP)<span class="block text-xs text-muted">Tetap dihitung dan dilaporkan, tidak memotong gaji.</span></span>
+                    </label>
+                  {/if}
+                {/if}
+              </div>
+            {:else}
+              <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                {#each sec.fields as f (f.k)}
+                  {@const v = display(f)}
+                  <div class="min-w-0 {f.wide ? 'sm:col-span-2 xl:col-span-3' : ''}"><dt class="text-xs text-muted">{f.label}</dt><dd class="break-words {v ? 'font-medium' : 'text-slate-400'}">{v || '—'}</dd></div>
+                {/each}
+                {#if i === 2}
+                  <div><dt class="text-xs text-muted">Subjek pajak</dt><dd class="font-medium">{emp.tax_residency === 'non_resident' ? `WNA non-residen, PPh 26 ${emp.pph26_rate}%` : `Dalam negeri${emp.pph21_dtp ? ', PPh 21 DTP' : ''}`}</dd></div>
+                {/if}
+              </dl>
+            {/if}
+          </div>
+        {/each}
+      </div>
     </form>
   {:else if tab === 'login'}
-    <form class="card card-pad mt-5 grid max-w-2xl gap-3 md:grid-cols-2" onsubmit={(e) => { e.preventDefault(); saveLogin(); }}>
-      <div class="md:col-span-2">
-        <p class="card-title">Akun login aplikasi</p>
-        <p class="text-xs text-muted">
-          {#if login?.account_id}
-            Sudah punya akun{login.role ? ` (peran ${login.role_label})` : ''}{login.email ? ` · ${login.email}` : ''}.
-            Kosongkan kata sandi bila tidak diganti; mengganti kata sandi mencabut sesi yang aktif.
-          {:else}
-            Belum punya akun. Buat username dan kata sandi di sini, tanpa email. Akun baru berperan <b>Karyawan</b>; ubah peran di menu Anggota bila perlu.
-          {/if}
-        </p>
-      </div>
-      <fieldset class="contents" disabled={!canEdit || emp?.status !== 'active'}>
-        <div>
-          <label class="label" for="l-user">Username</label>
-          <input class="input" id="l-user" bind:value={loginForm.username} placeholder="mis. budi.s" autocomplete="off" required={!login?.account_id} />
-          <p class="mt-1 text-xs text-muted">3–50 karakter: huruf kecil, angka, titik, minus, garis bawah.</p>
-        </div>
-        <div>
-          <label class="label" for="l-pass">Kata sandi{login?.account_id ? ' baru' : ''}</label>
-          <input class="input" id="l-pass" type="password" minlength="8" autocomplete="new-password" bind:value={loginForm.password} required={!login?.account_id} />
-        </div>
-      </fieldset>
-      {#if emp?.status !== 'active'}<p class="text-sm text-muted md:col-span-2">Karyawan nonaktif tidak bisa dibuatkan akun.</p>{/if}
-      {#if canEdit && emp?.status === 'active'}
-        <div class="md:col-span-2"><button class="btn btn-primary" disabled={busy}>{login?.account_id ? 'Simpan perubahan' : 'Buat akun login'}</button></div>
-      {/if}
-    </form>
+    <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
+      {#key emp.status}<EmployeeLogin {emp} onchanged={load} />{/key}
+      {#key emp.status}<EmployeeAccess {emp} {canEdit} onchanged={load} />{/key}
+    </div>
+  {:else if tab === 'career'}
+    <div class="mt-4 grid items-start gap-4 xl:grid-cols-2">
+      <EmployeeCareer {emp} {refs} {canEdit} onsaved={() => load().then(loadSupervisor)} />
+      <ContractsPanel employee={emp} {canEdit} />
+    </div>
   {:else if tab === 'docs'}
-    {#if canEdit}
-      <form class="card card-pad mt-5 grid gap-3 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); saveDoc(); }}>
-        <p class="card-title md:col-span-4">{editingDoc ? 'Ubah dokumen' : 'Unggah dokumen'}</p>
-        <div>
-          <label class="label" for="d-type">Jenis</label>
-          <select class="input" id="d-type" bind:value={docForm.doc_type}>
-            {#each Object.entries(docTypes) as [k, v] (k)}<option value={k}>{v}</option>{/each}
-          </select>
-        </div>
-        <div><label class="label" for="d-title">Judul</label><input class="input" id="d-title" bind:value={docForm.title} required /></div>
-        <div><label class="label" for="d-no">Nomor dokumen</label><input class="input" id="d-no" bind:value={docForm.doc_number} /></div>
-        <div>
-          <label class="label" for="d-file">Berkas (gambar/PDF, maks 3 MB){editingDoc ? ' — kosong = tetap' : ''}</label>
-          <input class="input" id="d-file" type="file" accept="image/*,application/pdf" onchange={pickFile} required={!editingDoc} />
-        </div>
-        <div><label class="label" for="d-issued">Tanggal terbit</label><input class="input" id="d-issued" type="date" bind:value={docForm.issued_on} /></div>
-        <div><label class="label" for="d-exp">Berlaku sampai</label><input class="input" id="d-exp" type="date" bind:value={docForm.expires_on} /></div>
-        <div class="md:col-span-2"><label class="label" for="d-notes">Catatan</label><input class="input" id="d-notes" bind:value={docForm.notes} /></div>
-        <div class="flex gap-2 md:col-span-4">
-          <button class="btn btn-primary" disabled={busy}>Simpan dokumen</button>
-          {#if editingDoc}<button type="button" class="btn btn-ghost" onclick={() => { editingDoc = null; docForm = { ...emptyDoc }; }}>Batal</button>{/if}
+    <section class="card mt-4">
+    <div class="card-head">
+      <h2 class="card-title">{!docOpen ? 'Dokumen' : editingDoc ? 'Ubah dokumen' : 'Unggah dokumen'}</h2>
+      {#if canEdit && !docOpen}<button class="btn btn-outline btn-sm" onclick={() => (docOpen = true)}>Tambah dokumen</button>{/if}
+    </div>
+    {#if canEdit && docOpen}
+      <form class="grid gap-4 border-b border-line p-4 lg:grid-cols-[17rem_1fr]" onsubmit={(e) => { e.preventDefault(); saveDoc(); }}>
+        <FilePick id="d-file" label={editingDoc ? 'Ganti berkas (opsional)' : 'Pilih atau seret berkas'} hint="Gambar atau PDF, maks 3 MB" accept="image/*,application/pdf" name={docForm.file_name} required={!editingDoc} onchange={pickFile} />
+        <div class="grid content-start items-start gap-3 sm:grid-cols-2">
+          <div>
+            <label class="label" for="d-type">Jenis dokumen</label>
+            <select class="input" id="d-type" bind:value={docForm.doc_type}>
+              {#each Object.entries(docTypes) as [k, v] (k)}<option value={k}>{v}</option>{/each}
+            </select>
+          </div>
+          <div><label class="label" for="d-no">Nomor dokumen</label><input class="input" id="d-no" bind:value={docForm.doc_number} /></div>
+          <div class="sm:col-span-2"><label class="label" for="d-title">Judul *</label><input class="input" id="d-title" bind:value={docForm.title} required /></div>
+          <div><label class="label" for="d-issued">Tanggal terbit</label><input class="input" id="d-issued" type="date" bind:value={docForm.issued_on} /></div>
+          <div><label class="label" for="d-exp">Berlaku sampai</label><input class="input" id="d-exp" type="date" bind:value={docForm.expires_on} /></div>
+          <div class="sm:col-span-2"><label class="label" for="d-notes">Catatan</label><input class="input" id="d-notes" bind:value={docForm.notes} /></div>
+          <div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+            <p class="text-xs text-muted">Kosongkan "Berlaku sampai" bila berlaku seumur hidup.</p>
+            <div class="flex gap-2">
+              <button type="button" class="btn btn-outline" onclick={() => { docOpen = false; editingDoc = null; docForm = { ...emptyDoc }; }}>Batal</button>
+              <button class="btn btn-primary" disabled={busy}>Simpan</button>
+            </div>
+          </div>
         </div>
       </form>
     {/if}
-    <div class="table-wrap mt-5">
-      <table class="table">
+    <div class="overflow-x-auto">
+      <table class="table" data-nofilter>
         <thead><tr><th>Jenis</th><th>Judul</th><th>Nomor</th><th>Terbit</th><th>Berlaku s.d.</th><th>Berkas</th><th></th></tr></thead>
         <tbody>
           {#each docs as d (d.id)}
@@ -465,9 +545,9 @@
               <td>{docTypes[d.doc_type] ?? d.doc_type}</td>
               <td class="font-medium">{d.title}{#if d.notes}<p class="text-xs text-muted">{d.notes}</p>{/if}</td>
               <td class="font-mono text-xs">{d.doc_number || '—'}</td>
-              <td>{d.issued_on ?? '—'}</td>
+              <td>{fmtDate(d.issued_on)}</td>
               <td>
-                {d.expires_on ?? 'Seumur hidup'}
+                {d.expires_on ? fmtDate(d.expires_on) : 'Seumur hidup'}
                 {#if d.expired}<span class="badge badge-danger ml-1">Kedaluwarsa</span>{/if}
               </td>
               <td><button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => openDoc(d)}>{d.file_name}</button> <span class="text-xs text-muted">{kb(d.size_bytes)}</span></td>
@@ -484,14 +564,15 @@
         </tbody>
       </table>
     </div>
+    </section>
   {:else if tab === 'fields'}
     {#if fields.length === 0}
-      <p class="card card-pad mt-5 text-sm text-muted">
+      <p class="card card-pad mt-4 text-sm text-muted">
         Belum ada field khusus untuk perusahaan ini. Atur di menu <a class="font-semibold hover:underline" href="/settings/fields">Field Karyawan</a>.
       </p>
     {:else}
-      <form class="card card-pad mt-5 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveFields(); }}>
-        <p class="card-title md:col-span-3">Data khusus perusahaan</p>
+      <form class="card card-pad mt-4 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveFields(); }}>
+        <h2 class="card-title md:col-span-3">Data khusus perusahaan</h2>
         {#each fields as f (f.id)}
           <div>
             <label class="label" for={`cf-${f.id}`}>{f.label}{f.required ? ' *' : ''}</label>
@@ -521,7 +602,7 @@
       </form>
     {/if}
   {:else if family}
-    <div class="card card-pad mt-5 grid gap-3 text-sm md:grid-cols-3">
+    <div class="card card-pad mt-4 grid gap-3 text-sm md:grid-cols-3">
       <div><p class="text-xs text-muted">Tanggungan (selain pasangan)</p><p class="text-lg font-bold">{family.dependents}</p></div>
       <div>
         <p class="text-xs text-muted">PTKP tercatat / saran</p>
@@ -541,9 +622,13 @@
         Saran hanya informasi. Payroll tetap memakai status PTKP di data karyawan dan jumlah keluarga tambahan di Gaji Karyawan; ubah di sana bila perlu.
       </p>
     </div>
-    {#if canEdit}
-      <form class="card card-pad mt-5 grid gap-3 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); saveMember(); }}>
-        <p class="card-title md:col-span-4">{editingMember ? 'Ubah anggota keluarga' : 'Tambah anggota keluarga'}</p>
+    <section class="card mt-4">
+    <div class="card-head">
+      <h2 class="card-title">{!memberOpen ? 'Anggota keluarga' : editingMember ? 'Ubah anggota keluarga' : 'Tambah anggota keluarga'}</h2>
+      {#if canEdit && !memberOpen}<button class="btn btn-outline btn-sm" onclick={() => (memberOpen = true)}>Tambah anggota</button>{/if}
+    </div>
+    {#if canEdit && memberOpen}
+      <form class="grid items-start gap-3 border-b border-line p-4 md:grid-cols-4" onsubmit={(e) => { e.preventDefault(); saveMember(); }}>
         <div><label class="label" for="m-name">Nama</label><input class="input" id="m-name" bind:value={memberForm.name} required /></div>
         <div>
           <label class="label" for="m-rel">Hubungan</label>
@@ -562,14 +647,14 @@
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={memberForm.is_dependent} /> Tanggungan (PTKP)</label>
         <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={memberForm.bpjs_covered} /> Ditanggung BPJS Kesehatan</label>
         <div><label class="label" for="m-notes">Catatan</label><input class="input" id="m-notes" bind:value={memberForm.notes} /></div>
-        <div class="flex gap-2 md:col-span-4">
+        <div class="flex justify-end gap-2 md:col-span-4">
+          <button type="button" class="btn btn-outline" onclick={() => { memberOpen = false; editingMember = null; memberForm = { ...emptyMember }; }}>Batal</button>
           <button class="btn btn-primary" disabled={busy}>Simpan</button>
-          {#if editingMember}<button type="button" class="btn btn-ghost" onclick={() => { editingMember = null; memberForm = { ...emptyMember }; }}>Batal</button>{/if}
         </div>
       </form>
     {/if}
-    <div class="table-wrap mt-5">
-      <table class="table">
+    <div class="overflow-x-auto">
+      <table class="table" data-nofilter>
         <thead><tr><th>Nama</th><th>Hubungan</th><th>NIK</th><th>Tgl lahir</th><th>Tanggungan</th><th>BPJS Kes</th><th></th></tr></thead>
         <tbody>
           {#each family.items as m (m.id)}
@@ -577,7 +662,7 @@
               <td class="font-medium">{m.name}</td>
               <td>{relations[m.relation] ?? m.relation}</td>
               <td class="font-mono text-xs">{m.nik || '—'}</td>
-              <td>{m.birth_date ?? '—'}</td>
+              <td>{fmtDate(m.birth_date)}</td>
               <td>{m.is_dependent ? 'Ya' : '—'}</td>
               <td>{m.bpjs_covered ? 'Ya' : '—'}</td>
               <td class="whitespace-nowrap">
@@ -593,5 +678,7 @@
         </tbody>
       </table>
     </div>
+    </section>
+  {/if}
   {/if}
 {/if}

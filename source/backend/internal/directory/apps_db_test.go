@@ -208,6 +208,41 @@ func TestAppAccessDB(t *testing.T) {
 		t.Fatalf("sandi pemegang app_access oleh admin_hr: %v", err)
 	}
 
+	// Akun login karyawan dipilih dari anggota: hanya akun yang belum tertaut, satu akun satu karyawan.
+	emp2, err := empSvc.Create(ctx, co.ID, ownerID, employee.EmployeeInput{EmployeeNo: "A002", Name: "Dua"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkPath := "/api/v1/employees/" + emp2.ID.String() + "/login/account"
+	link := func(tok, id string) (int, map[string]any) {
+		return call("PUT", linkPath, tok, "", `{"account_id":`+id+`}`)
+	}
+	q := func(id uuid.UUID) string { return `"` + id.String() + `"` }
+	if c, out := call("GET", "/api/v1/employees/login-accounts", hrTok, "", ""); c != http.StatusOK || strings.Contains(fmt.Sprint(out), userID.String()) || !strings.Contains(fmt.Sprint(out), hrID.String()) {
+		t.Fatalf("akun yang bisa dipilih = %d %v", c, out)
+	}
+	if c, out := link(ownerTok, q(userID)); c != http.StatusConflict || code(out) != "HR-EMP-012" {
+		t.Fatalf("akun milik karyawan lain = %d %v", c, out)
+	}
+	if c, _ := link(ownerTok, q(owner2ID)); c != http.StatusBadRequest {
+		t.Fatalf("akun perusahaan lain = %d", c)
+	}
+	if c, out := link(hrTok, q(ownerID)); c != http.StatusForbidden || code(out) != "HR-EMP-008" {
+		t.Fatalf("admin_hr menautkan akun owner = %d %v", c, out)
+	}
+	if c, out := link(ownerTok, q(ownerID)); c != http.StatusOK || out["account_id"] != ownerID.String() {
+		t.Fatalf("owner menautkan akunnya = %d %v", c, out)
+	}
+	if c, out := link(hrTok, q(hrID)); c != http.StatusForbidden || code(out) != "HR-EMP-008" {
+		t.Fatalf("admin_hr mengambil alih karyawan milik owner = %d %v", c, out)
+	}
+	if c, out := link(ownerTok, "null"); c != http.StatusOK || out["account_id"] != nil {
+		t.Fatalf("lepas tautan = %d %v", c, out)
+	}
+	if c, out := link(hrTok, q(hrID)); c != http.StatusOK || out["role"] != "admin_hr" {
+		t.Fatalf("admin_hr menautkan akun biasa = %d %v", c, out)
+	}
+
 	// Akun khusus IAS: login web boleh walau peran employee tanpa web:view, hanya /auth/* yang terbuka.
 	set(co2, owner2ID, userID, "") // tanpa akses di perusahaan kedua
 	set(co, ownerID, userID, "kasir", "ias")

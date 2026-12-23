@@ -43,6 +43,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/device", h.resetDevice)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/login", h.getLogin)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/login", h.setLogin)
+		r.With(auth.Require("employees", "edit"), auth.Require("members", "edit")).Get("/api/v1/employees/login-accounts", h.loginAccounts)
+		r.With(auth.Require("employees", "edit"), auth.Require("members", "edit")).Put("/api/v1/employees/{id}/login/account", h.linkLogin)
 		r.With(auth.Require("employees", "delete")).Delete("/api/v1/employees/{id}", h.deactivate)
 		r.With(auth.Require("employees", "delete")).Post("/api/v1/employees/{id}/activate", h.activate)
 		r.With(auth.Require("employees", "delete")).Get("/api/v1/employees/{id}/permanent", h.purgeImpact)
@@ -81,7 +83,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrLoginLocked):
 		httpx.Error(w, http.StatusForbidden, "HR-EMP-007", "Akun login ini berperan selain karyawan; ubah lewat menu Anggota.", nil)
 	case errors.Is(err, auth.ErrAppAccess):
-		httpx.Error(w, http.StatusForbidden, "HR-EMP-008", "Akun ini punya akses IAS atau hak mengatur akses aplikasi; sandinya hanya boleh diganti pemegang izin Akses aplikasi.", nil)
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-008", "Akun ini punya akses IAS atau hak mengatur akses aplikasi; hanya pemegang izin Akses aplikasi yang boleh mengganti sandi atau tautannya.", nil)
+	case errors.Is(err, ErrAccountLinked):
+		httpx.Error(w, http.StatusConflict, "HR-EMP-012", "Akun itu sudah tertaut ke karyawan lain.", nil)
 	case errors.Is(err, ErrInactive):
 		httpx.Error(w, http.StatusConflict, "HR-EMP-005", "Karyawan nonaktif tidak bisa dimutasi atau dipromosikan.", nil)
 	default:
@@ -516,6 +520,38 @@ func (h *Handler) setLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if li.AccountID != nil {
 		h.auth.PushIAS(uuid.Nil, *li.AccountID)
+	}
+	httpx.JSON(w, http.StatusOK, li)
+}
+
+func (h *Handler) loginAccounts(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	items, err := h.svc.LoginAccounts(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) linkLogin(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id karyawan tidak valid.", nil)
+		return
+	}
+	var in struct {
+		AccountID *uuid.UUID `json:"account_id"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	li, err := h.svc.LinkLogin(r.Context(), p.CompanyID, p.AccountID, id, in.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 	httpx.JSON(w, http.StatusOK, li)
 }
