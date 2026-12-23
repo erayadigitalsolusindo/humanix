@@ -37,6 +37,10 @@ func (h *Handler) Routes(r chi.Router) {
 		Get("/api/v1/integration/ias/accounts", h.accounts)
 	r.With(h.auth.Authenticate, auth.Require("app_access", "view")).
 		Get("/api/v1/integration/ias/roles", h.roles)
+	r.With(h.auth.Authenticate, auth.Require("app_access", "view")).
+		Get("/api/v1/integration/ias/role-permissions", h.rolePermissions)
+	r.With(h.auth.Authenticate, auth.Require("app_access", "edit")).
+		Put("/api/v1/integration/ias/role-permissions/{role}", h.setRolePermissions)
 }
 
 func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +134,10 @@ func writeRemoteErr(w http.ResponseWriter, op string, err error) {
 			httpx.Error(w, http.StatusFailedDependency, "HR-IAS-008", "Kunci API IAS belum punya scope yang dibutuhkan. Centang scope itu di IAS, menu Pengaturan > API.", nil)
 			return
 		}
+		if apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusMethodNotAllowed {
+			httpx.Error(w, http.StatusFailedDependency, "HR-IAS-009", "Versi IAS belum mendukung fitur ini. Perbarui IAS.", nil)
+			return
+		}
 		httpx.Error(w, http.StatusFailedDependency, "HR-IAS-002", "IAS menolak permintaan. Periksa kunci API, scope, dan whitelist IP.", nil)
 		return
 	}
@@ -166,6 +174,50 @@ func (h *Handler) roles(w http.ResponseWriter, r *http.Request) {
 	}
 	items = slices.DeleteFunc(items, func(x Role) bool { return x.Key == "owner" })
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// rolePermissions dibaca langsung dari IAS; HR tidak menyimpan salinannya.
+func (h *Handler) rolePermissions(w http.ResponseWriter, r *http.Request) {
+	client, ok := h.clientFor(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
+	defer cancel()
+	out, err := client.GetRolePermissions(ctx)
+	if err != nil {
+		writeRemoteErr(w, "ias role permissions", err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) setRolePermissions(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Permissions []Perm `json:"permissions"`
+	}
+	if err := httpx.Decode(r, &in); err != nil || in.Permissions == nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-IAS-007", "Daftar izin tidak valid.", nil)
+		return
+	}
+	client, ok := h.clientFor(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
+	defer cancel()
+	role := chi.URLParam(r, "role")
+	if err := client.PutRolePermissions(ctx, role, in.Permissions); err != nil {
+		writeRemoteErr(w, "ias set role permissions", err)
+		return
+	}
+	// IAS sudah berubah: admin yang menutup halaman tidak membatalkan log, dan log yang gagal tidak dilaporkan sebagai gagal simpan.
+	if p, _ := auth.From(r.Context()); h.store != nil {
+		if err := h.store.LogRolePermissions(context.WithoutCancel(r.Context()), p.CompanyID, p.AccountID, role, in.Permissions); err != nil {
+			slog.Error("ias role permissions log", "err", err)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // accounts mengembalikan akun aktif non-grup IAS untuk pilihan mapping jurnal payroll.

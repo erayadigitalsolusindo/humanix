@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import IasRolesPanel from '#lib/IasRolesPanel.svelte';
   import Icon from '#lib/Icon.svelte';
   import InviteCard from '#lib/InviteCard.svelte';
   import RolesEditor from '#lib/RolesEditor.svelte';
@@ -23,7 +24,10 @@
   };
   type Role = { id: string; name: string; is_system: boolean; permissions: string[] };
 
-  let tab = $state<'anggota' | 'peran'>('anggota');
+  // Terkirim tetapi masih ada keterangan = akun ini owner di IAS, jadi peran dari HR tidak dipakai.
+  const iasOwner = (m: Member) => !m.ias_sync_pending && !!m.ias_sync_error;
+
+  let tab = $state<'anggota' | 'peran' | 'peran-ias'>('anggota');
   let members = $state<Member[]>([]);
   let roles = $state<Role[]>([]);
   let modules = $state<string[]>([]);
@@ -137,7 +141,7 @@
       members = members.map((m) => (m.account_id === res.account_id ? { ...m, apps: res.apps, ias_role: res.ias_role, ias_sync_pending: res.ias_sync_pending, ias_sync_error: res.ias_sync_error } : m));
       notice = res.ias_sync_pending
         ? `Akses aplikasi ${res.name} disimpan, tetapi belum diterima IAS dan akan dikirim ulang otomatis. ${res.ias_sync_error ?? ''}`
-        : `Akses aplikasi ${res.name} disimpan.`;
+        : `Akses aplikasi ${res.name} disimpan. ${res.ias_sync_error ?? ''}`;
       appsFor = null;
     } catch (err) {
       error = errMsg(err, 'Gagal menyimpan akses aplikasi.');
@@ -212,6 +216,9 @@
   <button class="tab {tab === 'peran' ? 'active' : ''}" onclick={() => (tab = 'peran')}>
     Peran <span class="badge badge-neutral">{roles.length}</span>
   </button>
+  {#if auth.can('app_access', 'view')}
+    <button class="tab {tab === 'peran-ias' ? 'active' : ''}" onclick={() => (tab = 'peran-ias')}>Peran IAS</button>
+  {/if}
 </div>
 
 {#if error}
@@ -341,12 +348,12 @@
             {#if auth.can('app_access', 'view')}
               <td>
                 {#if m.apps?.includes('hr')}<span class="badge badge-primary">HR</span>{/if}
-                {#if m.apps?.includes('ias')}<span class="badge badge-primary">IAS: {iasRoleLabel(m.ias_role)}</span>{/if}
+                {#if m.apps?.includes('ias')}<span class="badge badge-primary">IAS: {iasOwner(m) ? 'owner' : iasRoleLabel(m.ias_role)}</span>{/if}
                 {#if !m.apps?.length}<span class="badge badge-neutral">Tanpa akses</span>{/if}
                 {#if m.ias_sync_pending}
                   <span class="badge badge-warning">Menunggu sinkron ke IAS</span>
-                  {#if m.ias_sync_error}<p class="mt-1 text-xs text-muted">{m.ias_sync_error}</p>{/if}
                 {/if}
+                {#if m.ias_sync_error}<p class="mt-1 text-xs text-muted">{m.ias_sync_error}</p>{/if}
                 {#if auth.can('app_access', 'edit')}<button class="btn btn-outline btn-sm ml-1" onclick={() => openApps(m)}>Ubah akses</button>{/if}
               </td>
             {/if}
@@ -363,6 +370,8 @@
       </tbody>
     </table>
   </div>
+{:else if tab === 'peran-ias'}
+  <IasRolesPanel roleLabel={iasRoleLabel} />
 {:else}
   <RolesEditor bind:roles {modules} {actions} {moduleActions} />
 {/if}

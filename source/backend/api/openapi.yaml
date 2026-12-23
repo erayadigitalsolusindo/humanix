@@ -281,7 +281,7 @@ paths:
     post: { summary: "Terima undangan tanpa login {token, name?, password}: email baru → akun dibuat (nama wajib, sandi ≥ 8, email terverifikasi); email yang sudah punya akun → password akun itu wajib (salah 401 HR-DIR-009). Akun lalu menjadi anggota dengan peran undangan (satu akun bisa di banyak perusahaan). Log member.invite.accept.", responses: { "200": { description: "{status: accepted}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/members:
     get:
-      summary: "Daftar anggota perusahaan aktif (izin members:view). Item memuat email_verified; pemegang app_access:view juga menerima apps, ias_role, ias_sync_pending, ias_sync_error (alasan pengiriman terakhir ke IAS gagal)."
+      summary: "Daftar anggota perusahaan aktif (izin members:view). Item memuat email_verified; pemegang app_access:view juga menerima apps, ias_role, ias_sync_pending, ias_sync_error (alasan pengiriman terakhir ke IAS gagal; terisi dengan ias_sync_pending false = akun ini owner di IAS, perannya hanya diatur di sana)."
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Daftar anggota }
@@ -429,6 +429,36 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: "{items: [{key}]}" }
+        "424": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/integration/ias/role-permissions:
+    get:
+      summary: "Izin tiap peran IAS (tanpa owner) dan pohon izinnya, dibaca langsung dari IAS (GET /api/v1/role-permissions IAS, scope roles:write) (izin app_access:view). Galat sama dengan /integration/ias/roles; HR-IAS-009 = versi IAS belum mendukung."
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: "{roles: [{key, permissions: [{module, action}]}], tree: [{module, leaves: [{key, acts}]}]}; acts = huruf aksi v c e d a" }
+        "424": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/integration/ias/role-permissions/{role}:
+    put:
+      summary: "Mengganti seluruh izin satu peran IAS; langsung berlaku di IAS (izin app_access:edit). Owner ditolak IAS. Log integration.ias.role_permissions."
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: role, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permissions]
+              properties:
+                permissions:
+                  type: array
+                  items: { type: object, required: [module, action], properties: { module: { type: string }, action: { type: string } } }
+      responses:
+        "204": { description: Tersimpan di IAS }
+        "400": { $ref: "#/components/responses/Error" }
         "424": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   # ---- F1: HR inti ----

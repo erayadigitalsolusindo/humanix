@@ -12,7 +12,7 @@ Yang tetap punya sandi lokal IAS: pemilik (owner) perusahaan IAS dan pengelola p
 2. Pasang versi baru IAS dan HR beserta migrasinya, **tanpa** mengisi env baru di bawah.
 3. Kedua domain memakai HTTPS, dan server IAS bisa membuka domain HR.
 4. Pastikan setiap owner dan pengelola platform IAS punya sandi lokal IAS dan sudah mencobanya. Yang selama ini hanya memakai Eraya SSO membuatnya dulu di IAS → Keamanan.
-5. Di IAS → Pengaturan → API, tambahkan scope `members:write` ke kunci yang dipakai HR (HR: `/settings/ias`).
+5. Di IAS → Pengaturan → API, tambahkan scope `members:write` dan `roles:write` ke kunci yang dipakai HR (HR: `/settings/ias`). `roles:write` dipakai tab **Peran IAS** di `/members`.
 
 ## 2. Cocokkan akun
 
@@ -54,9 +54,10 @@ Hasil kosong = semua siap. Selain itu, samakan emailnya, verifikasi email di HR,
 
 ## 4. Periksa
 
-- HR `/members`: "menunggu sinkron" hilang dalam ±5 menit. Pengecualian: akun owner IAS, karena perannya hanya bisa diatur di IAS. Loginnya tetap jalan.
+- HR `/members`: "menunggu sinkron" hilang dalam ±5 menit. Akun owner IAS tampil sebagai "IAS: owner", karena perannya hanya bisa diatur di IAS.
 - Satu anggota: portal → IAS terbuka tanpa login ulang; keluar dari IAS ikut keluar dari HR dan sebaliknya; sandi lama IAS ditolak.
-- Satu owner: masuk ke IAS dengan sandi lokal.
+- Membuka domain IAS tanpa sesi langsung menuju login HR.
+- Satu owner: masuk ke IAS dengan sandi lokal lewat `https://<domain IAS>/login?lokal=1`. Simpan alamat ini untuk keadaan HR mati.
 
 Baru setelah itu umumkan ke semua pengguna.
 

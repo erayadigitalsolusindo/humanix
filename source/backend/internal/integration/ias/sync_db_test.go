@@ -55,6 +55,17 @@ func (f *fakeIAS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"`+msg+`"}`, code)
 		return
 	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/role-permissions"); ok {
+		if r.Method == http.MethodGet {
+			w.Write([]byte(`{"roles":[{"key":"staff","permissions":[{"module":"audit","action":"view"}]}],"tree":[{"module":"audit","leaves":[{"key":"audit","acts":"v"}]}]}`)) //nolint:errcheck
+			return
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, "PERMS "+rest+" "+string(body))
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method == http.MethodGet {
 		w.Write([]byte(`[{"key":"owner"},{"key":"admin"},{"key":"staff"}]`)) //nolint:errcheck
 		return
@@ -219,8 +230,39 @@ func TestSyncDB(t *testing.T) {
 		t.Fatalf("daftar peran: %v", out)
 	}
 	fake.set("403 insufficient_scope")
-	roles(502, "HR-IAS-008")
+	roles(424, "HR-IAS-008")
 	fake.set("")
+
+	// Izin peran IAS: diteruskan apa adanya, tercatat di log HR, hanya untuk pemegang app_access.
+	const permURI = "/api/v1/integration/ias/role-permissions"
+	if c, out := call("GET", permURI, ""); c != 200 || !strings.Contains(fmt.Sprint(out), "acts:v") {
+		t.Fatalf("baca izin peran: %d %v", c, out)
+	}
+	if c, out := call("PUT", permURI+"/staff", `{"permissions":[{"module":"audit","action":"view"}]}`); c != 204 {
+		t.Fatalf("ubah izin peran: %d %v", c, out)
+	}
+	calls("izin peran", `PERMS /staff {"permissions":[{"module":"audit","action":"view"}]}`)
+	var logged int
+	must(owner.QueryRow(ctx, `SELECT count(*) FROM activity_log WHERE company_id = $1 AND action = 'integration.ias.role_permissions' AND actor_account_id = $2`, co.ID, ownerID).Scan(&logged))
+	if logged != 1 {
+		t.Fatalf("log izin peran: %d", logged)
+	}
+	if c, _ := call("PUT", permURI+"/staff", `{}`); c != 400 {
+		t.Fatalf("tanpa daftar izin: %d", c)
+	}
+	ownerTok := tok
+	tok = login("user").AccessToken // admin_hr tidak punya app_access
+	for _, m := range []string{"GET", "PUT"} {
+		u := permURI
+		if m == "PUT" {
+			u += "/staff"
+		}
+		if c, _ := call(m, u, `{"permissions":[]}`); c != 403 {
+			t.Fatalf("%s tanpa app_access: %d", m, c)
+		}
+	}
+	tok = ownerTok
+	calls("ditolak tidak sampai ke IAS")
 
 	// Worker mengirim yang tertunda, sekali; perusahaan lain tidak menyentuhnya.
 	syncer.Run(ctx, lain.ID, uuid.Nil)
@@ -237,16 +279,22 @@ func TestSyncDB(t *testing.T) {
 	if m := grant(user, both, "admin"); m["ias_sync_pending"] != true || m["ias_role"] != "admin" {
 		t.Fatalf("IAS mati: %v", m)
 	}
-	fake.set("403 owner_protected")
-	syncer.Run(ctx, co.ID, uuid.Nil)
-	if m := member(user); !m.IASSyncPending || !strings.Contains(m.IASSyncError, "pemilik") {
-		t.Fatalf("owner IAS: %+v", m)
-	}
 	fake.set("")
 	syncer.Run(ctx, co.ID, uuid.Nil)
 	calls("pulih", "PUT admin")
-	if m := grant(user, `["hr"]`, ""); m["ias_sync_pending"] != nil {
-		t.Fatalf("cabut: %v", m)
+
+	// Owner di IAS: pemberian akses selesai dengan keterangan, pencabutan tetap diulang sampai IAS menerimanya.
+	fake.set("403 owner_protected")
+	if m := grant(user, both, "staff"); m["ias_sync_pending"] != nil || !strings.Contains(fmt.Sprint(m["ias_sync_error"]), "pemilik") {
+		t.Fatalf("owner IAS: %v", m)
+	}
+	if m := grant(user, `["hr"]`, ""); m["ias_sync_pending"] != true {
+		t.Fatalf("cabut owner IAS: %v", m)
+	}
+	fake.set("")
+	syncer.Run(ctx, co.ID, uuid.Nil)
+	if m := member(user); m.IASSyncPending || m.IASSyncError != "" {
+		t.Fatalf("cabut setelah diturunkan: %+v", m)
 	}
 	calls("cabut", "DELETE")
 	if c, _ := call("PUT", "/api/v1/members/"+user.String()+"/apps", `{"apps":["ias"],"ias_role":"Owner"}`); c != 400 {

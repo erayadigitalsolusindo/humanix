@@ -49,6 +49,49 @@ func (c *Client) GetRoles(ctx context.Context) ([]Role, error) {
 	return out, nil
 }
 
+// Perm satu izin IAS, mis. {sales.invoices, create}.
+type Perm struct {
+	Module string `json:"module"`
+	Action string `json:"action"`
+}
+
+// RolePermissions: izin tiap peran IAS (tanpa owner) dan pohon izin yang tersedia; acts = huruf aksi (v c e d a).
+type RolePermissions struct {
+	Roles []struct {
+		Key         string `json:"key"`
+		Permissions []Perm `json:"permissions"`
+	} `json:"roles"`
+	Tree []struct {
+		Module string `json:"module"`
+		Leaves []struct {
+			Key  string `json:"key"`
+			Acts string `json:"acts"`
+		} `json:"leaves"`
+	} `json:"tree"`
+}
+
+// GetRolePermissions: GET /api/v1/role-permissions (scope roles:write).
+func (c *Client) GetRolePermissions(ctx context.Context) (out RolePermissions, err error) {
+	raw, err := c.do(ctx, http.MethodGet, "/api/v1/role-permissions", nil)
+	if err != nil {
+		return out, err
+	}
+	if err = json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("respons IAS tidak valid: %w", err)
+	}
+	return out, nil
+}
+
+// PutRolePermissions mengganti seluruh izin satu peran: PUT /api/v1/role-permissions/{key} (scope roles:write).
+func (c *Client) PutRolePermissions(ctx context.Context, role string, perms []Perm) error {
+	body, err := json.Marshal(map[string][]Perm{"permissions": perms})
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPut, "/api/v1/role-permissions/"+url.PathEscape(role), body)
+	return err
+}
+
 // PutMember memberi akses atau mengubah peran: PUT /api/v1/members/{sub}. Aman diulang.
 func (c *Client) PutMember(ctx context.Context, sub uuid.UUID, in MemberInput) error {
 	body, err := json.Marshal(in)
@@ -229,14 +272,25 @@ func (s *Syncer) pushMember(ctx context.Context, companyID, accountID uuid.UUID)
 	// Admin yang menutup halaman tidak membatalkan pencatatan hasil.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
 	defer cancel()
+	// Owner IAS sudah punya akses penuh dan perannya tidak bisa diatur dari HR: selesai, dengan keterangan. Pencabutan
+	// tetap diulang, karena baru berlaku setelah perannya diturunkan di IAS.
+	note := ""
+	if grant && ownerProtected(sendErr) {
+		note, sendErr = Reason(sendErr), nil
+	}
 	if sendErr != nil {
 		_, err = conn.Exec(saveCtx, `UPDATE company_members SET ias_sync_error = $3 WHERE company_id = $1 AND account_id = $2 AND ias_sync_pending`,
 			companyID, accountID, Reason(sendErr))
 		return errors.Join(sendErr, err)
 	}
-	_, err = conn.Exec(saveCtx, `UPDATE company_members SET ias_sync_pending = false, ias_sync_error = NULL
-		WHERE company_id = $1 AND account_id = $2 AND ('ias' = ANY(apps)) = $3 AND COALESCE(ias_role, '') = $4`, companyID, accountID, grant, role)
+	_, err = conn.Exec(saveCtx, `UPDATE company_members SET ias_sync_pending = false, ias_sync_error = NULLIF($5, '')
+		WHERE company_id = $1 AND account_id = $2 AND ('ias' = ANY(apps)) = $3 AND COALESCE(ias_role, '') = $4`, companyID, accountID, grant, role, note)
 	return err
+}
+
+func ownerProtected(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && strings.Contains(ae.Body, `"owner_protected"`)
 }
 
 // unavailable: IAS mati, macet, atau belum diatur, jadi panggilan berikutnya pasti ikut gagal.

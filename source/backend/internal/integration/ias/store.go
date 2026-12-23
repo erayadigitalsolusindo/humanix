@@ -160,6 +160,13 @@ func (s *Store) Save(ctx context.Context, companyID, accountID uuid.UUID, in Cre
 	return s.Status(ctx, companyID)
 }
 
+// LogRolePermissions mencatat perubahan izin peran IAS yang sudah diterima IAS.
+func (s *Store) LogRolePermissions(ctx context.Context, companyID, accountID uuid.UUID, role string, perms []Perm) error {
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return activity.Log(ctx, tx, companyID, &accountID, "integration.ias.role_permissions", "ias_role", role, map[string]any{"permissions": perms})
+	})
+}
+
 // Delete menghapus kredensial DB perusahaan; kredensial environment kembali dipakai bila ada.
 func (s *Store) Delete(ctx context.Context, companyID, accountID uuid.UUID) (Status, error) {
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
