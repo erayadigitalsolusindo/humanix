@@ -31,7 +31,7 @@
   };
   type FaceRow = { employee_id: string; consent_at: string; updated_at: string };
   type CustomField = { id: string; key: string; label: string; field_type: string };
-  type Item = { id: string; name: string; code?: string };
+  type Item = { id: string; name: string; code?: string; is_active: boolean };
   type CareerRecord = {
     id: string;
     change_type: string;
@@ -317,6 +317,55 @@
     }
   }
 
+  const canDelete = $derived(auth.can('employees', 'delete'));
+  const rupiah = (n: number) => 'Rp' + n.toLocaleString('id-ID');
+
+  async function setStatus(emp: Employee) {
+    const off = emp.status === 'active';
+    if (!(await ask(off
+      ? `Nonaktifkan ${emp.name}? Semua datanya tetap tersimpan. Data wajah, ikatan perangkat, dan akses IAS dicabut.`
+      : `Aktifkan kembali ${emp.name}? Akses IAS dan data wajah harus diberikan ulang.`))) return;
+    error = '';
+    message = '';
+    try {
+      if (off) await api(`/api/v1/employees/${emp.id}`, { method: 'DELETE' });
+      else await api(`/api/v1/employees/${emp.id}/activate`, { method: 'POST' });
+      await load();
+      message = `${emp.name} ${off ? 'dinonaktifkan' : 'diaktifkan kembali'}.`;
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal mengubah status karyawan.';
+    }
+  }
+
+  async function purge(emp: Employee) {
+    error = '';
+    message = '';
+    try {
+      const x = await api<{ final_payslips: number; cash_advance_remaining: number; assets: number; subordinates: number }>(`/api/v1/employees/${emp.id}/permanent`);
+      const notes = [
+        x.final_payslips > 0 && `- ${x.final_payslips} slip gaji final: slip dan bukti potong 1721-A1 tidak bisa dibuka lagi; angkanya tetap di payroll tanpa nama.`,
+        x.cash_advance_remaining > 0 && `- Sisa kasbon ${rupiah(x.cash_advance_remaining)} ikut terhapus.`,
+        x.assets > 0 && `- ${x.assets} aset yang masih dipegang menjadi tersedia.`,
+        x.subordinates > 0 && `- ${x.subordinates} bawahan menjadi tanpa atasan langsung.`
+      ].filter(Boolean);
+      const typed = prompt(
+        `HAPUS PERMANEN ${emp.name}\n\nPresensi, cuti, gaji, dokumen, akun login, dan akses IAS dihapus dan tidak bisa dikembalikan.\n${notes.join('\n')}\n\nKetik nomor karyawan ${emp.employee_no} untuk melanjutkan:`
+      );
+      if (typed === null) return;
+      if (typed.trim() !== emp.employee_no) {
+        error = 'Nomor karyawan tidak cocok. Tidak ada yang dihapus.';
+        return;
+      }
+      await api(`/api/v1/employees/${emp.id}/permanent`, { method: 'DELETE' });
+      await load();
+      message = `${emp.name} dihapus permanen.`;
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Gagal menghapus karyawan.';
+      await load(); // bisa jadi sudah nonaktif walau belum terhapus (IAS tidak menjawab)
+      error = msg;
+    }
+  }
+
   // Lepas ikatan perangkat karyawan agar bisa presensi dari perangkat baru (HR-ATT-04).
   async function resetDevice(emp: Employee) {
     if (!(await ask(`Reset ikatan perangkat ${emp.name}? Karyawan bisa presensi dari perangkat baru.`))) return;
@@ -485,21 +534,21 @@
         <label class="label" for="e-dept">Departemen</label>
         <select class="input" id="e-dept" bind:value={form.department_id}>
           <option value="">Pilih…</option>
-          {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#each departments.filter((x) => x.is_active) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
       <div>
         <label class="label" for="e-pos">Jabatan</label>
         <select class="input" id="e-pos" bind:value={form.position_id}>
           <option value="">Pilih…</option>
-          {#each positions as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+          {#each positions.filter((x) => x.is_active) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </div>
       <div>
         <label class="label" for="e-shift">Shift</label>
         <select class="input" id="e-shift" bind:value={form.shift_id}>
           <option value="">Pilih…</option>
-          {#each shifts as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+          {#each shifts.filter((x) => x.is_active) as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
         </select>
       </div>
       <div>
@@ -594,21 +643,21 @@
           <label class="label" for="cr-branch">Cabang</label>
           <select class="input" id="cr-branch" bind:value={careerForm.branch_id}>
             <option value="">Pilih…</option>
-            {#each branches as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+            {#each branches.filter((x) => x.is_active) as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="cr-dept">Departemen</label>
           <select class="input" id="cr-dept" bind:value={careerForm.department_id}>
             <option value="">Pilih…</option>
-            {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+            {#each departments.filter((x) => x.is_active) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="cr-pos">Jabatan</label>
           <select class="input" id="cr-pos" bind:value={careerForm.position_id}>
             <option value="">Pilih…</option>
-            {#each positions as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+            {#each positions.filter((x) => x.is_active) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
           </select>
         </div>
         <div class="md:col-span-2">
@@ -760,6 +809,10 @@
             {/each}
             <td>
               <span class="badge {emp.status === 'active' ? 'badge-success' : 'badge-neutral'}">{emp.status === 'active' ? 'Aktif' : 'Nonaktif'}</span>
+              {#if canDelete}
+                <button class="btn btn-outline mt-1 px-2 py-0.5 text-xs" onclick={() => setStatus(emp)}>{emp.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                <button class="btn btn-outline mt-1 px-2 py-0.5 text-xs text-danger" onclick={() => purge(emp)} aria-label="Hapus permanen {emp.name}">Hapus</button>
+              {/if}
             </td>
           </tr>
         {:else}

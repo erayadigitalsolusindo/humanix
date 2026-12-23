@@ -33,7 +33,7 @@
     employee_id: string | null;
     employee_no: string;
   };
-  type Ref = { id: string; name: string };
+  type Ref = { id: string; name: string; is_active: boolean };
 
   const today = new Date().toISOString().slice(0, 10);
   const emptyVacancy = {
@@ -348,13 +348,13 @@
       <div><label class="label" for="rv-dept">Departemen</label>
         <select class="input" id="rv-dept" bind:value={vacForm.department_id}>
           <option value="">Pilih…</option>
-          {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#each departments.filter((x) => x.is_active || x.id === vacForm.department_id) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
       <div><label class="label" for="rv-pos">Jabatan</label>
         <select class="input" id="rv-pos" bind:value={vacForm.position_id}>
           <option value="">Pilih…</option>
-          {#each positions as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+          {#each positions.filter((x) => x.is_active || x.id === vacForm.position_id) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
         </select>
       </div>
       <div><label class="label" for="rv-emp">Status kerja</label>

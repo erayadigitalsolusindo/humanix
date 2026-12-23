@@ -93,6 +93,45 @@ func TestDeleteDB(t *testing.T) {
 		{holidayDel, "1 payroll final di bulan itu", `INSERT INTO payroll_runs (company_id, period, run_no, status) SELECT $2,'2026-08','R1','finalized' WHERE $1::uuid IS NOT NULL AND $3::uuid IS NOT NULL`, `UPDATE payroll_runs SET status='cancelled' WHERE company_id=$2 AND $1::uuid IS NOT NULL AND $3::uuid IS NOT NULL`},
 		{locationDel, "1 catatan presensi", `INSERT INTO attendance_records (check_out_location_id, company_id, employee_id, date) VALUES ($1,$2,$3,'2026-01-06')`, `DELETE FROM attendance_records WHERE check_out_location_id=$1 AND company_id=$2 AND employee_id=$3`},
 	}
+	// Nonaktif: ditolak selama ada karyawan aktif, boleh bila tinggal karyawan nonaktif, dan bisa diaktifkan lagi.
+	shift := mk["shifts"]()
+	setEmp := func(status string) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, `UPDATE employees SET shift_id=$2, status=$3 WHERE id=$1`, emp, shift, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isActive := func() (on bool) {
+		t.Helper()
+		if err := owner.QueryRow(ctx, `SELECT is_active FROM shifts WHERE id=$1`, shift).Scan(&on); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	setEmp("active")
+	var busy *InUseError
+	if err := svc.SetActive(ctx, co, actor, shift, shiftDel, false); !errors.As(err, &busy) || !isActive() {
+		t.Fatalf("nonaktifkan shift terpakai: err=%v", err)
+	}
+	if err := svc.SetActive(ctx, other, actor, shift, shiftDel, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("nonaktifkan dari perusahaan lain: err=%v", err)
+	}
+	setEmp("inactive")
+	if err := svc.SetActive(ctx, co, actor, shift, shiftDel, false); err != nil || isActive() {
+		t.Fatalf("nonaktifkan: err=%v", err)
+	}
+	if err := svc.SetActive(ctx, co, actor, shift, shiftDel, true); err != nil || !isActive() {
+		t.Fatalf("aktifkan: err=%v", err)
+	}
+	for _, d := range []deletable{branchDel, departmentDel, positionDel, locationDel} {
+		if err := svc.SetActive(ctx, co, actor, mk[d.table](), d, false); err != nil {
+			t.Fatalf("nonaktifkan %s: %v", d.table, err)
+		}
+	}
+	if _, err := owner.Exec(ctx, `UPDATE employees SET shift_id=NULL, status='active' WHERE id=$1`, emp); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, c := range cases {
 		t.Run(c.d.table+"/"+c.label, func(t *testing.T) {
 			id := mk[c.d.table]()

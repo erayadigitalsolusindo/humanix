@@ -22,6 +22,7 @@ import (
 	"eraya-hr/backend/internal/directory"
 	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/integration/ias"
+	"eraya-hr/backend/internal/payroll"
 )
 
 // fakeIAS mencatat panggilan yang diterima; fail mengganti jawaban, hold menahan panggilan yang sedang berjalan.
@@ -394,6 +395,128 @@ func TestSyncDB(t *testing.T) {
 				t.Fatalf("%s: akses hr harus tetap, ias hilang: %+v", how, m)
 			}
 		}
+	})
+
+	t.Run("hapus karyawan permanen", func(t *testing.T) {
+		count := func(q string, args ...any) (n int) {
+			t.Helper()
+			must(owner.QueryRow(ctx, q, args...).Scan(&n))
+			return
+		}
+		exec := func(q string, args ...any) {
+			t.Helper()
+			_, err := owner.Exec(ctx, q, args...)
+			must(err)
+		}
+		errCode := func(out map[string]any) string {
+			e, _ := out["error"].(map[string]any)
+			return fmt.Sprint(e["code"])
+		}
+		id := add("hapus")
+		e, err := emp.Create(ctx, co.ID, ownerID, employee.EmployeeInput{EmployeeNo: "H" + sfx, Name: "Hapus", Email: mail("hapus")})
+		must(err)
+		lainnya, err := emp.Create(ctx, co.ID, ownerID, employee.EmployeeInput{EmployeeNo: "L" + sfx, Name: "Lainnya"})
+		must(err)
+		uri := "/api/v1/employees/" + e.ID.String() + "/permanent"
+		grant(id, both, "staff")
+		calls("beri", "PUT staff")
+
+		// Payroll final (dua karyawan) dan draft yang memuat keduanya.
+		run := func(period, status string) (runID uuid.UUID) {
+			t.Helper()
+			must(owner.QueryRow(ctx, `INSERT INTO payroll_runs (company_id, period, run_no, status, gross_total, net_total, calculated_at) VALUES ($1,$2,'RUN-001',$3,300,300,now()) RETURNING id`, co.ID, period, status).Scan(&runID))
+			for i, x := range []uuid.UUID{e.ID, lainnya.ID} {
+				exec(`INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, earnings_total, net_pay, breakdown) VALUES ($1,$2,$3,'Nama Asli',$4,$4,$5)`,
+					co.ID, runID, x, 100*(i+1), `[{"code":"GP","name":"Gaji","kind":"earning","amount":1},{"code":"RMB","name":"Reimbursement","kind":"reimbursement","amount":2,"note":"rahasia"}]`)
+			}
+			return
+		}
+		final, draft := run("2026-01", "finalized"), run("2026-02", "draft")
+		exec(`INSERT INTO attendance_records (company_id, employee_id, date) VALUES ($1,$2,'2026-01-05')`, co.ID, e.ID)
+
+		// Menjadi penyetuju alur: ditolak, tanpa perubahan apa pun.
+		exec(`INSERT INTO approval_flow_steps (company_id, request_type, step_no, approver_kind, approver_account_id) VALUES ($1,'leave',1,'account',$2)`, co.ID, id)
+		if c, out := call("DELETE", uri, ""); c != 409 || errCode(out) != "HR-EMP-009" {
+			t.Fatalf("penyetuju: %d %v", c, out)
+		}
+		exec(`DELETE FROM approval_flow_steps WHERE company_id=$1`, co.ID)
+		calls("ditolak tidak sampai ke IAS")
+
+		// Bukan pemegang izin, dan pemilik tidak bisa dihapus.
+		tok = login("user").AccessToken
+		milikOwner, err := emp.Create(ctx, co.ID, ownerID, employee.EmployeeInput{EmployeeNo: "O" + sfx, Name: "Pemilik", Email: mail("pemilik")})
+		must(err)
+		if c, out := call("DELETE", "/api/v1/employees/"+milikOwner.ID.String()+"/permanent", ""); c != 403 || errCode(out) != "HR-EMP-007" {
+			t.Fatalf("pemilik: %d %v", c, out)
+		}
+		tok = ownerTok
+		if c, out := call("DELETE", "/api/v1/employees/"+milikOwner.ID.String()+"/permanent", ""); c != 403 || errCode(out) != "HR-EMP-011" {
+			t.Fatalf("diri sendiri: %d %v", c, out)
+		}
+
+		// IAS mati: hanya dinonaktifkan, datanya masih ada, dan bisa diulang.
+		fake.set("503 server_error")
+		if c, out := call("DELETE", uri, ""); c != 424 || errCode(out) != "HR-EMP-010" {
+			t.Fatalf("IAS mati: %d %v", c, out)
+		}
+		if n := count(`SELECT count(*) FROM employees WHERE id=$1 AND status='inactive'`, e.ID); n != 1 {
+			t.Fatal("karyawan harus tetap ada dan nonaktif")
+		}
+		fake.set("")
+
+		if c, out := call("GET", uri, ""); c != 200 || out["final_payslips"] != 1.0 {
+			t.Fatalf("akibat: %d %v", c, out)
+		}
+		if c, out := call("DELETE", uri, ""); c != 204 {
+			t.Fatalf("hapus: %d %v", c, out)
+		}
+		calls("hapus", "DELETE")
+		for what, n := range map[string]int{
+			"karyawan": count(`SELECT count(*) FROM employees WHERE id=$1`, e.ID),
+			"akun":     count(`SELECT count(*) FROM accounts WHERE id=$1`, id),
+			"presensi": count(`SELECT count(*) FROM attendance_records WHERE employee_id=$1`, e.ID),
+			"draft":    count(`SELECT count(*) FROM payroll_items WHERE run_id=$1`, draft),
+			"identitas di payroll": count(`SELECT count(*) FROM payroll_items WHERE run_id=$1 AND employee_id IS NULL
+				AND (employee_name<>'Karyawan dihapus' OR breakdown::text LIKE '%rahasia%')`, final),
+		} {
+			if n != 0 {
+				t.Errorf("%s masih tersisa: %d", what, n)
+			}
+		}
+		// Angka payroll final utuh dan masih bisa dibaca (jurnal balik memakai rincian yang sama).
+		pay := payroll.New(app, emp, nil, nil, nil)
+		d, err := pay.GetRun(ctx, co.ID, final)
+		must(err)
+		var total int64
+		for _, it := range d.Items {
+			total += it.EarningsTotal
+		}
+		if len(d.Items) != 2 || total != 300 || len(d.Items[0].Breakdown) != 2 || d.Items[0].Breakdown[1].Amount != 2 {
+			t.Fatalf("payroll final: %+v", d.Items)
+		}
+		if _, err := pay.ReportPPh21(ctx, co.ID, "2026"); err != nil {
+			t.Fatalf("rekap pph: %v", err)
+		}
+		if a1, err := pay.ListA1(ctx, co.ID, "2026"); err != nil || len(a1) != 1 {
+			t.Fatalf("A1: %d %v", len(a1), err)
+		}
+		if b, err := pay.BankTransfer(ctx, co.ID, final); err != nil || b.Total != 300 {
+			t.Fatalf("transfer bank: %+v %v", b, err)
+		}
+
+		// Akun yang juga dipakai perusahaan lain hanya dikeluarkan dari perusahaan ini.
+		dua := add("dua")
+		_, err = dir.CreateMember(ctx, lain.ID, ownerID, directory.MemberInput{Email: mail("dua"), Name: "dua", Password: pass, Role: "admin_hr"})
+		must(err)
+		e2, err := emp.Create(ctx, co.ID, ownerID, employee.EmployeeInput{EmployeeNo: "D" + sfx, Name: "Dua", Email: mail("dua")})
+		must(err)
+		if c, out := call("DELETE", "/api/v1/employees/"+e2.ID.String()+"/permanent", ""); c != 204 {
+			t.Fatalf("hapus dua: %d %v", c, out)
+		}
+		if n := count(`SELECT count(*) FROM company_members WHERE account_id=$1`, dua); n != 1 {
+			t.Fatalf("keanggotaan perusahaan lain: %d", n)
+		}
+		calls("tanpa akses IAS")
 	})
 
 	// Sesi yang pernah membuka IAS (tandanya diisi penukaran kode OIDC; diuji di internal/auth).

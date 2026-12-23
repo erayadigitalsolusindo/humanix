@@ -484,16 +484,26 @@ paths:
   /api/v1/attendance-locations:
     get: { summary: "Daftar lokasi presensi/geofence (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: "Buat lokasi presensi (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  /api/v1/branches/{id}/active:
+    put: { summary: "Aktifkan/nonaktifkan {is_active}; masih dipakai data aktif = 409 HR-ORG-004 (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/branches/{id}:
     delete: { summary: "Hapus cabang; masih dipakai (karyawan, lokasi presensi, riwayat jabatan) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/departments/{id}/active:
+    put: { summary: "Aktifkan/nonaktifkan {is_active}; masih dipakai data aktif = 409 HR-ORG-004 (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/departments/{id}:
     delete: { summary: "Hapus departemen; masih dipakai (karyawan, sub-departemen, jabatan, alur persetujuan, lowongan, riwayat jabatan) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/positions/{id}/active:
+    put: { summary: "Aktifkan/nonaktifkan {is_active}; masih dipakai data aktif = 409 HR-ORG-004 (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/positions/{id}:
     delete: { summary: "Hapus jabatan; masih dipakai (karyawan, lowongan, riwayat jabatan) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/shifts/{id}/active:
+    put: { summary: "Aktifkan/nonaktifkan {is_active}; masih dipakai data aktif = 409 HR-ORG-004 (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/shifts/{id}:
     delete: { summary: "Hapus shift; masih dipakai (karyawan, catatan presensi) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/holidays/{id}:
     delete: { summary: "Hapus hari libur; masih dipakai (payroll bulanan final di bulan itu) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance-locations/{id}/active:
+    put: { summary: "Aktifkan/nonaktifkan {is_active}; masih dipakai data aktif = 409 HR-ORG-004 (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/attendance-locations/{id}:
     delete: { summary: "Hapus lokasi presensi; masih dipakai (catatan presensi) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/employees:
@@ -524,6 +534,11 @@ paths:
     get: { summary: "Detail karyawan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Karyawan } } }
     put: { summary: "Ubah karyawan (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: Diubah } } }
     delete: { summary: "Nonaktifkan karyawan (employees:delete)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/employees/{id}/activate:
+    post: { summary: "Aktifkan kembali karyawan; akses IAS tidak ikut kembali (employees:delete)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/permanent:
+    get: { summary: "Akibat hapus permanen {final_payslips, cash_advance_remaining, assets, subordinates} (employees:delete)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus permanen karyawan, semua datanya, akun login (bila tidak dipakai perusahaan lain), dan akses IAS (employees:delete). Payroll final disimpan tanpa identitas; draft yang memuatnya wajib dihitung ulang. Penyetuju 409 HR-EMP-009; IAS belum menerima pencabutan 424 HR-EMP-010 (karyawan sudah nonaktif, ulangi); diri sendiri 403 HR-EMP-011; akun owner/peran lain 403 HR-EMP-007", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "424": { $ref: "#/components/responses/Error" } } }
   /api/v1/employees/{id}/work-anywhere:
     put: { summary: "Izinkan/cabut presensi bebas lokasi (WFH) untuk karyawan (employees:edit); efektif = karyawan ATAU departemennya", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [work_anywhere], properties: { work_anywhere: { type: boolean } } } } } }, responses: { "200": { description: Karyawan }, "404": { description: Tidak ditemukan } } }
   /api/v1/employees/{id}/tax:

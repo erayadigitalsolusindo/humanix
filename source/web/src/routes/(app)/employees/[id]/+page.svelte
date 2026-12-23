@@ -6,7 +6,7 @@
   import { auth } from '#lib/auth.svelte';
 
   type Employee = Record<string, unknown> & { id: string; employee_no: string; name: string; status: string; ptkp_status?: string; gender?: string };
-  type Item = { id: string; name: string };
+  type Item = { id: string; name: string; is_active?: boolean };
   type LoginInfo = { account_id: string | null; username: string; email: string; role: string };
 
   // Field yang dikirim ulang ke PUT /employees/{id} (rekening ikut agar tidak terhapus).
@@ -361,25 +361,25 @@
         <div>
           <label class="label" for="p-branch">Cabang</label>
           <select class="input" id="p-branch" bind:value={profile.branch_id}>
-            <option value="">—</option>{#each branches as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+            <option value="">—</option>{#each branches.filter((x) => x.is_active || x.id === profile.branch_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="p-dept">Departemen</label>
           <select class="input" id="p-dept" bind:value={profile.department_id}>
-            <option value="">—</option>{#each departments as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+            <option value="">—</option>{#each departments.filter((x) => x.is_active || x.id === profile.department_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="p-pos">Jabatan</label>
           <select class="input" id="p-pos" bind:value={profile.position_id}>
-            <option value="">—</option>{#each positions as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+            <option value="">—</option>{#each positions.filter((x) => x.is_active || x.id === profile.position_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
           </select>
         </div>
         <div>
           <label class="label" for="p-shift">Shift</label>
           <select class="input" id="p-shift" bind:value={profile.shift_id}>
-            <option value="">—</option>{#each shifts as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+            <option value="">—</option>{#each shifts.filter((x) => x.is_active || x.id === profile.shift_id) as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
           </select>
         </div>
         <div>

@@ -99,8 +99,9 @@ func (s *Service) ensureA1Numbers(ctx context.Context, companyID, accountID uuid
 		if len(todo) == 0 {
 			return nil
 		}
+		// Nomor terbesar, bukan jumlah baris: nomor karyawan yang dihapus tidak boleh membuat nomor berikutnya bentrok.
 		var existing int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM payroll_a1_slips WHERE company_id=$1 AND tax_year=$2::int`, companyID, year).Scan(&existing); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(substring(number from '[0-9]+$')::int),0) FROM payroll_a1_slips WHERE company_id=$1 AND tax_year=$2::int`, companyID, year).Scan(&existing); err != nil {
 			return err
 		}
 		issued := 0
@@ -135,7 +136,7 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 			LEFT JOIN employees e ON e.id=i.employee_id
 			LEFT JOIN payroll_a1_slips s ON s.company_id=i.company_id AND s.employee_id=i.employee_id AND s.tax_year=$2::int
-			WHERE i.company_id=$1 AND r.status='finalized' AND i.tax_type='pph21' AND substr(r.period,1,4)=$2::text
+			WHERE i.company_id=$1 AND i.employee_id IS NOT NULL AND r.status='finalized' AND i.tax_type='pph21' AND substr(r.period,1,4)=$2::text
 			GROUP BY i.employee_id ORDER BY 2`, companyID, year)
 		if err != nil {
 			return err

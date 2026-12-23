@@ -44,6 +44,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/login", h.getLogin)
 		r.With(auth.Require("employees", "edit")).Put("/api/v1/employees/{id}/login", h.setLogin)
 		r.With(auth.Require("employees", "delete")).Delete("/api/v1/employees/{id}", h.deactivate)
+		r.With(auth.Require("employees", "delete")).Post("/api/v1/employees/{id}/activate", h.activate)
+		r.With(auth.Require("employees", "delete")).Get("/api/v1/employees/{id}/permanent", h.purgeImpact)
+		r.With(auth.Require("employees", "delete")).Delete("/api/v1/employees/{id}/permanent", h.purge)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/contracts", h.listContracts)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/contracts", h.createContract)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/contracts/{contract_id}/attachment", h.getContractAttachment)
@@ -56,9 +59,17 @@ func (h *Handler) Routes(r chi.Router) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	var ie *InputError
+	var used *InUseError
+	var pending *IASPendingError
 	switch {
 	case errors.As(err, &ie):
 		httpx.Error(w, http.StatusBadRequest, "HR-EMP-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
+	case errors.As(err, &used):
+		httpx.Error(w, http.StatusConflict, "HR-EMP-009", "Belum bisa dihapus: "+strings.Join(used.Usage, "; ")+". Ganti atau selesaikan dulu di menu Persetujuan.", map[string]any{"usage": used.Usage})
+	case errors.As(err, &pending):
+		httpx.Error(w, http.StatusFailedDependency, "HR-EMP-010", "Karyawan sudah dinonaktifkan tetapi belum dihapus, karena akses IAS-nya belum tercabut: "+pending.Reason+" Coba hapus lagi setelah itu diperbaiki.", nil)
+	case errors.Is(err, ErrPurgeSelf):
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-011", "Anda tidak bisa menghapus data karyawan Anda sendiri.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-EMP-002", "Karyawan tidak ditemukan.", nil)
 	case errors.Is(err, ErrConflict):

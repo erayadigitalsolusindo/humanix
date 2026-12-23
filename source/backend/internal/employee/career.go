@@ -185,21 +185,21 @@ func (s *Service) CreateCareer(ctx context.Context, companyID, accountID, employ
 			id    *uuid.UUID
 			field string
 		}{
-			{`SELECT EXISTS (SELECT 1 FROM branches WHERE company_id=$1 AND id=$2)`, toBranch, "branch_id"},
-			{`SELECT EXISTS (SELECT 1 FROM departments WHERE company_id=$1 AND id=$2)`, toDept, "department_id"},
-			{`SELECT EXISTS (SELECT 1 FROM positions WHERE company_id=$1 AND id=$2)`, toPos, "position_id"},
-			{`SELECT EXISTS (SELECT 1 FROM employees WHERE company_id=$1 AND id=$2)`, toSup, "supervisor_id"},
+			{refSQL("branches", "branch_id"), toBranch, "branch_id"},
+			{refSQL("departments", "department_id"), toDept, "department_id"},
+			{refSQL("positions", "position_id"), toPos, "position_id"},
+			{`SELECT EXISTS (SELECT 1 FROM employees WHERE company_id=$1 AND id=$2 AND id<>$3)`, toSup, "supervisor_id"},
 		}
 		for _, r := range refs {
 			if r.id == nil {
 				continue
 			}
 			var ok bool
-			if err := tx.QueryRow(ctx, r.sql, companyID, *r.id).Scan(&ok); err != nil {
+			if err := tx.QueryRow(ctx, r.sql, companyID, *r.id, employeeID).Scan(&ok); err != nil {
 				return err
 			}
 			if !ok {
-				return &InputError{Fields: validate.Errors{r.field: "tidak ditemukan di perusahaan ini"}}
+				return &InputError{Fields: validate.Errors{r.field: "tidak ditemukan atau nonaktif di perusahaan ini"}}
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE employees SET branch_id=$3, department_id=$4, position_id=$5, supervisor_id=$6, updated_at=now()

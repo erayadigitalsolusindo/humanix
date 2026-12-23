@@ -6,14 +6,14 @@
   import Icon from '#lib/Icon.svelte';
   import TeamsPanel from '#lib/TeamsPanel.svelte';
 
-  type Branch = { id: string; code: string; name: string; timezone: string };
-  type Department = { id: string; code: string; name: string; parent_id: string | null; work_anywhere: boolean };
-  type Position = { id: string; code: string; name: string; department_id: string | null };
-  type Shift = { id: string; name: string; start_time: string; end_time: string; late_tolerance_minutes: number; work_days: number[] };
+  type Branch = { id: string; code: string; name: string; timezone: string; is_active: boolean };
+  type Department = { id: string; code: string; name: string; parent_id: string | null; work_anywhere: boolean; is_active: boolean };
+  type Position = { id: string; code: string; name: string; department_id: string | null; is_active: boolean };
+  type Shift = { id: string; name: string; start_time: string; end_time: string; late_tolerance_minutes: number; work_days: number[]; is_active: boolean };
   // Hari kerja ISO: 1=Senin .. 7=Minggu.
   const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
   type Holiday = { id: string; date: string; name: string };
-  type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number; allowed_ips?: string[] };
+  type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number; allowed_ips?: string[]; is_active: boolean };
 
   type Tab = 'branches' | 'departments' | 'positions' | 'shifts' | 'holidays' | 'locations' | 'teams';
 
@@ -126,6 +126,22 @@
     return id ? (departments.find((d) => d.id === id)?.name ?? '—') : '—';
   }
 
+  // Nonaktif = tidak bisa dipilih lagi; riwayat tetap. Server menolak bila masih dipakai karyawan aktif.
+  async function toggleActive(path: string, x: { id: string; name: string; is_active: boolean }) {
+    const last = path === 'attendance-locations' && x.is_active && locations.filter((l) => l.is_active).length === 1;
+    if (last && !(await ask(`Nonaktifkan ${x.name}? Ini lokasi aktif terakhir: setelah itu presensi diterima dari mana saja.`, 'danger'))) return;
+    busy = true;
+    error = '';
+    try {
+      await api(`/api/v1/${path}/${x.id}/active`, { method: 'PUT', body: JSON.stringify({ is_active: !x.is_active }) });
+      await load();
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal mengubah status.';
+    } finally {
+      busy = false;
+    }
+  }
+
   // Server menolak (HR-ORG-004) bila data masih dipakai; note = akibat yang tidak dicegah server.
   async function remove(path: string, id: string, name: string, note = '') {
     if (!(await ask(`Hapus ${name}? Tidak bisa dibatalkan.${note ? ' ' + note : ''}`, 'danger'))) return;
@@ -190,8 +206,10 @@
   }
 </script>
 
-{#snippet del(path: string, id: string, name: string, note = '')}
-  {#if canEdit}<td class="text-right"><button class="btn btn-ghost px-2 py-1 text-xs text-danger" disabled={busy} onclick={() => remove(path, id, name, note)} aria-label="Hapus {name}">Hapus</button></td>{/if}
+{#snippet badge(x: { is_active: boolean })}{#if !x.is_active} <span class="badge badge-neutral">Nonaktif</span>{/if}{/snippet}
+
+{#snippet del(path: string, id: string, name: string, note = '', row: { id: string; name: string; is_active: boolean } | null = null)}
+  {#if canEdit}<td class="whitespace-nowrap text-right">{#if row}<button class="btn btn-ghost px-2 py-1 text-xs" disabled={busy} onclick={() => toggleActive(path, row)}>{row.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button> {/if}<button class="btn btn-ghost px-2 py-1 text-xs text-danger" disabled={busy} onclick={() => remove(path, id, name, note)} aria-label="Hapus {name}">Hapus</button></td>{/if}
 {/snippet}
 
 <div class="flex flex-wrap items-end justify-between gap-4">
@@ -226,7 +244,7 @@
         <label class="label" for="o-parent">Induk departemen</label>
         <select class="input" id="o-parent" bind:value={f.parent_id}>
           <option value="">Pilih…</option>
-          {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#each departments.filter((x) => x.is_active) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
       <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah departemen</button></div>
@@ -237,7 +255,7 @@
         <label class="label" for="o-dept">Departemen</label>
         <select class="input" id="o-dept" bind:value={f.department_id}>
           <option value="">Pilih…</option>
-          {#each departments as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#each departments.filter((x) => x.is_active) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
       <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah jabatan</button></div>
@@ -285,28 +303,28 @@
       <table class="table">
         <thead><tr><th>Kode</th><th>Nama</th><th>Zona waktu</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each branches as b (b.id)}<tr><td class="font-mono text-xs">{b.code}</td><td>{b.name}</td><td>{b.timezone}</td>{@render del('branches', b.id, b.name)}</tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada cabang.</td></tr>{/each}
+          {#each branches as b (b.id)}<tr><td class="font-mono text-xs">{b.code}</td><td>{b.name}{@render badge(b)}</td><td>{b.timezone}</td>{@render del('branches', b.id, b.name, '', b)}</tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada cabang.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'departments'}
       <table class="table">
         <thead><tr><th>Kode</th><th>Nama</th><th>Induk</th><th title="Seluruh karyawan departemen boleh presensi di luar radius lokasi">WFH</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}</td><td>{deptName(d.parent_id)}</td><td><input type="checkbox" checked={d.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(d)} aria-label="WFH {d.name}" /></td>{@render del('departments', d.id, d.name)}</tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
+          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}{@render badge(d)}</td><td>{deptName(d.parent_id)}</td><td><input type="checkbox" checked={d.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(d)} aria-label="WFH {d.name}" /></td>{@render del('departments', d.id, d.name, '', d)}</tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'positions'}
       <table class="table">
         <thead><tr><th>Kode</th><th>Nama</th><th>Departemen</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each positions as p (p.id)}<tr><td class="font-mono text-xs">{p.code}</td><td>{p.name}</td><td>{deptName(p.department_id)}</td>{@render del('positions', p.id, p.name)}</tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada jabatan.</td></tr>{/each}
+          {#each positions as p (p.id)}<tr><td class="font-mono text-xs">{p.code}</td><td>{p.name}{@render badge(p)}</td><td>{deptName(p.department_id)}</td>{@render del('positions', p.id, p.name, '', p)}</tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada jabatan.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'shifts'}
       <table class="table">
         <thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Toleransi terlambat</th><th title="Hari di luar hari kerja = libur di kalender ESS dan tidak dihitung alpa">Hari kerja</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td><td><div class="flex flex-wrap gap-2">{#each DAYS as label, i (label)}<label class="flex items-center gap-1 text-xs"><input type="checkbox" checked={s.work_days.includes(i + 1)} disabled={!canEdit || (s.work_days.length === 1 && s.work_days.includes(i + 1))} onchange={() => setWorkDays(s, i + 1)} aria-label="{label} hari kerja {s.name}" />{label}</label>{/each}</div></td>{@render del('shifts', s.id, s.name)}</tr>{:else}<tr><td colspan="6" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
+          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}{@render badge(s)}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td><td><div class="flex flex-wrap gap-2">{#each DAYS as label, i (label)}<label class="flex items-center gap-1 text-xs"><input type="checkbox" checked={s.work_days.includes(i + 1)} disabled={!canEdit || (s.work_days.length === 1 && s.work_days.includes(i + 1))} onchange={() => setWorkDays(s, i + 1)} aria-label="{label} hari kerja {s.name}" />{label}</label>{/each}</div></td>{@render del('shifts', s.id, s.name, '', s)}</tr>{:else}<tr><td colspan="6" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'holidays'}
@@ -320,7 +338,7 @@
       <table class="table">
         <thead><tr><th>Nama</th><th>Latitude</th><th>Longitude</th><th>Radius</th><th title="Presensi hanya diterima dari IP/CIDR ini (opsional)">IP kantor</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td><td><span class="text-xs">{l.allowed_ips?.length ? l.allowed_ips.join(', ') : 'Tidak dicek'}</span>{#if canEdit} <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => editIPs(l)}>Ubah</button>{/if}</td>{@render del('attendance-locations', l.id, l.name, locations.length === 1 ? 'Ini lokasi terakhir: setelah dihapus, presensi diterima dari mana saja.' : '')}</tr>{:else}<tr><td colspan="6" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
+          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}{@render badge(l)}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td><td><span class="text-xs">{l.allowed_ips?.length ? l.allowed_ips.join(', ') : 'Tidak dicek'}</span>{#if canEdit} <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => editIPs(l)}>Ubah</button>{/if}</td>{@render del('attendance-locations', l.id, l.name, l.is_active && locations.filter((x) => x.is_active).length === 1 ? 'Ini lokasi aktif terakhir: setelah dihapus, presensi diterima dari mana saja.' : '', l)}</tr>{:else}<tr><td colspan="6" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
         </tbody>
       </table>
     {/if}

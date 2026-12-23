@@ -112,31 +112,37 @@ func scanEmployee(row pgx.Row) (Employee, error) {
 
 // validateRefs memastikan referensi organisasi (cabang, departemen, jabatan, shift, atasan, akun) milik perusahaan yang sama.
 // FK PostgreSQL tidak melewati RLS, jadi referensi lintas tenant harus dicek di sini.
-func validateRefs(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, in EmployeeInput) error {
+// Data organisasi nonaktif hanya diterima bila karyawan (employeeID; uuid.Nil = baru) memang sudah memakainya.
+func validateRefs(ctx context.Context, tx pgx.Tx, companyID, employeeID uuid.UUID, in EmployeeInput) error {
 	checks := []struct {
 		sql   string
 		id    *uuid.UUID
 		field string
 	}{
-		{`SELECT EXISTS (SELECT 1 FROM branches WHERE company_id=$1 AND id=$2)`, in.BranchID, "branch_id"},
-		{`SELECT EXISTS (SELECT 1 FROM departments WHERE company_id=$1 AND id=$2)`, in.DepartmentID, "department_id"},
-		{`SELECT EXISTS (SELECT 1 FROM positions WHERE company_id=$1 AND id=$2)`, in.PositionID, "position_id"},
-		{`SELECT EXISTS (SELECT 1 FROM shifts WHERE company_id=$1 AND id=$2)`, in.ShiftID, "shift_id"},
-		{`SELECT EXISTS (SELECT 1 FROM employees WHERE company_id=$1 AND id=$2)`, in.SupervisorID, "supervisor_id"},
+		{refSQL("branches", "branch_id"), in.BranchID, "branch_id"},
+		{refSQL("departments", "department_id"), in.DepartmentID, "department_id"},
+		{refSQL("positions", "position_id"), in.PositionID, "position_id"},
+		{refSQL("shifts", "shift_id"), in.ShiftID, "shift_id"},
+		{`SELECT EXISTS (SELECT 1 FROM employees WHERE company_id=$1 AND id=$2 AND id<>$3)`, in.SupervisorID, "supervisor_id"},
 	}
 	for _, c := range checks {
 		if c.id == nil {
 			continue
 		}
 		var ok bool
-		if err := tx.QueryRow(ctx, c.sql, companyID, *c.id).Scan(&ok); err != nil {
+		if err := tx.QueryRow(ctx, c.sql, companyID, *c.id, employeeID).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
-			return &InputError{Fields: validate.Errors{c.field: "tidak ditemukan di perusahaan ini"}}
+			return &InputError{Fields: validate.Errors{c.field: "tidak ditemukan atau nonaktif di perusahaan ini"}}
 		}
 	}
 	return nil
+}
+
+func refSQL(table, column string) string {
+	return `SELECT EXISTS (SELECT 1 FROM ` + table + ` x WHERE x.company_id=$1 AND x.id=$2 AND (x.is_active
+		OR EXISTS (SELECT 1 FROM employees e WHERE e.company_id=$1 AND e.id=$3 AND e.` + column + `=x.id)))`
 }
 
 func (s *Service) Create(ctx context.Context, companyID, accountID uuid.UUID, in EmployeeInput) (Employee, error) {
@@ -146,7 +152,7 @@ func (s *Service) Create(ctx context.Context, companyID, accountID uuid.UUID, in
 	var emp Employee
 	var err error
 	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		if err := validateRefs(ctx, tx, companyID, in); err != nil {
+		if err := validateRefs(ctx, tx, companyID, uuid.Nil, in); err != nil {
 			return err
 		}
 		row := tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, nik, name, email, phone, address, birth_place, birth_date, gender, marital_status, ptkp_status, npwp, bpjs_kesehatan, bpjs_ketenagakerjaan, branch_id, department_id, position_id, shift_id, supervisor_id, employment_status, join_date, end_date, status, bank_name, bank_account_no, bank_account_name)
@@ -250,7 +256,7 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 		if in.SupervisorID != nil && *in.SupervisorID == id {
 			return &InputError{Fields: validate.Errors{"supervisor_id": "tidak boleh diri sendiri"}}
 		}
-		if err := validateRefs(ctx, tx, companyID, in); err != nil {
+		if err := validateRefs(ctx, tx, companyID, id, in); err != nil {
 			return err
 		}
 		row := tx.QueryRow(ctx, `UPDATE employees SET employee_no=$3, nik=NULLIF($4,''), name=$5, email=NULLIF($6,''), phone=NULLIF($7,''), address=NULLIF($8,''), birth_place=NULLIF($9,''), birth_date=NULLIF($10,'')::date, gender=NULLIF($11,''), marital_status=NULLIF($12,''), ptkp_status=NULLIF($13,''), npwp=NULLIF($14,''), bpjs_kesehatan=NULLIF($15,''), bpjs_ketenagakerjaan=NULLIF($16,''), branch_id=$17, department_id=$18, position_id=$19, shift_id=$20, supervisor_id=$21, employment_status=$22, join_date=$23::date, end_date=NULLIF($24,'')::date, status=$25, bank_name=NULLIF($26,''), bank_account_no=NULLIF($27,''), bank_account_name=NULLIF($28,''), updated_at=now()
@@ -355,20 +361,21 @@ func revokeIAS(ctx context.Context, tx pgx.Tx, companyID, actorID, id uuid.UUID)
 }
 
 func (s *Service) Deactivate(ctx context.Context, companyID, accountID, id uuid.UUID) error {
-	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE employees SET status='inactive', device_id=NULL, device_bound_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		if err := revokeIAS(ctx, tx, companyID, accountID, id); err != nil {
-			return err
-		}
-		return activity.Log(ctx, tx, companyID, &accountID, "employee.deactivate", "employee", id.String(), map[string]any{})
-	})
-	return err
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error { return deactivate(ctx, tx, companyID, accountID, id) })
+}
+
+func deactivate(ctx context.Context, tx pgx.Tx, companyID, accountID, id uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `UPDATE employees SET status='inactive', device_id=NULL, device_bound_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`, companyID, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if err := revokeIAS(ctx, tx, companyID, accountID, id); err != nil {
+		return err
+	}
+	return activity.Log(ctx, tx, companyID, &accountID, "employee.deactivate", "employee", id.String(), map[string]any{})
 }
 
 // ---- Kontrak ----
@@ -673,10 +680,10 @@ func (s *Service) importRecords(ctx context.Context, companyID, accountID uuid.U
 		var imported int
 		for _, rd := range rows {
 			in := rd.in
-			in.DepartmentID = lookup(`SELECT id FROM departments WHERE company_id=$1 AND lower(code)=lower($2)`, rd.department)
-			in.PositionID = lookup(`SELECT id FROM positions WHERE company_id=$1 AND lower(code)=lower($2)`, rd.position)
-			in.BranchID = lookup(`SELECT id FROM branches WHERE company_id=$1 AND lower(code)=lower($2)`, rd.branch)
-			in.ShiftID = lookup(`SELECT id FROM shifts WHERE company_id=$1 AND lower(name)=lower($2)`, rd.shift)
+			in.DepartmentID = lookup(`SELECT id FROM departments WHERE company_id=$1 AND lower(code)=lower($2) AND is_active`, rd.department)
+			in.PositionID = lookup(`SELECT id FROM positions WHERE company_id=$1 AND lower(code)=lower($2) AND is_active`, rd.position)
+			in.BranchID = lookup(`SELECT id FROM branches WHERE company_id=$1 AND lower(code)=lower($2) AND is_active`, rd.branch)
+			in.ShiftID = lookup(`SELECT id FROM shifts WHERE company_id=$1 AND lower(name)=lower($2) AND is_active`, rd.shift)
 			empID, err := insertEmployee(ctx, tx, companyID, in)
 			if err != nil {
 				return fmt.Errorf("baris %d: %w", rd.line, err)
