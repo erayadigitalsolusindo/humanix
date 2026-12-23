@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ask } from '#lib/alerts.svelte.ts';
+  import { ask, askText } from '#lib/alerts.svelte.ts';
   import PayrollExtraLines from '#lib/PayrollExtraLines.svelte';
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
@@ -172,7 +172,7 @@
   }
 
   async function cancelRun(r: Run) {
-    const reason = prompt(`Batalkan payroll ${r.period} ${r.run_no}? Kasbon & reimbursement dikembalikan, slip ditarik${r.ias_status === 'none' ? '' : ', dan jurnal balik dikirim ke IAS'}.\n\nAlasan pembatalan:`);
+    const reason = await askText(`Batalkan payroll ${r.period} ${r.run_no}? Kasbon & reimbursement dikembalikan, slip ditarik${r.ias_status === 'none' ? '' : ', dan jurnal balik dikirim ke IAS'}.`, 'Alasan pembatalan');
     if (!reason?.trim()) return;
     const recreate = await ask('Buat run koreksi (draft) untuk periode yang sama sekarang?');
     return act(async () => {

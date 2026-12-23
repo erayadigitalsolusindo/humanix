@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { act, errText } from '#lib/act';
-  import { ask, notify } from '#lib/alerts.svelte.ts';
+  import { ask, askText, notify } from '#lib/alerts.svelte.ts';
   import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import ContractsPanel from '#lib/ContractsPanel.svelte';
@@ -318,8 +318,10 @@
         x.assets > 0 && `- ${x.assets} aset yang masih dipegang menjadi tersedia.`,
         x.subordinates > 0 && `- ${x.subordinates} bawahan menjadi tanpa atasan langsung.`
       ].filter(Boolean);
-      const typed = prompt(
-        `HAPUS PERMANEN ${name}\n\nPresensi, cuti, gaji, dokumen, akun login, dan akses IAS dihapus dan tidak bisa dikembalikan.\n${notes.join('\n')}\n\nKetik nomor karyawan ${employee_no} untuk melanjutkan:`
+      const typed = await askText(
+        `HAPUS PERMANEN ${name}\n\nPresensi, cuti, gaji, dokumen, akun login, dan akses IAS dihapus dan tidak bisa dikembalikan.\n${notes.join('\n')}\n\nKetik nomor karyawan ${employee_no} untuk melanjutkan.`,
+        'Nomor karyawan',
+        { kind: 'danger' }
       );
       if (typed === null) return;
       if (typed.trim() !== employee_no) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ask } from '#lib/alerts.svelte.ts';
+  import { ask, askText } from '#lib/alerts.svelte.ts';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
@@ -96,7 +96,7 @@
 
   // HR-ATT-15: daftar IP/CIDR jaringan kantor per lokasi; kosong = tidak dicek.
   async function editIPs(l: Location) {
-    const raw = prompt(`IP / CIDR jaringan kantor untuk ${l.name} (pisahkan koma; kosong = tanpa cek IP):`, (l.allowed_ips ?? []).join(', '));
+    const raw = await askText(`Jaringan kantor untuk ${l.name}. Pisahkan dengan koma; kosongkan bila tanpa cek IP.`, 'IP / CIDR', { kind: 'info', value: (l.allowed_ips ?? []).join(', '), required: false });
     if (raw === null) return;
     error = '';
     try {

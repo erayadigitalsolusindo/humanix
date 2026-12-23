@@ -11,7 +11,7 @@
 	function answer(ok: boolean) {
 		const a = alerts.ask;
 		alerts.ask = null;
-		a?.done(ok);
+		a?.done(ok, a.input?.value);
 		dlg?.close();
 	}
 </script>
@@ -34,15 +34,21 @@
 <dialog bind:this={dlg} aria-labelledby="ask-text" class="ask m-auto w-[min(92vw,22rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => { if (!dlg?.open) answer(false); }}>
 	{#if alerts.ask}
 		{@const a = alerts.ask}
-		<div class="p-5 text-center" style="--c:{tone[a.kind]}">
+		<form class="p-5 text-center" style="--c:{tone[a.kind]}" onsubmit={(e) => { e.preventDefault(); answer(true); }}>
 			<AlertIcon kind={a.kind} size={52} />
 			<p class="mt-3 text-[11px] font-bold uppercase tracking-wider" style="color:var(--c)">{t(`alert.${a.kind}`)}</p>
-			<p id="ask-text" class="mt-1 text-sm leading-relaxed">{a.text}</p>
+			<p id="ask-text" class="mt-1 whitespace-pre-line break-words text-sm leading-relaxed {a.input ? 'text-left' : ''}">{a.text}</p>
+			{#if a.input}
+				<div class="mt-4 text-left">
+					<label class="label" for="ask-input">{a.input.label}</label>
+					<input class="input" id="ask-input" bind:value={a.input.value} autocomplete="off" />
+				</div>
+			{/if}
 			<div class="mt-5 grid grid-cols-2 gap-2">
-				<button class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-100" onclick={() => answer(false)}>{t('alert.no')}</button>
-				<button class="rounded-lg px-3 py-2 text-sm font-semibold text-[#fff] hover:opacity-90" style="background:color-mix(in srgb, var(--c) 88%, #000)" onclick={() => answer(true)}>{t('alert.yes')}</button>
+				<button type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-100" onclick={() => answer(false)}>{t('alert.no')}</button>
+				<button class="rounded-lg px-3 py-2 text-sm font-semibold text-[#fff] hover:opacity-90 disabled:opacity-50" style="background:color-mix(in srgb, var(--c) 88%, #000)" disabled={a.input?.required && !a.input.value.trim()}>{t('alert.yes')}</button>
 			</div>
-		</div>
+		</form>
 	{/if}
 </dialog>
 

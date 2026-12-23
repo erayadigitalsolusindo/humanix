@@ -8,6 +8,7 @@
 	let opts = $state<{ i: number; text: string; off: boolean; hdr: boolean; no: boolean; blank: boolean; depth: number; srv: boolean }[]>([]);
 	let q = $state(''), hi = $state(0), style = $state('');
 	let pop: HTMLDivElement, input: HTMLInputElement, list: HTMLUListElement;
+	let home: HTMLElement;
 	let armed: HTMLSelectElement | null = null;
 	const found = $derived.by(() => {
 		const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -50,6 +51,8 @@
 		style = `left:${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px;width:${w}px;max-height:${Math.min(340, (up ? r.top : below) - 12)}px;${up ? `bottom:${innerHeight - r.top + 4}px` : `top:${r.bottom + 4}px`}`;
 		await tick();
 		s.focus({ preventScroll: true }); // fokus kembali ke sini saat popup ditutup
+		// Di dalam <dialog> modal, semua elemen di luarnya tidak bisa diklik: popup dipindah ke dalam dialog itu.
+		(s.closest('dialog') ?? home).append(pop);
 		pop.showPopover();
 		input.focus({ preventScroll: true });
 		show('center');
@@ -81,6 +84,7 @@
 	}
 
 	onMount(() => {
+		home = pop.parentElement!;
 		// Daftar bawaan dibuka peramban saat mousedown; popup baru dibuka saat click supaya tidak langsung ditutup light-dismiss.
 		const down = (e: MouseEvent) => {
 			const s = e.button === 0 ? asSelect(e) : null;

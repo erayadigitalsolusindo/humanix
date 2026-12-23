@@ -6,7 +6,7 @@
 
 	const KINDS = ['date', 'month', 'time', 'datetime-local'];
 	let el = $state<HTMLInputElement | null>(null);
-	let pop: HTMLDivElement;
+	let pop: HTMLDivElement, home: HTMLElement;
 	let style = $state('');
 	let y = $state(2000), m = $state(0); // bulan yang sedang ditampilkan (0-11)
 	let val = $state(''); // nilai input saat ini
@@ -57,6 +57,8 @@
 		const w = Math.min(kind === 'time' ? 220 : kind === 'datetime-local' ? 420 : 290, innerWidth - 16);
 		style = `left:${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px;width:${w}px;${up ? `bottom:${innerHeight - r.top + 4}px` : `top:${r.bottom + 4}px`}`;
 		await tick();
+		// Di dalam <dialog> modal, semua elemen di luarnya tidak bisa diklik: popup dipindah ke dalam dialog itu.
+		(input.closest('dialog') ?? home).append(pop);
 		pop.showPopover();
 		input.focus({ preventScroll: true });
 		tick().then(() => pop.querySelectorAll('[data-sel]').forEach((n) => n.scrollIntoView({ block: 'center' })));
@@ -67,6 +69,7 @@
 		return i;
 	};
 	onMount(() => {
+		home = pop.parentElement!;
 		const click = (e: MouseEvent) => { const i = pick(e); if (i) open(i); };
 		const away = (e: Event) => { if (el && !(e.target instanceof Node && pop.contains(e.target))) pop.hidePopover(); };
 		document.addEventListener('click', click, true);
