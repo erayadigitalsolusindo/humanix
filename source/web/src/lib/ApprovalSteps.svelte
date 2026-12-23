@@ -39,7 +39,7 @@
       <ol class="space-y-0.5">
         {#each steps as s (s.step_no)}
           <li>
-            {s.step_no}. {kindLabel[s.approver_kind] ?? s.approver_kind}{s.approver_kind === 'permission' ? '' : `: ${s.approver_role || s.approver_name || '—'}`}
+            {s.step_no}. {kindLabel[s.approver_kind] ?? s.approver_kind}{s.approver_kind === 'permission' ? '' : `: ${s.approver_name || s.approver_role || '—'}`}
             · <span class={statusClass[s.status] ?? ''}>{statusLabel[s.status] ?? s.status}</span>
             {#if s.decided_by_name}oleh {s.decided_by_name}{/if}
             {#if s.note}<span class="text-muted">— {s.note}</span>{/if}

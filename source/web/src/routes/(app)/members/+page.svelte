@@ -6,6 +6,7 @@
   import Icon from '#lib/Icon.svelte';
   import InviteCard from '#lib/InviteCard.svelte';
   import RolesEditor from '#lib/RolesEditor.svelte';
+  import { t } from '#lib/i18n/index.svelte.ts';
 
   type Member = {
     account_id: string;
@@ -22,7 +23,7 @@
     ias_sync_pending?: boolean;
     ias_sync_error?: string;
   };
-  type Role = { id: string; name: string; is_system: boolean; permissions: string[] };
+  type Role = { id: string; name: string; label: string; is_system: boolean; permissions: string[] };
 
   // Terkirim tetapi masih ada keterangan = akun ini owner di IAS, jadi peran dari HR tidak dipakai.
   const iasOwner = (m: Member) => !m.ias_sync_pending && !!m.ias_sync_error;
@@ -33,12 +34,14 @@
   let modules = $state<string[]>([]);
   let actions = $state<string[]>([]);
   let moduleActions = $state<Record<string, string[]>>({});
-  const roleLabel = (n: string) => (n === 'owner' ? 'Administrator' : n);
+  const roleLabel = (n: string) => roles.find((r) => r.name === n)?.label ?? n;
   // Akun karyawan tanpa email memakai email semu @tanpa-email.invalid.
   const noEmail = (m: Member) => m.email.endsWith('@tanpa-email.invalid');
   let loading = $state(true);
   let error = $state('');
   let busy = $state(false);
+  let find = $state('');
+  let invites = $state(0);
   let notice = $state('');
   let f = $state({ email: '', name: '', password: '', role: 'employee' });
   let pwFor = $state<Member | null>(null);
@@ -51,8 +54,15 @@
   let iasRoles = $state<string[] | null>(null);
   let iasError = $state('');
   let iasLoading = $state(false);
-  const IAS_ROLE: Record<string, string> = { admin: 'Admin', accountant: 'Akuntan', staff: 'Staf', viewer: 'Pembaca' };
+  const IAS_ROLE: Record<string, string> = { owner: 'Pemilik', admin: 'Admin', accountant: 'Akuntan', staff: 'Staf', viewer: 'Pembaca' };
   const iasRoleLabel = (k = '') => IAS_ROLE[k] ?? k;
+  // Peran yang benar-benar berlaku di IAS: pemilik IAS tetap pemilik apa pun pilihan yang tersimpan di HR.
+  const iasRoleOf = (m: Member) => (iasOwner(m) ? 'owner' : (m.ias_role ?? ''));
+  const canApps = $derived(auth.can('app_access', 'view'));
+  const shown = $derived(members.filter((m) => `${m.name} ${noEmail(m) ? '' : m.email} ${m.username ?? ''} ${roleLabel(m.role)}`.toLowerCase().includes(find.trim().toLowerCase())));
+  const TONE: Record<string, string> = { owner: 'bg-amber-100 text-amber-800', admin_hr: 'bg-violet-100 text-violet-800' };
+
+  const modal = (el: HTMLDialogElement) => el.showModal();
   // owner tidak bisa diberikan lewat API anggota.
   const assignable = $derived(roles.filter((r) => r.name !== 'owner'));
 
@@ -69,7 +79,7 @@
     try {
       const m = await api<Member>('/api/v1/members', { method: 'POST', body: JSON.stringify(f) });
       members = [...members, m].sort((a, b) => a.name.localeCompare(b.name));
-      notice = `${m.name} ditambahkan sebagai ${m.role}.`;
+      notice = `${m.name} ditambahkan sebagai ${roleLabel(m.role)}.`;
       f = { email: '', name: '', password: '', role: f.role };
     } catch (err) {
       error = errMsg(err, 'Gagal menambah anggota.');
@@ -114,7 +124,8 @@
 
   function openApps(m: Member) {
     appsFor = m;
-    appsForm = { hr: m.apps?.includes('hr') ?? false, ias: m.apps?.includes('ias') ?? false, ias_role: m.ias_role ?? '' };
+    appsForm = { hr: m.apps?.includes('hr') ?? false, ias: m.apps?.includes('ias') ?? false, ias_role: iasRoleOf(m) };
+    error = '';
     if (!iasRoles) loadIasRoles();
   }
 
@@ -137,11 +148,11 @@
     notice = '';
     try {
       const apps = (['hr', 'ias'] as const).filter((a) => appsForm[a]);
-      const res = await api<Member>(`/api/v1/members/${appsFor.account_id}/apps`, { method: 'PUT', body: JSON.stringify({ apps, ias_role: appsForm.ias_role }) });
+      const res = await api<Member>(`/api/v1/members/${appsFor.account_id}/apps`, { method: 'PUT', body: JSON.stringify({ apps, ias_role: appsForm.ias_role === 'owner' ? appsFor.ias_role : appsForm.ias_role }) });
       members = members.map((m) => (m.account_id === res.account_id ? { ...m, apps: res.apps, ias_role: res.ias_role, ias_sync_pending: res.ias_sync_pending, ias_sync_error: res.ias_sync_error } : m));
       notice = res.ias_sync_pending
         ? `Akses aplikasi ${res.name} disimpan, tetapi belum diterima IAS dan akan dikirim ulang otomatis. ${res.ias_sync_error ?? ''}`
-        : `Akses aplikasi ${res.name} disimpan. ${res.ias_sync_error ?? ''}`;
+        : `Akses aplikasi ${res.name} disimpan.${iasOwner(res) ? ' Di IAS ia tetap Pemilik; peran itu hanya bisa diubah di IAS.' : ''}`;
       appsFor = null;
     } catch (err) {
       error = errMsg(err, 'Gagal menyimpan akses aplikasi.');
@@ -200,178 +211,212 @@
   });
 </script>
 
-<div class="flex flex-wrap items-end justify-between gap-4">
-  <div>
-    <h1 class="text-2xl font-semibold">Anggota &amp; Peran</h1>
-    <p class="mt-1 text-sm text-muted">
-      Anggota perusahaan aktif ({auth.activeCompany?.name ?? '—'}) dan izin tiap peran. Izin final ditentukan server.
-    </p>
-  </div>
-</div>
+{#snippet alertBox()}
+  {#if error}
+    <div class="mt-4 flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">
+      <Icon name="alert" /> <span>{error}</span>
+    </div>
+  {/if}
+{/snippet}
 
-<div class="mt-6 tabs-bar">
-  <button class="tab {tab === 'anggota' ? 'active' : ''}" onclick={() => (tab = 'anggota')}>
-    Anggota <span class="badge badge-neutral">{members.length}</span>
-  </button>
-  <button class="tab {tab === 'peran' ? 'active' : ''}" onclick={() => (tab = 'peran')}>
-    Peran <span class="badge badge-neutral">{roles.length}</span>
-  </button>
-  {#if auth.can('app_access', 'view')}
-    <button class="tab {tab === 'peran-ias' ? 'active' : ''}" onclick={() => (tab = 'peran-ias')}>Peran IAS</button>
+{#snippet stat(n: number, label: string)}
+  <div class="rounded-xl border border-slate-200 bg-white px-4 py-2"><div class="text-lg font-semibold">{n}</div>{label}</div>
+{/snippet}
+
+{#snippet appCard(key: 'hr' | 'ias', icon: string, hint: string, locked: boolean)}
+  <label class="flex cursor-pointer items-center gap-3 rounded-xl border p-3 !normal-case {appsForm[key] ? 'border-primary-600 bg-primary-50' : 'border-slate-200'}">
+    <span class="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-primary-800 text-lg text-white"><i class="icon-{icon}" aria-hidden="true"></i></span>
+    <span class="min-w-0 flex-1">
+      <span class="block font-semibold">{t(`app.${key}`)}</span>
+      <span class="block text-xs font-normal text-slate-500">{hint}</span>
+    </span>
+    {#if locked}<span class="badge badge-success">Aktif</span>{:else}<input type="checkbox" bind:checked={appsForm[key]} />{/if}
+  </label>
+{/snippet}
+
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <div>
+    <h1 class="text-xl font-semibold">Anggota &amp; Peran</h1>
+    <p class="text-sm text-slate-500">Atur siapa yang boleh masuk ke {auth.activeCompany?.name ?? 'perusahaan ini'} dan apa yang boleh dilakukannya.</p>
+  </div>
+  {#if !loading && auth.can('members', 'view')}
+    <div class="flex gap-2 text-center text-xs">
+      {@render stat(members.length, 'Anggota')}
+      {@render stat(invites, 'Undangan')}
+      {@render stat(roles.length, 'Peran')}
+    </div>
   {/if}
 </div>
 
-{#if error}
-  <div class="mt-6 flex items-start gap-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
-    <Icon name="alert" /> <span>{error}</span>
-  </div>
-{/if}
-{#if notice}
-  <p class="mt-4 text-sm text-primary">{notice}</p>
-{/if}
+{#if !pwFor && !appsFor}{@render alertBox()}{/if}
+{#if notice && tab === 'anggota'}<p class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700" role="status">{notice}</p>{/if}
 
 {#if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
-{:else if !auth.can('members', 'view')}
-  <!-- pesan izin sudah tampil di atas -->
-{:else if tab === 'anggota'}
-  <InviteCard {roles} canCreate={auth.can('members', 'create')} />
-  {#if auth.can('members', 'create')}
-    <details class="card card-pad mt-4">
-      <summary class="cursor-pointer text-sm font-semibold">Cara lain: tambah anggota dengan email dan kata sandi (tanpa undangan email)</summary>
-      <form class="mt-4 grid gap-3 md:grid-cols-5" onsubmit={(e) => { e.preventDefault(); addMember(); }}>
-        <div><label class="label" for="m-email">Email (nama pengguna)</label><input class="input" id="m-email" type="email" bind:value={f.email} required /></div>
-        <div><label class="label" for="m-name">Nama</label><input class="input" id="m-name" bind:value={f.name} /></div>
-        <div>
-          <label class="label" for="m-pass">Kata sandi awal</label>
-          <input class="input" id="m-pass" type="password" minlength="8" autocomplete="new-password" bind:value={f.password} />
+{:else if auth.can('members', 'view')}
+  <div class="tabs-bar mt-4">
+    <button data-noicon class="tab {tab === 'anggota' ? 'active' : ''}" onclick={() => (tab = 'anggota')}><i class="icon-users" aria-hidden="true"></i>Anggota</button>
+    <button data-noicon class="tab {tab === 'peran' ? 'active' : ''}" onclick={() => (tab = 'peran')}><i class="icon-shield-check" aria-hidden="true"></i>Peran &amp; hak akses</button>
+    {#if canApps}
+      <button data-noicon class="tab {tab === 'peran-ias' ? 'active' : ''}" onclick={() => (tab = 'peran-ias')}><i class="icon-calculator" aria-hidden="true"></i>Peran Keuangan (IAS)</button>
+    {/if}
+  </div>
+
+  {#if tab === 'anggota'}
+    <div class="mt-4 grid items-start gap-4 lg:grid-cols-[1fr_19rem]">
+      <section class="min-w-0 rounded-xl border border-slate-200 bg-white">
+        <div class="flex items-center gap-3 border-b border-slate-200 p-3">
+          <div class="relative flex-1">
+            <i class="icon-search absolute left-2.5 top-2.5 text-slate-400" aria-hidden="true"></i>
+            <input type="search" class="input !pl-8" placeholder="Cari nama, email, atau peran…" aria-label="Cari anggota" data-nofl bind:value={find} />
+          </div>
+          <span class="text-xs text-slate-500">{shown.length} / {members.length}</span>
         </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm" data-nofilter>
+            <thead class="bg-slate-50 text-left text-xs text-slate-500">
+              <tr><th class="px-3 py-2">Anggota</th><th class="px-3 py-2">Peran</th>{#if canApps}<th class="px-3 py-2">Akses aplikasi</th>{/if}<th class="px-3 py-2"><span class="sr-only">Aksi</span></th></tr>
+            </thead>
+            <tbody>
+              {#each shown as m (m.account_id)}
+                <tr class="border-t border-slate-200">
+                  <td class="px-3 py-2.5">
+                    <div class="flex items-center gap-3">
+                      <span class="avatar">{initials(m.name)}</span>
+                      <div class="min-w-0">
+                        <p class="font-medium">{m.name}{#if m.account_id === auth.me?.account.id}<span class="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-normal text-slate-500">Anda</span>{/if}</p>
+                        <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
+                          {#if m.username}<span class="font-mono">@{m.username}</span>{/if}
+                          {#if !noEmail(m)}
+                            <span>{m.email}</span>
+                            {#if m.email_verified}<i class="icon-badge-check text-success" title="Email terverifikasi" aria-label="Email terverifikasi" role="img"></i>
+                            {:else if auth.can('members', 'edit')}<button class="text-warning underline" data-noicon title="Email belum diverifikasi. Klik untuk memverifikasi secara manual." onclick={() => verifyEmail(m)}>Verifikasi email</button>
+                            {:else}<span class="text-warning">Belum diverifikasi</span>{/if}
+                          {/if}
+                        </p>
+                        <p class="text-[11px] text-slate-400">Bergabung {fmtDate(m.joined_at)}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="px-3 py-2.5">
+                    {#if auth.can('members', 'edit') && m.role !== 'owner' && m.account_id !== auth.me?.account.id}
+                      <select class="input min-w-44 !py-1" aria-label="Peran {m.name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget.value)}>
+                        {#each assignable as r (r.id)}<option value={r.name}>{r.label}</option>{/each}
+                      </select>
+                    {:else}
+                      <span class="badge {TONE[m.role] ?? 'badge-primary'}">{roleLabel(m.role)}</span>
+                    {/if}
+                  </td>
+                  {#if canApps}
+                    <td class="px-3 py-2.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        {#if m.apps?.includes('hr')}<span class="badge badge-primary"><i class="icon-users" aria-hidden="true"></i>{t('app.hr')}</span>{/if}
+                        {#if m.apps?.includes('ias')}<span class="badge {TONE[iasRoleOf(m)] ?? 'badge-info'}"><i class="icon-calculator" aria-hidden="true"></i>{t('app.ias.short')}: {iasRoleLabel(iasRoleOf(m))}</span>{/if}
+                        {#if !m.apps?.length}<span class="badge badge-neutral">Tanpa akses</span>{/if}
+                        {#if m.ias_sync_pending}<span class="badge badge-warning"><i class="icon-clock" aria-hidden="true"></i>Menunggu sinkron</span>{/if}
+                      </div>
+                      {#if m.ias_sync_pending && m.ias_sync_error}<p class="mt-1 max-w-72 text-xs text-slate-500">{m.ias_sync_error}</p>{/if}
+                    </td>
+                  {/if}
+                  <td class="whitespace-nowrap px-3 py-2.5 text-right">
+                    {#if auth.can('app_access', 'edit')}<button class="ic-btn" title="Atur akses aplikasi" aria-label="Atur akses aplikasi {m.name}" onclick={() => openApps(m)}><i class="icon-app-window" aria-hidden="true"></i></button>{/if}
+                    {#if auth.can('members', 'edit') && m.role !== 'owner'}<button class="ic-btn" title="Ganti kata sandi" aria-label="Ganti kata sandi {m.name}" onclick={() => { pwFor = m; newPass = ''; error = ''; }}><i class="icon-key-round" aria-hidden="true"></i></button>{/if}
+                  </td>
+                </tr>
+              {:else}
+                <tr><td colspan="4" class="px-3 py-8 text-center text-slate-400">Tidak ada anggota yang cocok.</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="space-y-4">
+        <InviteCard {roles} canCreate={auth.can('members', 'create')} bind:count={invites} />
+        {#if auth.can('members', 'create')}
+          <details class="rounded-xl border border-slate-200 bg-white p-4">
+            <summary class="cursor-pointer text-sm font-medium">Tambah langsung tanpa undangan</summary>
+            <form class="mt-4 space-y-3" onsubmit={(e) => { e.preventDefault(); addMember(); }}>
+              <div><label class="label" for="m-email">Email</label><input class="input" id="m-email" type="email" bind:value={f.email} required /></div>
+              <div><label class="label" for="m-name">Nama</label><input class="input" id="m-name" bind:value={f.name} /></div>
+              <div><label class="label" for="m-pass">Kata sandi awal</label><input class="input" id="m-pass" type="password" minlength="8" autocomplete="new-password" bind:value={f.password} /></div>
+              <div>
+                <label class="label" for="m-role">Peran</label>
+                <select class="input" id="m-role" bind:value={f.role}>
+                  {#each assignable as r (r.id)}<option value={r.name}>{r.label}</option>{/each}
+                </select>
+              </div>
+              <button class="btn btn-primary w-full" disabled={busy}>Tambah anggota</button>
+              <p class="text-xs text-slate-500">
+                Tertaut otomatis ke data karyawan yang emailnya sama. Email yang sudah punya akun hanya ditambahkan ke perusahaan ini; nama dan kata sandinya tetap.
+              </p>
+            </form>
+          </details>
+        {/if}
+      </aside>
+    </div>
+  {:else if tab === 'peran-ias'}
+    <IasRolesPanel roleLabel={iasRoleLabel} memberCount={(k) => members.filter((m) => m.apps?.includes('ias') && iasRoleOf(m) === k).length} />
+  {:else}
+    <RolesEditor bind:roles {modules} {actions} {moduleActions} memberCount={(id) => members.filter((m) => m.role_id === id).length} />
+  {/if}
+{/if}
+
+{#if appsFor}
+  <dialog {@attach modal} aria-labelledby="apps-title" class="m-auto w-[min(94vw,30rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => (appsFor = null)}>
+    <form class="space-y-3 p-5" onsubmit={(e) => { e.preventDefault(); saveApps(); }}>
+      <div>
+        <h2 id="apps-title" class="font-semibold">Akses aplikasi</h2>
+        <p class="text-sm text-slate-500">{appsFor.name}</p>
+      </div>
+      {@render alertBox()}
+      {@render appCard('hr', 'users', appsFor.role === 'owner' ? 'Selalu aktif untuk pemilik.' : 'Aktif otomatis untuk setiap anggota baru.', appsFor.role === 'owner' && appsForm.hr)}
+      {@render appCard('ias', 'calculator', 'Tidak aktif otomatis; pilih perannya di bawah.', false)}
+      {#if appsForm.ias}
         <div>
-          <label class="label" for="m-role">Peran</label>
-          <select class="input" id="m-role" bind:value={f.role}>
-            {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
+          <label class="label" for="m-iasrole">Peran di Keuangan (IAS)</label>
+          <select class="input" id="m-iasrole" bind:value={appsForm.ias_role} required disabled={!iasRoles}>
+            <option value="" disabled>{iasLoading ? 'Memuat peran…' : '— pilih —'}</option>
+            {#if iasOwner(appsFor)}<option value="owner">{iasRoleLabel('owner')}</option>{/if}
+            {#each iasRoles ?? [] as k (k)}<option value={k}>{iasRoleLabel(k)}</option>{/each}
+            {#if appsForm.ias_role && appsForm.ias_role !== 'owner' && !iasRoles?.includes(appsForm.ias_role)}
+              <option value={appsForm.ias_role}>{iasRoleLabel(appsForm.ias_role)}{iasRoles ? ' (tidak ada di IAS)' : ''}</option>
+            {/if}
           </select>
         </div>
-        <div class="flex items-end"><button class="btn btn-primary w-full" disabled={busy}><Icon name="plus" /> Tambah anggota</button></div>
-        <p class="text-xs text-muted md:col-span-5">
-          Akun otomatis tertaut ke data karyawan yang emailnya sama. Bila email sudah punya akun (mis. di perusahaan lain), akun itu
-          hanya ditambahkan ke perusahaan ini, nama dan kata sandi lamanya tidak berubah. Email bisa diverifikasi manual lewat tombol di tabel.
-        </p>
-      </form>
-    </details>
-  {/if}
-  {#if pwFor}
-    <form class="card card-pad mt-4 grid gap-3 md:grid-cols-3" onsubmit={(e) => { e.preventDefault(); saveMemberPassword(); }}>
-      <div class="md:col-span-3">
-        <p class="font-semibold">Ganti kata sandi: {pwFor.name}</p>
-        <p class="text-xs text-muted">{pwFor.email} · sesi anggota ini akan dicabut setelah kata sandi diganti.</p>
+        {#if iasOwner(appsFor)}<p class="text-xs text-slate-500">Akun ini Pemilik di IAS. Peran itu hanya bisa diubah di IAS.</p>{/if}
+        {#if iasError}
+          <p class="text-sm text-danger" role="alert">
+            Daftar peran IAS tidak bisa dimuat. {iasError}
+            <button type="button" class="btn btn-outline btn-sm ml-1" disabled={iasLoading} onclick={loadIasRoles}>Coba lagi</button>
+          </p>
+        {/if}
+      {/if}
+      <p class="text-xs text-slate-500">Perubahan langsung dikirim ke IAS. Mencabut akses IAS juga mengeluarkan orang ini dari IAS.</p>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-outline" disabled={appsBusy} onclick={() => (appsFor = null)}>Batal</button>
+        <button class="btn btn-primary" disabled={appsBusy}>{appsBusy ? 'Menyimpan…' : 'Simpan akses'}</button>
       </div>
+    </form>
+  </dialog>
+{/if}
+
+{#if pwFor}
+  <dialog {@attach modal} aria-labelledby="pw-title" class="m-auto w-[min(94vw,26rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => { pwFor = null; newPass = ''; }}>
+    <form class="space-y-3 p-5" onsubmit={(e) => { e.preventDefault(); saveMemberPassword(); }}>
+      <div>
+        <h2 id="pw-title" class="font-semibold">Ganti kata sandi</h2>
+        <p class="text-sm text-slate-500">{pwFor.name}. Sesi yang sedang aktif akan dikeluarkan.</p>
+      </div>
+      {@render alertBox()}
       <div>
         <label class="label" for="m-newpass">Kata sandi baru</label>
         <input class="input" id="m-newpass" type="password" minlength="8" autocomplete="new-password" bind:value={newPass} required />
       </div>
-      <div class="flex items-end gap-2 md:col-span-2">
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-outline" disabled={pwBusy} onclick={() => { pwFor = null; newPass = ''; }}>Batal</button>
         <button class="btn btn-primary" disabled={pwBusy}>{pwBusy ? 'Menyimpan…' : 'Simpan kata sandi'}</button>
-        <button type="button" class="btn btn-ghost" disabled={pwBusy} onclick={() => { pwFor = null; newPass = ''; }}>Batal</button>
       </div>
     </form>
-  {/if}
-  {#if appsFor}
-    <form class="card card-pad mt-4" onsubmit={(e) => { e.preventDefault(); saveApps(); }}>
-      <p class="font-semibold">Akses aplikasi: {appsFor.name}</p>
-      <p class="text-xs text-muted">Perubahan langsung dikirim ke IAS. Mencabut akses IAS juga mengeluarkan orang ini dari IAS. Peran pemilik (owner) hanya bisa diatur di IAS.</p>
-      <div class="mt-3 flex flex-wrap items-center gap-4">
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={appsForm.hr} disabled={appsFor.role === 'owner'} /> Eraya HR</label>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={appsForm.ias} /> IAS</label>
-        {#if appsForm.ias}
-          <div>
-            <label class="label" for="m-iasrole">Peran di IAS</label>
-            <select class="input" id="m-iasrole" bind:value={appsForm.ias_role} required disabled={!iasRoles}>
-              <option value="" disabled>{iasLoading ? 'Memuat peran…' : '— pilih —'}</option>
-              {#each iasRoles ?? [] as k (k)}<option value={k}>{iasRoleLabel(k)}</option>{/each}
-              {#if appsForm.ias_role && !iasRoles?.includes(appsForm.ias_role)}
-                <option value={appsForm.ias_role}>{iasRoleLabel(appsForm.ias_role)}{iasRoles ? ' (tidak ada di IAS)' : ''}</option>
-              {/if}
-            </select>
-          </div>
-        {/if}
-        <button class="btn btn-primary" disabled={appsBusy}>{appsBusy ? 'Menyimpan…' : 'Simpan akses'}</button>
-        <button type="button" class="btn btn-ghost" disabled={appsBusy} onclick={() => (appsFor = null)}>Batal</button>
-      </div>
-      {#if appsForm.ias && iasError}
-        <p class="mt-3 text-sm text-danger" role="alert">
-          Daftar peran IAS tidak bisa dimuat. {iasError}
-          <button type="button" class="btn btn-outline btn-sm ml-1" disabled={iasLoading} onclick={loadIasRoles}>Coba lagi</button>
-        </p>
-      {/if}
-    </form>
-  {/if}
-  <div class="table-wrap mt-4">
-    <table class="table">
-      <thead>
-        <tr><th>Nama</th><th>Email</th><th>Peran</th>{#if auth.can('app_access', 'view')}<th>Aplikasi</th>{/if}<th>Bergabung</th><th>Aksi</th></tr>
-      </thead>
-      <tbody>
-        {#each members as m (m.account_id)}
-          <tr>
-            <td>
-              <div class="flex items-center gap-3">
-                <span class="avatar">{initials(m.name)}</span>
-                <span class="font-medium">{m.name}</span>
-              </div>
-            </td>
-            <td>
-              {#if m.username}<p class="font-mono text-xs">@{m.username}</p>{/if}
-              {#if noEmail(m)}
-                <span class="text-xs text-muted">Tanpa email (login pakai username)</span>
-              {:else}
-              <p>{m.email}</p>
-              {#if m.email_verified}
-                <span class="badge badge-success">Terverifikasi</span>
-              {:else}
-                <span class="badge badge-warning">Belum diverifikasi</span>
-                {#if auth.can('members', 'edit')}
-                  <button class="btn btn-outline btn-sm ml-1" onclick={() => verifyEmail(m)}>Verifikasi manual</button>
-                {/if}
-              {/if}
-              {/if}
-            </td>
-            <td>
-              {#if auth.can('members', 'edit') && m.role !== 'owner' && m.account_id !== auth.me?.account.id}
-                <select class="input py-1" aria-label="Peran {m.name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget.value)}>
-                  {#each assignable as r (r.id)}<option value={r.name}>{r.name}</option>{/each}
-                </select>
-              {:else}
-                <span class="badge badge-primary">{roleLabel(m.role)}</span>
-              {/if}
-            </td>
-            {#if auth.can('app_access', 'view')}
-              <td>
-                {#if m.apps?.includes('hr')}<span class="badge badge-primary">HR</span>{/if}
-                {#if m.apps?.includes('ias')}<span class="badge badge-primary">IAS: {iasOwner(m) ? 'owner' : iasRoleLabel(m.ias_role)}</span>{/if}
-                {#if !m.apps?.length}<span class="badge badge-neutral">Tanpa akses</span>{/if}
-                {#if m.ias_sync_pending}
-                  <span class="badge badge-warning">Menunggu sinkron ke IAS</span>
-                {/if}
-                {#if m.ias_sync_error}<p class="mt-1 text-xs text-muted">{m.ias_sync_error}</p>{/if}
-                {#if auth.can('app_access', 'edit')}<button class="btn btn-outline btn-sm ml-1" onclick={() => openApps(m)}>Ubah akses</button>{/if}
-              </td>
-            {/if}
-            <td>{fmtDate(m.joined_at)}</td>
-            <td>
-              {#if auth.can('members', 'edit') && m.role !== 'owner'}
-                <button class="btn btn-outline btn-sm" onclick={() => { pwFor = m; newPass = ''; }}>Ubah sandi</button>
-              {:else}
-                <span class="text-xs text-muted">—</span>
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-{:else if tab === 'peran-ias'}
-  <IasRolesPanel roleLabel={iasRoleLabel} />
-{:else}
-  <RolesEditor bind:roles {modules} {actions} {moduleActions} />
+  </dialog>
 {/if}

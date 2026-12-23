@@ -9,7 +9,7 @@
   type StepForm = { approver_kind: string; approver_role: string; approver_account_id: string };
   type Delegation = { id: string; from_account_id: string; from_account_name: string; to_account_name: string; start_date: string; end_date: string; reason?: string };
   type Member = { id: string; name: string };
-  type Role = { name: string };
+  type Role = { name: string; label: string };
   type Department = { id: string; name: string };
 
   const typeLabel: Record<string, string> = { leave: 'Cuti & izin', attendance_correction: 'Koreksi presensi', overtime: 'Lembur', reimbursement: 'Reimbursement', cash_advance: 'Kasbon' };
@@ -219,7 +219,7 @@
                   <label class="label" for="st-role-{i}">Peran</label>
                   <select class="input" id="st-role-{i}" bind:value={s.approver_role} disabled={!canEditFlows}>
                     <option value="">Pilih…</option>
-                    {#each roles as r (r.name)}<option value={r.name}>{r.name}</option>{/each}
+                    {#each roles as r (r.name)}<option value={r.name}>{r.label}</option>{/each}
                   </select>
                 </div>
               {:else if s.approver_kind === 'account'}

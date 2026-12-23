@@ -180,14 +180,14 @@ func (s *Service) ListCompanies(ctx context.Context, accountID uuid.UUID) ([]Com
 func (s *Service) ListRoles(ctx context.Context, companyID uuid.UUID) ([]Role, error) {
 	out := []Role{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, name, is_system FROM roles WHERE company_id = $1 ORDER BY created_at, name`, companyID)
+		rows, err := tx.Query(ctx, `SELECT id, name, COALESCE(label, name), is_system FROM roles WHERE company_id = $1 ORDER BY created_at, name`, companyID)
 		if err != nil {
 			return err
 		}
 		idx := map[uuid.UUID]int{}
 		for rows.Next() {
 			var r Role
-			if err := rows.Scan(&r.ID, &r.Name, &r.IsSystem); err != nil {
+			if err := rows.Scan(&r.ID, &r.Name, &r.Label, &r.IsSystem); err != nil {
 				rows.Close()
 				return err
 			}
@@ -267,7 +267,7 @@ func insertDefaultRoles(ctx context.Context, tx pgx.Tx, companyID uuid.UUID) (uu
 	ownerID := uuid.Nil
 	for _, r := range rbac.DefaultRoles {
 		var id uuid.UUID
-		if err := tx.QueryRow(ctx, `INSERT INTO roles (company_id, name, is_system) VALUES ($1, $2, true) RETURNING id`, companyID, r.Name).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO roles (company_id, name, label, is_system) VALUES ($1, $2, $3, true) RETURNING id`, companyID, r.Name, r.Label).Scan(&id); err != nil {
 			return uuid.Nil, err
 		}
 		if r.Name == "owner" {

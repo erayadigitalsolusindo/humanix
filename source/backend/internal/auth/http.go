@@ -347,6 +347,12 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
 	}
+	roleLabel, err := h.svc.roleLabel(r.Context(), p)
+	if err != nil {
+		slog.Error("me role", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
 	apps, iasURL := p.Apps, ""
 	if apps == nil {
 		apps = []string{}
@@ -363,6 +369,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		"security":    sec,
 		"company_id":  companyID,
 		"role":        p.Role,
+		"role_label":  roleLabel,
 		"permissions": p.PermStrings(),
 	})
 }

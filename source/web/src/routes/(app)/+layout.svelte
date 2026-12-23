@@ -248,7 +248,6 @@
 
   const initials = $derived((auth.me?.account.name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''));
   const title = $derived([wins.find((x) => x.id === activeId && !x.min)?.label, brand.name].filter(Boolean).join(' · '));
-  const roleLabel = $derived(auth.me?.role === 'owner' ? 'Administrator' : (auth.me?.role ?? '').replaceAll('_', ' '));
 </script>
 
 <svelte:window onpagehide={saveWins} onblur={() => (away = true)} onfocus={() => (away = false)} />
@@ -278,17 +277,17 @@
       </div>
       <div class="flex-1"></div>
       <div class="flex items-center gap-2 text-sm">
-        {#if auth.ias}<a href="/portal" class="btn btn-outline" title="Pilih aplikasi"><i class="icon-app-window" aria-hidden="true"></i>Portal</a>{/if}
         <ThemeButton />
         <div class="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1 shadow-sm">
           <button class="flex h-10 w-10 items-center justify-center rounded-full text-lg {menuOpen ? 'bg-primary-800 text-white' : 'bg-primary-100 text-primary-900'} hover:opacity-80" title="Menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}><i class="icon-{menuOpen ? 'x' : 'layout-grid'}"></i></button>
+          {#if auth.ias}<a href="/portal" class="flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80" title="Portal: pindah aplikasi" aria-label="Portal: pindah aplikasi"><i class="icon-app-window"></i></a>{/if}
           <button class="relative flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80" title="Notifikasi" aria-label="Notifikasi{unread > 0 ? `, ${unread} belum dibaca` : ''}" onclick={() => openWin(NOTIF)}><i class="icon-bell"></i>{#if unread > 0}<span class="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-[#fff]">{unread > 99 ? '99+' : unread}</span>{/if}</button>
           <button class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-600 hover:opacity-80" title="Layar penuh" aria-label="Layar penuh" onclick={toggleFull}><i class={full ? 'icon-minimize' : 'icon-maximize'}></i></button>
         </div>
         <details class="relative">
           <summary class="flex cursor-pointer list-none items-center gap-2 rounded-full bg-slate-100 py-1 pl-1 pr-3 hover:opacity-90">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-800 text-sm font-bold text-[#fff]" aria-hidden="true">{initials}</span>
-            <span class="hidden max-w-48 text-left leading-tight sm:block"><span class="block truncate text-sm font-semibold">{auth.me.account.name}</span><span class="block truncate text-xs capitalize text-slate-500">{roleLabel}</span></span>
+            <span class="hidden max-w-48 text-left leading-tight sm:block"><span class="block truncate text-sm font-semibold">{auth.me.account.name}</span><span class="block truncate text-xs capitalize text-slate-500">{auth.me.role_label}</span></span>
             <i class="icon-chevron-down text-slate-500"></i>
           </summary>
           <div class="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1 shadow-xl">

@@ -65,6 +65,7 @@ func Valid(p Perm) bool {
 // Role adalah peran bawaan beserta izinnya.
 type Role struct {
 	Name  string `json:"name"`
+	Label string `json:"label"` // nama tampilan bawaan
 	Perms []Perm `json:"perms"`
 }
 
@@ -72,8 +73,8 @@ var webMobile = []Perm{{"web", "view"}, {"mobile", "view"}}
 
 // DefaultRoles adalah peran sistem yang dibuat otomatis untuk setiap perusahaan baru.
 var DefaultRoles = []Role{
-	{"owner", allPerms()},
-	{"admin_hr", append([]Perm{
+	{"owner", "Pemilik", allPerms()},
+	{"admin_hr", "Admin Human Resource", append([]Perm{
 		{"organization", "view"}, {"organization", "edit"},
 		{"employees", "view"}, {"employees", "create"}, {"employees", "edit"}, {"employees", "delete"},
 		{"employee_fields", "create"}, {"employee_fields", "edit"}, {"employee_fields", "delete"},
@@ -98,7 +99,7 @@ var DefaultRoles = []Role{
 		{"api_clients", "view"}, {"api_clients", "edit"},
 		{"audit", "view"},
 	}, webMobile...)},
-	{"payroll_staff", append([]Perm{
+	{"payroll_staff", "Staf Payroll", append([]Perm{
 		{"employees", "view"}, {"attendance", "view"}, {"leave", "view"},
 		{"payroll", "view"}, {"payroll", "create"}, {"payroll", "edit"},
 		{"overtime", "view"}, {"overtime", "create"}, {"cash_advances", "view"}, {"cash_advances", "create"},
@@ -107,18 +108,18 @@ var DefaultRoles = []Role{
 		{"tax_withholders", "view"}, {"tax_withholders", "edit"},
 		{"settings", "view"}, {"announcements", "view"}, {"ias", "view"}, {"api_clients", "view"},
 	}, webMobile...)},
-	{"manager", append([]Perm{
+	{"manager", "Manajer", append([]Perm{
 		{"employees", "view"},
 		{"attendance", "view"}, {"attendance", "approve"},
 		{"tracking", "view"}, {"tracking", "approve"}, {"tasks", "view"},
 		{"leave", "view"}, {"leave", "approve"},
 	}, webMobile...)},
-	{"employee", []Perm{
+	{"employee", "Karyawan", []Perm{
 		{"attendance", "view"}, {"attendance", "create"},
 		{"leave", "view"}, {"leave", "create"},
 		{"mobile", "view"},
 	}},
-	{"auditor", append([]Perm{
+	{"auditor", "Auditor", append([]Perm{
 		{"organization", "view"}, {"employees", "view"}, {"assets", "view"}, {"kpi", "view"},
 		{"recruitment", "view"}, {"attendance", "view"}, {"tracking", "view"}, {"tasks", "view"},
 		{"leave", "view"}, {"payroll", "view"}, {"overtime", "view"}, {"cash_advances", "view"},

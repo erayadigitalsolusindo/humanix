@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/platform/httpx"
 	"eraya-hr/backend/internal/rbac"
 )
@@ -204,6 +205,18 @@ func (s *Service) SetIASWebURL(u string, sso bool) {
 type companyRef struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+}
+
+// roleLabel: nama tampilan peran pemanggil di perusahaan aktif; kosong bila belum ada perusahaan.
+func (s *Service) roleLabel(ctx context.Context, p Principal) (label string, err error) {
+	if p.CompanyID == uuid.Nil {
+		return "", nil
+	}
+	err = db.WithCompany(ctx, s.pool, p.CompanyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT COALESCE(r.label, r.name) FROM company_members cm JOIN roles r ON r.id = cm.role_id
+			WHERE cm.company_id = $1 AND cm.account_id = $2`, p.CompanyID, p.AccountID).Scan(&label)
+	})
+	return
 }
 
 // myCompanies: perusahaan akun ini, agar portal bisa ganti perusahaan tanpa akses HR.

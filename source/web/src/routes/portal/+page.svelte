@@ -5,6 +5,7 @@
   import { ApiError } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import { brand } from '#lib/brand.svelte.ts';
+  import { t } from '#lib/i18n/index.svelte.ts';
   import ThemeButton from '#lib/ThemeButton.svelte';
 
   // Pemilih aplikasi, di luar kerangka jendela (app). Kartu mengikuti akses akun di perusahaan aktif.
@@ -60,13 +61,13 @@
     <p class="mt-1 text-sm text-muted">Pilih aplikasi yang ingin dibuka.</p>
     <div class="mt-6 grid gap-4 sm:grid-cols-2">
       {#if auth.hr}
-        <a href="/" class={link}>{@render body('users', 'Eraya HR', 'Karyawan, kehadiran, dan penggajian.')}</a>
+        <a href="/" class={link}>{@render body('users', t('app.hr'), t('app.hr.desc'))}</a>
       {/if}
       {#if auth.ias}
         {#if auth.me.ias_web_url}
-          <a href={auth.me.ias_web_url + (auth.me.ias_sso ? '/auth/eraya/start' : '')} target="_blank" rel="noopener" class={link}>{@render body('calculator', 'IAS', auth.me.ias_sso ? 'Akuntansi dan pajak. Langsung masuk dengan akun ini; dibuka di tab baru.' : 'Akuntansi dan pajak. Masuk dengan akun IAS Anda; dibuka di tab baru.')}</a>
+          <a href={auth.me.ias_web_url + (auth.me.ias_sso ? '/auth/eraya/start' : '')} class={link}>{@render body('calculator', t('app.ias'), t('app.ias.desc') + (auth.me.ias_sso ? '' : ' Masuk dengan akun IAS Anda.'))}</a>
         {:else}
-          <div class={card}>{@render body('calculator', 'IAS', 'Alamat IAS belum diatur di server. Hubungi admin (IAS_WEB_URL).')}</div>
+          <div class={card}>{@render body('calculator', t('app.ias'), 'Alamat IAS belum diatur di server. Hubungi admin (IAS_WEB_URL).')}</div>
         {/if}
       {/if}
     </div>

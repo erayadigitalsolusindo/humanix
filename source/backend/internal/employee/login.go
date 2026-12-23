@@ -30,6 +30,7 @@ type LoginInfo struct {
 	Username  string     `json:"username"`
 	Email     string     `json:"email"`
 	Role      string     `json:"role"`
+	RoleLabel string     `json:"role_label"` // nama tampilan peran
 }
 
 // LoginInput: username wajib saat akun dibuat; password kosong = tidak diubah (wajib saat akun dibuat).
@@ -43,12 +44,12 @@ func (s *Service) GetLogin(ctx context.Context, companyID, id uuid.UUID) (LoginI
 	var li LoginInfo
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT e.account_id, COALESCE(a.username,''),
-				CASE WHEN a.email LIKE '%'||$3 THEN '' ELSE COALESCE(a.email,'') END, COALESCE(r.name,'')
+				CASE WHEN a.email LIKE '%'||$3 THEN '' ELSE COALESCE(a.email,'') END, COALESCE(r.name,''), COALESCE(r.label,r.name,'')
 			FROM employees e
 			LEFT JOIN accounts a ON a.id = e.account_id
 			LEFT JOIN company_members cm ON cm.company_id = e.company_id AND cm.account_id = e.account_id
 			LEFT JOIN roles r ON r.id = cm.role_id
-			WHERE e.company_id=$1 AND e.id=$2`, companyID, id, placeholderDomain).Scan(&li.AccountID, &li.Username, &li.Email, &li.Role)
+			WHERE e.company_id=$1 AND e.id=$2`, companyID, id, placeholderDomain).Scan(&li.AccountID, &li.Username, &li.Email, &li.Role, &li.RoleLabel)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return li, ErrNotFound

@@ -88,6 +88,7 @@ type Member struct {
 type Role struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
+	Label       string    `json:"label"` // nama tampilan
 	IsSystem    bool      `json:"is_system"`
 	Permissions []string  `json:"permissions"`
 }

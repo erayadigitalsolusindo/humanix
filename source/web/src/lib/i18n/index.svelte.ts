@@ -4,6 +4,11 @@ export type Key = string;
 export const i18n = { locale: 'id' };
 
 const dict: Record<string, string> = {
+  'app.hr': 'Human Resource',
+  'app.hr.desc': 'Karyawan, kehadiran, cuti, dan penggajian.',
+  'app.ias': 'IAS (Intelligent Accounting System)',
+  'app.ias.short': 'Keuangan (IAS)',
+  'app.ias.desc': 'Keuangan: akuntansi, kas & bank, dan pajak.',
   'sel.search': 'Cari pilihan…',
   'sel.none': 'Tidak ada pilihan yang cocok.',
   'sel.more': 'Ketik untuk mencari yang lain.',

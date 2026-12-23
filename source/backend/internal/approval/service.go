@@ -278,7 +278,8 @@ func (s *Service) Inbox(ctx context.Context, companyID uuid.UUID, a Actor) ([]In
 func (s *Service) Steps(ctx context.Context, companyID uuid.UUID, reqType string, requestID uuid.UUID) ([]Step, error) {
 	out := []Step{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT s.step_no, s.approver_kind, COALESCE(s.approver_role,''), s.approver_account_id, COALESCE(ap.name,''),
+		rows, err := tx.Query(ctx, `SELECT s.step_no, s.approver_kind, COALESCE(s.approver_role,''), s.approver_account_id,
+			COALESCE(ap.name, (SELECT COALESCE(r.label, r.name) FROM roles r WHERE r.company_id=s.company_id AND lower(r.name)=lower(s.approver_role)), ''),
 			s.status, COALESCE(d.name,''), s.decided_at, COALESCE(s.note,'')
 			FROM approval_steps s LEFT JOIN accounts ap ON ap.id=s.approver_account_id LEFT JOIN accounts d ON d.id=s.decided_by
 			WHERE s.company_id=$1 AND s.request_type=$2 AND s.request_id=$3 ORDER BY s.step_no`, companyID, reqType, requestID)

@@ -7,7 +7,8 @@ export type Account = { id: string; name: string; email: string };
 export type Me = {
   account: Account;
   company_id: string | null;
-  role: string;
+  role: string; // kunci peran
+  role_label: string; // nama tampilan
   permissions: string[];
   apps?: string[]; // akses aplikasi di perusahaan aktif: hr, ias
   ias_web_url?: string; // kosong = belum diatur di server

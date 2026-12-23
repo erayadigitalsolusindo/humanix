@@ -25,7 +25,7 @@ class AuthRepository {
     await TokenStore.saveProfile(
       name: account['name'] as String?,
       email: account['email'] as String?,
-      roleName: me['role'] as String?,
+      roleName: (me['role_label'] ?? me['role']) as String?,
     );
     Session.permissions = ((me['permissions'] as List?) ?? const []).map((e) => '$e').toList();
     return me;

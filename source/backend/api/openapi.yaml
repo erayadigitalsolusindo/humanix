@@ -95,7 +95,7 @@ paths:
         "302": { description: "Redirect ke web (#access_token, #refresh_token, #expires_in) atau /login?sso_error=..." }
   /api/v1/auth/me:
     get:
-      summary: "Profil akun, perusahaan aktif, peran, izin, security {email_verified, mfa_enabled, has_password}, apps [hr|ias] di perusahaan aktif, ias_web_url (kosong bila tanpa akses ias atau IAS_WEB_URL belum diatur), ias_sso (true = server OIDC HR aktif; buka <ias_web_url>/auth/eraya/start), dan companies [{id, name}] yang bisa dibuka akun ini"
+      summary: "Profil akun, perusahaan aktif, peran (role = kunci, role_label = nama tampilan), izin, security {email_verified, mfa_enabled, has_password}, apps [hr|ias] di perusahaan aktif, ias_web_url (kosong bila tanpa akses ias atau IAS_WEB_URL belum diatur), ias_sso (true = server OIDC HR aktif; buka <ias_web_url>/auth/eraya/start), dan companies [{id, name}] yang bisa dibuka akun ini"
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Profil }
@@ -265,7 +265,7 @@ paths:
   /api/v1/roles:
     post: { summary: "Buat peran dinamis {name 2–50, permissions: ['modul:aksi']}; modul katalog per menu, aksi harus termasuk module_actions modul itu (GET /api/v1/roles memuat modules, actions, module_actions; modul tanpa entri = semua aksi); nama ganda 409 HR-DIR-010; izin yang tidak dimiliki pembuat 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
     get:
-      summary: "Daftar peran + izin perusahaan aktif, plus katalog {modules, actions} (izin members:view). owner = Administrator, selalu semua izin"
+      summary: "Daftar peran + izin perusahaan aktif, plus katalog {modules, actions} (izin members:view). name = kunci tetap, label = nama tampilan. owner = Pemilik, selalu semua izin"
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Daftar peran }
@@ -1296,10 +1296,10 @@ paths:
     put: { summary: "Ubah tim; member_ids menggantikan seluruh anggota (organization:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{id}" }, "404": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Hapus tim (anggota tidak terhapus) (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus } } }
   /api/v1/employees/{id}/login:
-    get: { summary: "Akun login karyawan {account_id?, username, email ('' bila tanpa email), role} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "LoginInfo" } } }
+    get: { summary: "Akun login karyawan {account_id?, username, email ('' bila tanpa email), role, role_label} (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "LoginInfo" } } }
     put: { summary: "Buat/ubah akun login karyawan tanpa email {username (3–50, a-z0-9._-), password ≥ 8}; akun baru: keduanya wajib, peran employee, email semu <username>@tanpa-email.invalid. Akun lama: kosong = tetap; ganti sandi mencabut sesi; berperan selain employee butuh members:edit, owner tidak pernah (403 HR-EMP-007); username dipakai 409 HR-EMP-006; karyawan nonaktif 409 HR-EMP-005 (employees:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "LoginInfo" }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/roles/{id}:
-    put: { summary: "Ganti izin peran {permissions: ['modul:aksi']} (nama tetap). owner 403 HR-DIR-003; peran sendiri 403 HR-DIR-004; izin baru yang tidak dimiliki pengubah 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
+    put: { summary: "Ganti izin dan nama tampilan peran {permissions: ['modul:aksi'], label? 2–50, kosong = tetap} (name tetap; label sama dengan peran lain 409 HR-DIR-010). owner 403 HR-DIR-003; peran sendiri 403 HR-DIR-004; izin baru yang tidak dimiliki pengubah 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Hapus peran buatan; peran sistem 403 HR-DIR-013; dipakai anggota/alur approval 409 HR-DIR-011 (members:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/petty-cash/transactions:
     get: { summary: "Mutasi kas kecil (?account_id=&from=YYYY-MM-DD&to=YYYY-MM-DD, maks 500) (payroll:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }

@@ -23,9 +23,11 @@ var (
 	ErrEscalation   = errors.New("tidak boleh memberi izin yang tidak dimiliki")
 )
 
-// RoleDefInput membuat/mengubah peran dinamis. Nama hanya dipakai saat membuat (nama dirujuk alur approval).
+// RoleDefInput membuat/mengubah peran dinamis. Name hanya dipakai saat membuat (dirujuk alur approval); Label = nama
+// tampilan, hanya dipakai saat mengubah, kosong = tidak diubah.
 type RoleDefInput struct {
 	Name        string   `json:"name"`
+	Label       string   `json:"label"`
 	Permissions []string `json:"permissions"`
 }
 
@@ -71,6 +73,17 @@ func replacePerms(ctx context.Context, tx pgx.Tx, companyID, roleID uuid.UUID, p
 	return nil
 }
 
+// checkLabel menolak nama tampilan yang sama dengan peran lain (mis. dua "Pemilik" di pilihan peran).
+func checkLabel(ctx context.Context, tx pgx.Tx, companyID, roleID uuid.UUID, label string) error {
+	var taken bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM roles WHERE company_id=$1 AND id<>$2 AND lower($3) IN (lower(name), lower(COALESCE(label, name))))`,
+		companyID, roleID, label).Scan(&taken)
+	if err == nil && taken {
+		return ErrRoleTaken
+	}
+	return err
+}
+
 func permStrings(perms []rbac.Perm) []string {
 	out := make([]string, len(perms))
 	for i, p := range perms {
@@ -96,8 +109,11 @@ func (s *Service) CreateRole(ctx context.Context, actor auth.Principal, in RoleD
 	if err := checkGrant(actor, perms); err != nil {
 		return Role{}, err
 	}
-	r := Role{Name: in.Name, Permissions: permStrings(perms)}
+	r := Role{Name: in.Name, Label: in.Name, Permissions: permStrings(perms)}
 	err = db.WithCompany(ctx, s.pool, actor.CompanyID, func(tx pgx.Tx) error {
+		if err := checkLabel(ctx, tx, actor.CompanyID, uuid.Nil, in.Name); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO roles (company_id, name) VALUES ($1,$2) RETURNING id`, actor.CompanyID, in.Name).Scan(&r.ID)
 		if isUnique(err) {
 			return ErrRoleTaken
@@ -114,15 +130,19 @@ func (s *Service) CreateRole(ctx context.Context, actor auth.Principal, in RoleD
 	return r, err
 }
 
-// UpdateRole mengganti izin peran. owner dan peran milik pengubah sendiri tidak bisa diubah.
+// UpdateRole mengganti izin dan nama tampilan peran. owner dan peran milik pengubah sendiri tidak bisa diubah.
 func (s *Service) UpdateRole(ctx context.Context, actor auth.Principal, id uuid.UUID, in RoleDefInput) (Role, error) {
 	perms, err := parsePerms(in.Permissions)
 	if err != nil {
 		return Role{}, err
 	}
+	in.Label = strings.TrimSpace(in.Label)
+	if n := len([]rune(in.Label)); n == 1 || n > 50 {
+		return Role{}, &InputError{Fields: map[string]string{"label": "2–50 karakter"}}
+	}
 	r := Role{ID: id, Permissions: permStrings(perms)}
 	err = db.WithCompany(ctx, s.pool, actor.CompanyID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT name, is_system FROM roles WHERE company_id=$1 AND id=$2 FOR UPDATE`, actor.CompanyID, id).Scan(&r.Name, &r.IsSystem)
+		err := tx.QueryRow(ctx, `SELECT name, COALESCE(label, name), is_system FROM roles WHERE company_id=$1 AND id=$2 FOR UPDATE`, actor.CompanyID, id).Scan(&r.Name, &r.Label, &r.IsSystem)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrRoleNotFound
 		}
@@ -134,6 +154,15 @@ func (s *Service) UpdateRole(ctx context.Context, actor auth.Principal, id uuid.
 		}
 		if strings.EqualFold(r.Name, actor.Role) {
 			return ErrSelfRole
+		}
+		if in.Label != "" && in.Label != r.Label {
+			if err := checkLabel(ctx, tx, actor.CompanyID, id, in.Label); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE roles SET label=$3 WHERE company_id=$1 AND id=$2`, actor.CompanyID, id, in.Label); err != nil {
+				return err
+			}
+			r.Label = in.Label
 		}
 		old := map[rbac.Perm]bool{}
 		rows, err := tx.Query(ctx, `SELECT module, action FROM role_permissions WHERE company_id=$1 AND role_id=$2`, actor.CompanyID, id)
@@ -162,7 +191,7 @@ func (s *Service) UpdateRole(ctx context.Context, actor auth.Principal, id uuid.
 			return err
 		}
 		return activity.Log(ctx, tx, actor.CompanyID, &actor.AccountID, "role.update", "role", id.String(),
-			map[string]any{"name": r.Name, "permissions": r.Permissions})
+			map[string]any{"name": r.Name, "label": r.Label, "permissions": r.Permissions})
 	})
 	return r, err
 }

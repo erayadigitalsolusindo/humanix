@@ -80,6 +80,21 @@ func TestRolesUsernameTeamsDB(t *testing.T) {
 	if _, err := svc.UpdateRole(ctx, ownerP, role.ID, RoleDefInput{Permissions: []string{"attendance:view", "mobile:view"}}); err != nil {
 		t.Fatalf("ubah peran: %v", err)
 	}
+	// Nama tampilan: kunci peran tetap, kosong = tidak berubah, tidak boleh sama dengan peran lain.
+	if r, err := svc.UpdateRole(ctx, ownerP, role.ID, RoleDefInput{Label: " Kepala Ruang ", Permissions: []string{"attendance:view", "mobile:view"}}); err != nil || r.Name != "Ketua Ruangan" || r.Label != "Kepala Ruang" {
+		t.Fatalf("ubah nama tampilan: %+v %v", r, err)
+	}
+	if r, err := svc.UpdateRole(ctx, ownerP, role.ID, RoleDefInput{Permissions: []string{"attendance:view", "mobile:view"}}); err != nil || r.Label != "Kepala Ruang" {
+		t.Fatalf("nama tampilan kosong harus tetap: %+v %v", r, err)
+	}
+	for _, taken := range []string{"pemilik", "admin_hr"} {
+		if _, err := svc.UpdateRole(ctx, ownerP, role.ID, RoleDefInput{Label: taken}); !errors.Is(err, ErrRoleTaken) {
+			t.Fatalf("nama tampilan %q milik peran lain: %v", taken, err)
+		}
+	}
+	if _, err := svc.CreateRole(ctx, ownerP, RoleDefInput{Name: "Admin Human Resource"}); !errors.Is(err, ErrRoleTaken) {
+		t.Fatalf("nama sama dengan nama tampilan peran lain: %v", err)
+	}
 	roles, err := svc.ListRoles(ctx, co.ID)
 	if err != nil {
 		t.Fatal(err)

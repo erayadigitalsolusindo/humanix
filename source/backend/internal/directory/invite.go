@@ -75,7 +75,7 @@ func (s *Service) Invite(ctx context.Context, companyID, actorID uuid.UUID, in I
 		return Invitation{}, err
 	}
 	inv := Invitation{Email: in.Email}
-	var companyName string
+	var companyName, roleLabel string
 	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var roleUUID uuid.UUID
 		var err error
@@ -90,7 +90,7 @@ func (s *Service) Invite(ctx context.Context, companyID, actorID uuid.UUID, in I
 		if member {
 			return ErrAlreadyMember
 		}
-		if err := tx.QueryRow(ctx, `SELECT name FROM companies WHERE id=$1`, companyID).Scan(&companyName); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT c.name, COALESCE(r.label, r.name) FROM companies c, roles r WHERE c.id=$1 AND r.id=$2`, companyID, roleUUID).Scan(&companyName, &roleLabel); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE member_invitations SET expires_at=now() WHERE company_id=$1 AND lower(email)=$2 AND accepted_at IS NULL AND expires_at > now()`,
@@ -105,7 +105,7 @@ func (s *Service) Invite(ctx context.Context, companyID, actorID uuid.UUID, in I
 		}
 		link := s.webBaseURL + "/invite#token=" + url.QueryEscape(token)
 		body := fmt.Sprintf("Anda diundang bergabung ke %s di Eraya HR sebagai %s.\n\nTerima undangan:\n%s\n\n"+
-			"Tautan berlaku 7 hari dan hanya bisa dipakai sekali. Abaikan email ini bila Anda tidak mengenal pengirimnya.", companyName, inv.Role, link)
+			"Tautan berlaku 7 hari dan hanya bisa dipakai sekali. Abaikan email ini bila Anda tidak mengenal pengirimnya.", companyName, roleLabel, link)
 		sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		// Kirim di dalam transaksi: gagal kirim = undangan tidak tersimpan.
@@ -184,7 +184,7 @@ func (s *Service) InvitationInfo(ctx context.Context, token string) (InvitationI
 	}
 	info := InvitationInfo{Email: r.email}
 	err = db.WithCompany(ctx, s.pool, r.companyID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT c.name, ro.name, EXISTS (SELECT 1 FROM accounts a WHERE lower(a.email)=$3)
+		return tx.QueryRow(ctx, `SELECT c.name, COALESCE(ro.label, ro.name), EXISTS (SELECT 1 FROM accounts a WHERE lower(a.email)=$3)
 			FROM companies c, roles ro WHERE c.id=$1 AND ro.id=$2`, r.companyID, r.roleID, r.email).Scan(&info.CompanyName, &info.Role, &info.AccountExists)
 	})
 	return info, err

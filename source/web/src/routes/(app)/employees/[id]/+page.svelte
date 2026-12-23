@@ -7,7 +7,7 @@
 
   type Employee = Record<string, unknown> & { id: string; employee_no: string; name: string; status: string; ptkp_status?: string; gender?: string };
   type Item = { id: string; name: string; is_active?: boolean };
-  type LoginInfo = { account_id: string | null; username: string; email: string; role: string };
+  type LoginInfo = { account_id: string | null; username: string; email: string; role: string; role_label: string };
 
   // Field yang dikirim ulang ke PUT /employees/{id} (rekening ikut agar tidak terhapus).
   const profileKeys = [
@@ -408,10 +408,10 @@
         <p class="card-title">Akun login aplikasi</p>
         <p class="text-xs text-muted">
           {#if login?.account_id}
-            Sudah punya akun{login.role ? ` (peran ${login.role === 'owner' ? 'Administrator' : login.role})` : ''}{login.email ? ` · ${login.email}` : ''}.
+            Sudah punya akun{login.role ? ` (peran ${login.role_label})` : ''}{login.email ? ` · ${login.email}` : ''}.
             Kosongkan kata sandi bila tidak diganti; mengganti kata sandi mencabut sesi yang aktif.
           {:else}
-            Belum punya akun. Buat username dan kata sandi di sini, tanpa email. Akun baru berperan <b>employee</b>; ubah peran di menu Anggota bila perlu.
+            Belum punya akun. Buat username dan kata sandi di sini, tanpa email. Akun baru berperan <b>Karyawan</b>; ubah peran di menu Anggota bila perlu.
           {/if}
         </p>
       </div>

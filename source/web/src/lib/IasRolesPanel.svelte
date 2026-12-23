@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import PermMatrix from '#lib/PermMatrix.svelte';
 
   type Role = { key: string; permissions: { module: string; action: string }[] };
   type Leaf = { key: string; acts: string };
   type Group = { module: string; leaves: Leaf[] };
-  let { roleLabel }: { roleLabel: (k: string) => string } = $props();
+  let { roleLabel, memberCount }: { roleLabel: (k: string) => string; memberCount: (key: string) => number } = $props();
 
   // Teks sama dengan kamus IAS; kunci baru yang belum ada di sini tampil apa adanya.
   const MODULES: Record<string, string> = {
@@ -65,34 +66,20 @@
     'settings.api': 'API & Webhook',
     'settings.inventory': 'Pengaturan persediaan'
   };
-  const ACTIONS: [string, string, string][] = [['v', 'view', 'Lihat'], ['c', 'create', 'Buat'], ['e', 'edit', 'Ubah'], ['d', 'delete', 'Hapus'], ['a', 'approve', 'Setujui']];
+  const ACT: Record<string, string> = { v: 'view', c: 'create', e: 'edit', d: 'delete', a: 'approve' };
 
   let roles = $state<Role[]>([]);
-  let tree = $state<Group[]>([]);
-  let current = $state('');
-  let perms = $state<Set<string>>(new Set());
-  let dirty = $state(false);
+  let groups = $state<Group[]>([]);
   let loading = $state(true);
-  let busy = $state(false);
   let error = $state('');
   let notice = $state('');
   const canEdit = $derived(auth.can('app_access', 'edit'));
-  // Izin turunan (modul induk) tidak ikut dikirim: menyimpannya berarti memberi semua submenu.
-  const valid = $derived(new Set(tree.flatMap((g) => g.leaves.flatMap((l) => ACTIONS.filter(([c]) => l.acts.includes(c)).map(([, a]) => `${l.key}:${a}`)))));
-
-  function select(key: string) {
-    current = key;
-    perms = new Set((roles.find((r) => r.key === key)?.permissions ?? []).map((p) => `${p.module}:${p.action}`).filter((k) => valid.has(k)));
-    dirty = false;
-    notice = '';
-  }
-
-  function toggle(k: string) {
-    const next = new Set(perms);
-    if (!next.delete(k)) next.add(k);
-    perms = next;
-    dirty = true;
-  }
+  const tree = $derived(groups.map((g) => ({
+    key: g.module,
+    label: MODULES[g.module] ?? g.module,
+    leaves: g.leaves.map((l) => ({ key: l.key, label: MENUS[l.key] ?? MODULES[l.key] ?? l.key, acts: [...l.acts].map((c) => ACT[c]).filter(Boolean) }))
+  })));
+  const rows = $derived(roles.map((r) => ({ id: r.key, label: roleLabel(r.key), members: memberCount(r.key), locked: canEdit ? undefined : 'Hanya lihat', permissions: r.permissions.map((p) => `${p.module}:${p.action}`) })));
 
   function fail(err: unknown, fallback: string) {
     error = err instanceof ApiError ? err.message : fallback;
@@ -105,8 +92,7 @@
     try {
       const res = await api<{ roles: Role[]; tree: Group[] }>('/api/v1/integration/ias/role-permissions');
       roles = res.roles;
-      tree = res.tree;
-      select(roles.some((r) => r.key === current) ? current : (roles[0]?.key ?? ''));
+      groups = res.tree;
     } catch (err) {
       fail(err, 'Gagal memuat peran IAS.');
     } finally {
@@ -115,20 +101,17 @@
   }
   onMount(load);
 
-  async function save() {
-    busy = true;
-    error = '';
-    notice = '';
+  async function save(key: string, keys: string[]) {
+    error = notice = '';
     try {
-      const permissions = [...perms].map((k) => { const [module, action] = k.split(':'); return { module, action }; });
-      await api(`/api/v1/integration/ias/role-permissions/${encodeURIComponent(current)}`, { method: 'PUT', body: JSON.stringify({ permissions }) });
-      roles = roles.map((r) => (r.key === current ? { ...r, permissions } : r));
-      dirty = false;
-      notice = `Izin peran ${roleLabel(current)} disimpan di IAS.`;
+      const permissions = keys.map((k) => { const [module, action] = k.split(':'); return { module, action }; });
+      await api(`/api/v1/integration/ias/role-permissions/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ permissions }) });
+      roles = roles.map((r) => (r.key === key ? { ...r, permissions } : r));
+      notice = `Izin peran ${roleLabel(key)} disimpan di IAS.`;
+      return true;
     } catch (err) {
       fail(err, 'Gagal menyimpan izin peran IAS.');
-    } finally {
-      busy = false;
+      return false;
     }
   }
 </script>
@@ -139,51 +122,10 @@
     {#if !roles.length}<button class="btn btn-outline btn-sm ml-1" disabled={loading} onclick={load}>Coba lagi</button>{/if}
   </p>
 {/if}
+{#if notice}<p class="mt-4 text-sm text-primary" role="status">{notice}</p>{/if}
 {#if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
 {:else if roles.length}
-  <form class="card card-pad mt-4" onsubmit={(e) => { e.preventDefault(); save(); }}>
-    <p class="card-title">Izin peran di IAS</p>
-    <p class="mt-1 text-xs text-muted">
-      Berlaku untuk semua anggota IAS dengan peran ini. Peran pemilik (owner) selalu punya semua izin dan hanya diatur di IAS.
-    </p>
-    <div class="mt-4 max-w-xs">
-      <label class="label" for="ias-role">Peran IAS</label>
-      <!-- Ganti peran dikunci selama ada perubahan supaya centang yang belum disimpan tidak hilang. -->
-      <select class="input" id="ias-role" value={current} disabled={dirty || busy} onchange={(e) => select(e.currentTarget.value)}>
-        {#each roles as r (r.key)}<option value={r.key}>{roleLabel(r.key)}</option>{/each}
-      </select>
-    </div>
-    <div class="table-wrap mt-4">
-      <table class="table">
-        <thead>
-          <tr><th>Menu IAS</th>{#each ACTIONS as [c, , label] (c)}<th class="!px-2 text-center">{label}</th>{/each}</tr>
-        </thead>
-        <tbody>
-          {#each tree as g (g.module)}
-            {#each g.leaves as l (l.key)}
-              {@const name = `${MODULES[g.module] ?? g.module}: ${MENUS[l.key] ?? l.key}`}
-              <tr>
-                <td class="font-medium !whitespace-normal">{l.key === g.module ? (MODULES[g.module] ?? g.module) : name}</td>
-                {#each ACTIONS as [c, a, label] (c)}
-                  <td class="!px-2 text-center">
-                    {#if l.acts.includes(c)}
-                      <input type="checkbox" aria-label="{name} {label}" checked={perms.has(`${l.key}:${a}`)} disabled={!canEdit || busy} onchange={() => toggle(`${l.key}:${a}`)} />
-                    {/if}
-                  </td>
-                {/each}
-              </tr>
-            {/each}
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    {#if canEdit}
-      <div class="mt-4 flex items-center gap-2">
-        <button class="btn btn-primary" disabled={!dirty || busy}>{busy ? 'Menyimpan…' : 'Simpan ke IAS'}</button>
-        <button type="button" class="btn btn-ghost" disabled={!dirty || busy} onclick={() => select(current)}>Batal</button>
-      </div>
-    {/if}
-    {#if notice}<p class="mt-3 text-sm text-primary" role="status">{notice}</p>{/if}
-  </form>
+  <PermMatrix roles={rows} {tree} onsave={save} />
+  <p class="mt-3 text-xs text-muted">Berlaku untuk semua anggota IAS dengan peran ini. Pemilik IAS selalu punya semua izin dan hanya diatur di IAS.</p>
 {/if}
