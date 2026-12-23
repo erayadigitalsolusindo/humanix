@@ -1,0 +1,25 @@
+# Satu berkas per aplikasi di sites/*.caddy. Aplikasi baru: sambungkan wadahnya ke jaringan eraya_proxy, tambah satu berkas,
+# lalu: docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+(umum) {
+	{$TLS}
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# SAMEORIGIN, bukan DENY: jendela menu adalah iframe halaman yang sama.
+		X-Frame-Options SAMEORIGIN
+	}
+}
+
+# API memercayai header ini sebagai IP pengguna (batas percobaan login, daftar IP), jadi kiriman pengguna harus ditimpa.
+# Caddy sudah menimpa X-Forwarded-For sendiri.
+(ke_api) {
+	reverse_proxy {args[0]} {
+		header_up -True-Client-IP
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+import sites/*.caddy

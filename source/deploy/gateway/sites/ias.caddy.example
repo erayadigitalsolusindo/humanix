@@ -1,0 +1,14 @@
+# Aktifkan setelah IAS terpasang: cp ias.caddy.example ias.caddy
+{$IAS_DOMAIN} {
+	import umum
+	@api path /api/* /auth/eraya/* /healthz
+	handle @api {
+		request_body {
+			max_size 12MB
+		}
+		import ke_api ias-api:8083
+	}
+	handle {
+		reverse_proxy ias-web:80
+	}
+}

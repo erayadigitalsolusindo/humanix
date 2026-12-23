@@ -1,0 +1,37 @@
+# Dipakai di server: /www/wwwroot/hr/deploy/aapanel/docker-compose.yml (hanya PostgreSQL + Redis; API, worker, dan web di luar Docker).
+# Port sengaja beda dari IAS (5441/6391) dan ARUS (5433/6380) supaya bisa satu server.
+name: eraya-hr
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hr_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eraya_hr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD}
+      POSTGRES_DB: eraya_hr
+      ERAYA_HR_APP_PASSWORD: ${ERAYA_HR_APP_PASSWORD:?isi ERAYA_HR_APP_PASSWORD}
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5443}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../initdb/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eraya_hr -d eraya_hr"]
+      interval: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    container_name: hr_redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?isi REDIS_PASSWORD}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    ports: ["127.0.0.1:${REDIS_PORT:-6393}:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      retries: 10
+volumes:
+  pgdata:
+  redisdata:

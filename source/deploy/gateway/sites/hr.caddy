@@ -1,0 +1,13 @@
+{$HR_DOMAIN} {
+	import umum
+	@api path /api/* /healthz
+	handle @api {
+		request_body {
+			max_size 12MB
+		}
+		import ke_api hr-api:8084
+	}
+	handle {
+		reverse_proxy hr-web:80
+	}
+}

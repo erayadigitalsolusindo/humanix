@@ -1,0 +1,121 @@
+# Eraya HR production. Panduan lengkap: README.md. Jaringan eraya_proxy dibuat oleh ../gateway, jadi nyalakan itu dulu.
+#   cd source/deploy/production && docker compose up -d --build
+name: eraya-hr-prod
+x-umum: &umum
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+x-aplikasi: &aplikasi
+  <<: *umum
+  image: eraya-hr-api
+  env_file: .env
+  environment:
+    HTTP_ADDR: ":8084"
+    # pool_max_conns: bawaannya sebanyak inti CPU per proses, terlalu banyak di server besar.
+    DATABASE_URL: postgres://eraya_hr_app:${ERAYA_HR_APP_PASSWORD}@postgres:5432/eraya_hr?sslmode=disable&pool_max_conns=${DB_POOL:-25}
+    DATABASE_OWNER_URL: postgres://eraya_hr:${POSTGRES_PASSWORD}@postgres:5432/eraya_hr?sslmode=disable
+    REDIS_URL: redis://redis:6379/0
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+services:
+  postgres:
+    <<: *umum
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: eraya_hr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD}
+      POSTGRES_DB: eraya_hr
+      ERAYA_HR_APP_PASSWORD: ${ERAYA_HR_APP_PASSWORD:?isi ERAYA_HR_APP_PASSWORD}
+    # Untuk RAM server 32 GB yang dibagi dengan IAS. PG_RANDOM_PAGE_COST: 4 = hard disk, 1.1 = SSD.
+    command: >-
+      postgres
+      -c shared_buffers=${PG_SHARED_BUFFERS:-1536MB}
+      -c effective_cache_size=${PG_CACHE:-4GB}
+      -c random_page_cost=${PG_RANDOM_PAGE_COST:-4}
+      -c maintenance_work_mem=256MB
+      -c work_mem=16MB
+      -c max_connections=200
+      -c checkpoint_completion_target=0.9
+      -c max_wal_size=2GB
+      -c log_min_duration_statement=1000
+    shm_size: 512mb
+    mem_limit: ${PG_MEM:-6g}
+    stop_grace_period: 1m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eraya_hr -d eraya_hr"]
+      interval: 5s
+      retries: 20
+  redis:
+    <<: *umum
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    volumes: [redisdata:/data]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+  api:
+    <<: *aplikasi
+    build: { context: ../.., dockerfile: deploy/production/Dockerfile.api }
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 1g
+    networks:
+      default:
+      proxy: { aliases: [hr-api] }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/readyz"]
+      interval: 10s
+      retries: 6
+      start_period: 60s
+  worker:   # wajib jalan: pulang otomatis, pengingat, dan kirim ulang akses/logout ke IAS
+    <<: *aplikasi
+    command: ["worker"]
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 512m
+    networks: [default, proxy]
+  web:
+    <<: *umum
+    image: eraya-hr-web
+    build: { context: ../.., dockerfile: deploy/production/Dockerfile.web }
+    mem_limit: 256m
+    networks:
+      proxy: { aliases: [hr-web] }
+  monitor:
+    <<: *umum
+    image: alpine:3.20
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes: ["./monitor.sh:/monitor.sh:ro"]
+    entrypoint: ["sh", "/monitor.sh"]
+    mem_limit: 64m
+  backup:
+    <<: *umum
+    image: postgres:16-alpine
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-6}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./rclone:/root/.config/rclone
+      - ./backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+    mem_limit: 512m
+networks:
+  proxy:
+    name: eraya_proxy
+    external: true
+volumes:
+  pgdata:
+  redisdata:

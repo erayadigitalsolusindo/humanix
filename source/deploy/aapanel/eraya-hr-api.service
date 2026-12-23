@@ -1,0 +1,26 @@
+# /etc/systemd/system/eraya-hr-api.service
+[Unit]
+Description=Eraya HR API
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=www
+Group=www
+# Konfigurasi dibaca dari .env di direktori kerja.
+WorkingDirectory=/www/wwwroot/hr/api
+ExecStart=/www/wwwroot/hr/api/hr-api
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+# Berkas statis web HR, hanya dari jaringan Docker. HTTPS, header keamanan, dan /api ditangani gateway.
+{
+	auto_https off
+	admin off
+}
+:80 {
+	root * /srv
+	@aset path /_app/immutable/*
+	header @aset Cache-Control "public, max-age=31536000, immutable"
+	handle /_app/* {
+		file_server
+	}
+	handle {
+		# Selalu dicek ulang ke server supaya rilis baru langsung terlihat.
+		header Cache-Control no-cache
+		try_files {path} /200.html
+		file_server
+	}
+}

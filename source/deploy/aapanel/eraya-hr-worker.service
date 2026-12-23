@@ -1,0 +1,26 @@
+# /etc/systemd/system/eraya-hr-worker.service
+[Unit]
+Description=Eraya HR worker (pulang otomatis, pengingat, kirim ulang ke IAS)
+After=eraya-hr-api.service docker.service
+Wants=eraya-hr-api.service docker.service
+
+[Service]
+Type=simple
+User=www
+Group=www
+# Konfigurasi dibaca dari .env di direktori kerja.
+WorkingDirectory=/www/wwwroot/hr/api
+ExecStart=/www/wwwroot/hr/api/hr-worker
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

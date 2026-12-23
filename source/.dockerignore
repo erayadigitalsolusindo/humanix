@@ -1,0 +1,8 @@
+# Konteks build Docker = source/ (deploy/production).
+**/.env
+**/.env.*
+**/node_modules
+**/.svelte-kit
+**/*.exe
+web/build
+mobile
