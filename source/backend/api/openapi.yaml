@@ -484,6 +484,18 @@ paths:
   /api/v1/attendance-locations:
     get: { summary: "Daftar lokasi presensi/geofence (organization:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: "Buat lokasi presensi (organization:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  /api/v1/branches/{id}:
+    delete: { summary: "Hapus cabang; masih dipakai (karyawan, lokasi presensi, riwayat jabatan) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/departments/{id}:
+    delete: { summary: "Hapus departemen; masih dipakai (karyawan, sub-departemen, jabatan, alur persetujuan, lowongan, riwayat jabatan) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/positions/{id}:
+    delete: { summary: "Hapus jabatan; masih dipakai (karyawan, lowongan, riwayat jabatan) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/shifts/{id}:
+    delete: { summary: "Hapus shift; masih dipakai (karyawan, catatan presensi) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/holidays/{id}:
+    delete: { summary: "Hapus hari libur; masih dipakai (payroll bulanan final di bulan itu) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/attendance-locations/{id}:
+    delete: { summary: "Hapus lokasi presensi; masih dipakai (catatan presensi) = 409 HR-ORG-004 dengan details.usage (organization:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/employees:
     get:
       summary: "Daftar karyawan (employees:view), pencarian & paginasi"

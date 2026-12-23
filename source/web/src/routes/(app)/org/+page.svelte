@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { ask } from '#lib/alerts.svelte.ts';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import Icon from '#lib/Icon.svelte';
@@ -125,6 +126,23 @@
     return id ? (departments.find((d) => d.id === id)?.name ?? '—') : '—';
   }
 
+  // Server menolak (HR-ORG-004) bila data masih dipakai; note = akibat yang tidak dicegah server.
+  async function remove(path: string, id: string, name: string, note = '') {
+    if (!(await ask(`Hapus ${name}? Tidak bisa dibatalkan.${note ? ' ' + note : ''}`, 'danger'))) return;
+    busy = true;
+    error = '';
+    try {
+      await api(`/api/v1/${path}/${id}`, { method: 'DELETE' });
+      if (f.parent_id === id) f.parent_id = '';
+      if (f.department_id === id) f.department_id = '';
+      await load();
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Gagal menghapus data.';
+    } finally {
+      busy = false;
+    }
+  }
+
   async function create() {
     busy = true;
     error = '';
@@ -171,6 +189,10 @@
     }
   }
 </script>
+
+{#snippet del(path: string, id: string, name: string, note = '')}
+  {#if canEdit}<td class="text-right"><button class="btn btn-ghost px-2 py-1 text-xs text-danger" disabled={busy} onclick={() => remove(path, id, name, note)} aria-label="Hapus {name}">Hapus</button></td>{/if}
+{/snippet}
 
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
@@ -261,44 +283,44 @@
   <div class="table-wrap mt-4">
     {#if tab === 'branches'}
       <table class="table">
-        <thead><tr><th>Kode</th><th>Nama</th><th>Zona waktu</th></tr></thead>
+        <thead><tr><th>Kode</th><th>Nama</th><th>Zona waktu</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each branches as b (b.id)}<tr><td class="font-mono text-xs">{b.code}</td><td>{b.name}</td><td>{b.timezone}</td></tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada cabang.</td></tr>{/each}
+          {#each branches as b (b.id)}<tr><td class="font-mono text-xs">{b.code}</td><td>{b.name}</td><td>{b.timezone}</td>{@render del('branches', b.id, b.name)}</tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada cabang.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'departments'}
       <table class="table">
-        <thead><tr><th>Kode</th><th>Nama</th><th>Induk</th><th title="Seluruh karyawan departemen boleh presensi di luar radius lokasi">WFH</th></tr></thead>
+        <thead><tr><th>Kode</th><th>Nama</th><th>Induk</th><th title="Seluruh karyawan departemen boleh presensi di luar radius lokasi">WFH</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}</td><td>{deptName(d.parent_id)}</td><td><input type="checkbox" checked={d.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(d)} aria-label="WFH {d.name}" /></td></tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
+          {#each departments as d (d.id)}<tr><td class="font-mono text-xs">{d.code}</td><td>{d.name}</td><td>{deptName(d.parent_id)}</td><td><input type="checkbox" checked={d.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(d)} aria-label="WFH {d.name}" /></td>{@render del('departments', d.id, d.name)}</tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada departemen.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'positions'}
       <table class="table">
-        <thead><tr><th>Kode</th><th>Nama</th><th>Departemen</th></tr></thead>
+        <thead><tr><th>Kode</th><th>Nama</th><th>Departemen</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each positions as p (p.id)}<tr><td class="font-mono text-xs">{p.code}</td><td>{p.name}</td><td>{deptName(p.department_id)}</td></tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada jabatan.</td></tr>{/each}
+          {#each positions as p (p.id)}<tr><td class="font-mono text-xs">{p.code}</td><td>{p.name}</td><td>{deptName(p.department_id)}</td>{@render del('positions', p.id, p.name)}</tr>{:else}<tr><td colspan="4" class="text-center text-muted">Belum ada jabatan.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'shifts'}
       <table class="table">
-        <thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Toleransi terlambat</th><th title="Hari di luar hari kerja = libur di kalender ESS dan tidak dihitung alpa">Hari kerja</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Toleransi terlambat</th><th title="Hari di luar hari kerja = libur di kalender ESS dan tidak dihitung alpa">Hari kerja</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td><td><div class="flex flex-wrap gap-2">{#each DAYS as label, i (label)}<label class="flex items-center gap-1 text-xs"><input type="checkbox" checked={s.work_days.includes(i + 1)} disabled={!canEdit || (s.work_days.length === 1 && s.work_days.includes(i + 1))} onchange={() => setWorkDays(s, i + 1)} aria-label="{label} hari kerja {s.name}" />{label}</label>{/each}</div></td></tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
+          {#each shifts as s (s.id)}<tr><td class="font-medium">{s.name}</td><td>{s.start_time}</td><td>{s.end_time}</td><td>{s.late_tolerance_minutes} menit</td><td><div class="flex flex-wrap gap-2">{#each DAYS as label, i (label)}<label class="flex items-center gap-1 text-xs"><input type="checkbox" checked={s.work_days.includes(i + 1)} disabled={!canEdit || (s.work_days.length === 1 && s.work_days.includes(i + 1))} onchange={() => setWorkDays(s, i + 1)} aria-label="{label} hari kerja {s.name}" />{label}</label>{/each}</div></td>{@render del('shifts', s.id, s.name)}</tr>{:else}<tr><td colspan="6" class="text-center text-muted">Belum ada shift.</td></tr>{/each}
         </tbody>
       </table>
     {:else if tab === 'holidays'}
       <table class="table">
-        <thead><tr><th>Tanggal</th><th>Nama</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Nama</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each holidays as h (h.id)}<tr><td>{h.date}</td><td>{h.name}</td></tr>{:else}<tr><td colspan="2" class="text-center text-muted">Belum ada hari libur.</td></tr>{/each}
+          {#each holidays as h (h.id)}<tr><td>{h.date}</td><td>{h.name}</td>{@render del('holidays', h.id, `${h.name} (${h.date})`, 'Tanggal ini kembali dihitung hari kerja; hitung ulang payroll draft bulan itu bila ada.')}</tr>{:else}<tr><td colspan="3" class="text-center text-muted">Belum ada hari libur.</td></tr>{/each}
         </tbody>
       </table>
     {:else}
       <table class="table">
-        <thead><tr><th>Nama</th><th>Latitude</th><th>Longitude</th><th>Radius</th><th title="Presensi hanya diterima dari IP/CIDR ini (opsional)">IP kantor</th></tr></thead>
+        <thead><tr><th>Nama</th><th>Latitude</th><th>Longitude</th><th>Radius</th><th title="Presensi hanya diterima dari IP/CIDR ini (opsional)">IP kantor</th>{#if canEdit}<th></th>{/if}</tr></thead>
         <tbody>
-          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td><td><span class="text-xs">{l.allowed_ips?.length ? l.allowed_ips.join(', ') : 'Tidak dicek'}</span>{#if canEdit} <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => editIPs(l)}>Ubah</button>{/if}</td></tr>{:else}<tr><td colspan="5" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
+          {#each locations as l (l.id)}<tr><td class="font-medium">{l.name}</td><td>{l.latitude}</td><td>{l.longitude}</td><td>{l.radius_m} m</td><td><span class="text-xs">{l.allowed_ips?.length ? l.allowed_ips.join(', ') : 'Tidak dicek'}</span>{#if canEdit} <button class="btn btn-ghost px-2 py-1 text-xs" onclick={() => editIPs(l)}>Ubah</button>{/if}</td>{@render del('attendance-locations', l.id, l.name, locations.length === 1 ? 'Ini lokasi terakhir: setelah dihapus, presensi diterima dari mana saja.' : '')}</tr>{:else}<tr><td colspan="6" class="text-center text-muted">Belum ada lokasi presensi (geofence nonaktif).</td></tr>{/each}
         </tbody>
       </table>
     {/if}

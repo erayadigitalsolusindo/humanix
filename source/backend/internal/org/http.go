@@ -28,19 +28,25 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.With(auth.Require("organization", "view")).Get("/api/v1/branches", h.listBranches)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/branches", h.createBranch)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/branches/{id}", h.delete(branchDel))
 		r.With(auth.Require("organization", "view")).Get("/api/v1/departments", h.listDepartments)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/departments", h.createDepartment)
 		r.With(auth.Require("organization", "edit")).Put("/api/v1/departments/{id}/work-anywhere", h.setDepartmentWorkAnywhere)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/departments/{id}", h.delete(departmentDel))
 		r.With(auth.Require("organization", "view")).Get("/api/v1/positions", h.listPositions)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/positions", h.createPosition)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/positions/{id}", h.delete(positionDel))
 		r.With(auth.Require("organization", "view")).Get("/api/v1/shifts", h.listShifts)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/shifts", h.createShift)
 		r.With(auth.Require("organization", "edit")).Put("/api/v1/shifts/{id}/work-days", h.setShiftWorkDays)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/shifts/{id}", h.delete(shiftDel))
 		r.With(auth.Require("organization", "view")).Get("/api/v1/holidays", h.listHolidays)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/holidays", h.createHoliday)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/holidays/{id}", h.delete(holidayDel))
 		r.With(auth.Require("organization", "view")).Get("/api/v1/attendance-locations", h.listLocations)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/attendance-locations", h.createLocation)
 		r.With(auth.Require("organization", "edit")).Put("/api/v1/attendance-locations/{id}/allowed-ips", h.setLocationIPs)
+		r.With(auth.Require("organization", "edit")).Delete("/api/v1/attendance-locations/{id}", h.delete(locationDel))
 		r.With(auth.Require("organization", "view")).Get("/api/v1/teams", h.listTeams)
 		r.With(auth.Require("organization", "edit")).Post("/api/v1/teams", h.saveTeam)
 		r.With(auth.Require("organization", "edit")).Put("/api/v1/teams/{id}", h.saveTeam)
@@ -50,9 +56,12 @@ func (h *Handler) Routes(r chi.Router) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	var ie *InputError
+	var used *InUseError
 	switch {
 	case errors.As(err, &ie):
 		httpx.Error(w, http.StatusBadRequest, "HR-ORG-001", "Input tidak valid.", map[string]any{"fields": ie.Fields})
+	case errors.As(err, &used):
+		httpx.Error(w, http.StatusConflict, "HR-ORG-004", "Tidak bisa dihapus karena masih dipakai: "+strings.Join(used.Usage, ", ")+".", map[string]any{"usage": used.Usage})
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-ORG-002", "Data tidak ditemukan.", nil)
 	case errors.Is(err, ErrConflict):
