@@ -1064,13 +1064,17 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error", description: Nomor A1 belum diterbitkan (HR-PAY-008) }
   /api/v1/clients:
-    get: { summary: "Daftar klien (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Tambah klien (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+    get: { summary: "Daftar klien + open_tasks, visits, last_visit_at (attendance:view atau tasks:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Tambah klien (tasks:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+  /api/v1/clients/{id}:
+    put: { summary: "Ubah semua isian klien {name, contact_name, contact_email, phone, note, is_active?} (tasks:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error", description: "Nama sudah ada (HR-TRK-003)" } } }
+    delete: { summary: "Hapus klien yang belum pernah dipakai (tasks:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error", description: "Punya tugas, kunjungan, atau catatan waktu (HR-TRK-004)" } } }
   /api/v1/tasks:
-    get: { summary: "Daftar tugas (?status=todo|in_progress|done) (attendance:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
-    post: { summary: "Tambah tugas dengan status/tenggat/klien/penanggung jawab (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
+    get: { summary: "Daftar tugas + tracked_minutes (?status=todo|in_progress|done) (tasks:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    post: { summary: "Tambah tugas dengan status/tenggat/klien/penanggung jawab (tasks:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/tasks/{id}:
-    put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+    put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (tasks:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus tugas; entri waktu kerja tetap ada (tasks:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/kpi:
     get: { summary: "KPI saya: 12 penilaian terbaru karyawan milik akun beserta rincian indikator dan catatan (cukup login)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: Penilaian[]}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
   /api/mobile/v1/me/tasks:

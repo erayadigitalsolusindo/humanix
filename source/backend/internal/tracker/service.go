@@ -27,18 +27,29 @@ func isUnique(err error) bool {
 
 // ---- Klien ----
 
+const clientSelect = `SELECT c.id, c.name, COALESCE(c.contact_name,''), COALESCE(c.contact_email,''), COALESCE(c.phone,''), COALESCE(c.note,''), c.is_active, c.created_at,
+	COALESCE(t.n,0), COALESCE(v.n,0), v.last_at
+	FROM clients c
+	LEFT JOIN (SELECT client_id, count(*) AS n FROM tasks WHERE company_id=$1 AND status<>'done' GROUP BY client_id) t ON t.client_id=c.id
+	LEFT JOIN (SELECT client_id, count(*) AS n, max(arrived_at) AS last_at FROM client_visits WHERE company_id=$1 GROUP BY client_id) v ON v.client_id=c.id
+	WHERE c.company_id=$1`
+
+func scanClient(row pgx.Row) (c Client, err error) {
+	err = row.Scan(&c.ID, &c.Name, &c.ContactName, &c.ContactEmail, &c.Phone, &c.Note, &c.IsActive, &c.CreatedAt, &c.OpenTasks, &c.Visits, &c.LastVisitAt)
+	return c, err
+}
+
 func (s *Service) ListClients(ctx context.Context, companyID uuid.UUID) ([]Client, error) {
 	out := []Client{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, name, COALESCE(contact_name,''), COALESCE(contact_email,''), COALESCE(phone,''), COALESCE(note,''), is_active, created_at
-			FROM clients WHERE company_id=$1 ORDER BY is_active DESC, name`, companyID)
+		rows, err := tx.Query(ctx, clientSelect+` ORDER BY c.is_active DESC, c.name`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var c Client
-			if err := rows.Scan(&c.ID, &c.Name, &c.ContactName, &c.ContactEmail, &c.Phone, &c.Note, &c.IsActive, &c.CreatedAt); err != nil {
+			c, err := scanClient(rows)
+			if err != nil {
 				return err
 			}
 			out = append(out, c)
@@ -48,30 +59,93 @@ func (s *Service) ListClients(ctx context.Context, companyID uuid.UUID) ([]Clien
 	return out, err
 }
 
-func (s *Service) CreateClient(ctx context.Context, companyID uuid.UUID, in ClientInput) (Client, error) {
-	name := strings.TrimSpace(in.Name)
+func (in *ClientInput) check() error {
+	in.Name, in.ContactName, in.ContactEmail = strings.TrimSpace(in.Name), strings.TrimSpace(in.ContactName), strings.TrimSpace(in.ContactEmail)
+	in.Phone, in.Note = strings.TrimSpace(in.Phone), strings.TrimSpace(in.Note)
 	e := validate.Errors{}
-	validate.Required(e, "name", name)
-	validate.MaxLen(e, "name", name, 160)
-	email := strings.TrimSpace(in.ContactEmail)
-	if email != "" && !validate.Email(email) {
+	validate.Required(e, "name", in.Name)
+	validate.MaxLen(e, "name", in.Name, 160)
+	validate.MaxLen(e, "note", in.Note, 1000)
+	if in.ContactEmail != "" && !validate.Email(in.ContactEmail) {
 		e.Add("contact_email", "format email tidak valid")
 	}
 	if !e.OK() {
-		return Client{}, &InputError{Fields: e}
+		return &InputError{Fields: e}
+	}
+	return nil
+}
+
+func (s *Service) CreateClient(ctx context.Context, companyID, accountID uuid.UUID, in ClientInput) (Client, error) {
+	return s.saveClient(ctx, companyID, accountID, uuid.Nil, in)
+}
+
+// UpdateClient mengganti semua isian klien.
+func (s *Service) UpdateClient(ctx context.Context, companyID, accountID, id uuid.UUID, in ClientInput) (Client, error) {
+	return s.saveClient(ctx, companyID, accountID, id, in)
+}
+
+// saveClient: id kosong = klien baru.
+func (s *Service) saveClient(ctx context.Context, companyID, accountID, id uuid.UUID, in ClientInput) (Client, error) {
+	if err := in.check(); err != nil {
+		return Client{}, err
 	}
 	var c Client
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `INSERT INTO clients (company_id, name, contact_name, contact_email, phone, note)
-			VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''))
-			RETURNING id, name, COALESCE(contact_name,''), COALESCE(contact_email,''), COALESCE(phone,''), COALESCE(note,''), is_active, created_at`,
-			companyID, name, strings.TrimSpace(in.ContactName), email, strings.TrimSpace(in.Phone), strings.TrimSpace(in.Note)).
-			Scan(&c.ID, &c.Name, &c.ContactName, &c.ContactEmail, &c.Phone, &c.Note, &c.IsActive, &c.CreatedAt)
+		action := "client.update"
+		var err error
+		if id == uuid.Nil {
+			action = "client.create"
+			err = tx.QueryRow(ctx, `INSERT INTO clients (company_id, name, contact_name, contact_email, phone, note, is_active)
+				VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),COALESCE($7,true)) RETURNING id`,
+				companyID, in.Name, in.ContactName, in.ContactEmail, in.Phone, in.Note, in.IsActive).Scan(&id)
+		} else {
+			err = tx.QueryRow(ctx, `UPDATE clients SET name=$3, contact_name=NULLIF($4,''), contact_email=NULLIF($5,''), phone=NULLIF($6,''), note=NULLIF($7,''),
+				is_active=COALESCE($8,is_active) WHERE company_id=$1 AND id=$2 RETURNING id`,
+				companyID, id, in.Name, in.ContactName, in.ContactEmail, in.Phone, in.Note, in.IsActive).Scan(&id)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if c, err = scanClient(tx.QueryRow(ctx, clientSelect+` AND c.id=$2`, companyID, id)); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, action, "client", id.String(), map[string]any{"name": c.Name, "is_active": c.IsActive})
 	})
 	if isUnique(err) {
 		return Client{}, ErrConflict
 	}
 	return c, err
+}
+
+// DeleteClient hanya untuk klien yang belum pernah dipakai: FK-nya SET NULL, jadi menghapus klien terpakai membuat riwayat kehilangan nama.
+func (s *Service) DeleteClient(ctx context.Context, companyID, accountID, id uuid.UUID) error {
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var name string
+		// FOR UPDATE menahan tugas/kunjungan baru yang merujuk klien ini sampai transaksi selesai.
+		err := tx.QueryRow(ctx, `SELECT name FROM clients WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, id).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var used bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE company_id=$1 AND client_id=$2)
+			OR EXISTS (SELECT 1 FROM client_visits WHERE company_id=$1 AND client_id=$2)
+			OR EXISTS (SELECT 1 FROM time_entries WHERE company_id=$1 AND client_id=$2)`, companyID, id).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return ErrInUse
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM clients WHERE company_id=$1 AND id=$2`, companyID, id); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "client.delete", "client", id.String(), map[string]any{"name": name})
+	})
 }
 
 // ---- Tugas ----
@@ -85,6 +159,9 @@ func (s *Service) ListMyTasks(ctx context.Context, companyID, employeeID uuid.UU
 	return s.listTasks(ctx, companyID, status, &employeeID)
 }
 
+const trackedMinutes = `(SELECT COALESCE(ROUND(SUM(EXTRACT(EPOCH FROM (COALESCE(te.ended_at, now())-te.started_at)))/60),0)::int
+	FROM time_entries te WHERE te.company_id=t.company_id AND te.task_id=t.id)`
+
 func (s *Service) listTasks(ctx context.Context, companyID uuid.UUID, status string, assignee *uuid.UUID) ([]Task, error) {
 	out := []Task{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
@@ -95,7 +172,7 @@ func (s *Service) listTasks(ctx context.Context, companyID uuid.UUID, status str
 		}
 		rows, err := tx.Query(ctx, `SELECT t.id, t.client_id, COALESCE(c.name,''), t.title, COALESCE(t.description,''), t.status,
 			CASE WHEN t.due_date IS NULL THEN NULL ELSE to_char(t.due_date,'YYYY-MM-DD') END,
-			t.assigned_employee_id, COALESCE(e.name,''), t.created_at
+			t.assigned_employee_id, COALESCE(e.name,''), `+trackedMinutes+`, t.created_at
 			FROM tasks t LEFT JOIN clients c ON c.id=t.client_id LEFT JOIN employees e ON e.id=t.assigned_employee_id
 			WHERE t.company_id=$1 AND ($2::text IS NULL OR t.status=$2) AND ($3::uuid IS NULL OR t.assigned_employee_id=$3)
 			ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.due_date NULLS LAST, t.created_at DESC`, companyID, st, assignee)
@@ -105,7 +182,7 @@ func (s *Service) listTasks(ctx context.Context, companyID uuid.UUID, status str
 		defer rows.Close()
 		for rows.Next() {
 			var t Task
-			if err := rows.Scan(&t.ID, &t.ClientID, &t.ClientName, &t.Title, &t.Description, &t.Status, &t.DueDate, &t.AssignedEmployee, &t.AssignedName, &t.CreatedAt); err != nil {
+			if err := rows.Scan(&t.ID, &t.ClientID, &t.ClientName, &t.Title, &t.Description, &t.Status, &t.DueDate, &t.AssignedEmployee, &t.AssignedName, &t.TrackedMinutes, &t.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, t)
@@ -147,9 +224,12 @@ func (s *Service) CreateTask(ctx context.Context, companyID, accountID uuid.UUID
 	}
 	var id uuid.UUID
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `INSERT INTO tasks (company_id, client_id, title, description, status, due_date, assigned_employee_id, created_by)
+		if err := tx.QueryRow(ctx, `INSERT INTO tasks (company_id, client_id, title, description, status, due_date, assigned_employee_id, created_by)
 			VALUES ($1,$2,$3,NULLIF($4,''),$5,$6::date,$7,$8) RETURNING id`,
-			companyID, in.ClientID, strings.TrimSpace(in.Title), strings.TrimSpace(in.Description), status, due, in.AssignedEmployee, accountID).Scan(&id)
+			companyID, in.ClientID, strings.TrimSpace(in.Title), strings.TrimSpace(in.Description), status, due, in.AssignedEmployee, accountID).Scan(&id); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "task.create", "task", id.String(), map[string]any{"title": strings.TrimSpace(in.Title)})
 	})
 	if err != nil {
 		return Task{}, err
@@ -162,10 +242,10 @@ func (s *Service) GetTask(ctx context.Context, companyID, id uuid.UUID) (Task, e
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT t.id, t.client_id, COALESCE(c.name,''), t.title, COALESCE(t.description,''), t.status,
 			CASE WHEN t.due_date IS NULL THEN NULL ELSE to_char(t.due_date,'YYYY-MM-DD') END,
-			t.assigned_employee_id, COALESCE(e.name,''), t.created_at
+			t.assigned_employee_id, COALESCE(e.name,''), `+trackedMinutes+`, t.created_at
 			FROM tasks t LEFT JOIN clients c ON c.id=t.client_id LEFT JOIN employees e ON e.id=t.assigned_employee_id
 			WHERE t.company_id=$1 AND t.id=$2`, companyID, id).
-			Scan(&t.ID, &t.ClientID, &t.ClientName, &t.Title, &t.Description, &t.Status, &t.DueDate, &t.AssignedEmployee, &t.AssignedName, &t.CreatedAt)
+			Scan(&t.ID, &t.ClientID, &t.ClientName, &t.Title, &t.Description, &t.Status, &t.DueDate, &t.AssignedEmployee, &t.AssignedName, &t.TrackedMinutes, &t.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -175,7 +255,7 @@ func (s *Service) GetTask(ctx context.Context, companyID, id uuid.UUID) (Task, e
 }
 
 // UpdateTask mengganti seluruh field tugas (status, tenggat, klien, penanggung jawab).
-func (s *Service) UpdateTask(ctx context.Context, companyID, id uuid.UUID, in TaskInput) (Task, error) {
+func (s *Service) UpdateTask(ctx context.Context, companyID, accountID, id uuid.UUID, in TaskInput) (Task, error) {
 	e, status, due := s.validateTask(in)
 	if !e.OK() {
 		return Task{}, &InputError{Fields: e}
@@ -190,12 +270,27 @@ func (s *Service) UpdateTask(ctx context.Context, companyID, id uuid.UUID, in Ta
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return nil
+		return activity.Log(ctx, tx, companyID, &accountID, "task.update", "task", id.String(), map[string]any{"title": strings.TrimSpace(in.Title), "status": status})
 	})
 	if err != nil {
 		return Task{}, err
 	}
 	return s.GetTask(ctx, companyID, id)
+}
+
+// DeleteTask: entri waktu kerja tetap ada (judulnya sudah disalin), hanya tautan tugasnya yang lepas.
+func (s *Service) DeleteTask(ctx context.Context, companyID, accountID, id uuid.UUID) error {
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		var title string
+		err := tx.QueryRow(ctx, `DELETE FROM tasks WHERE company_id=$1 AND id=$2 RETURNING title`, companyID, id).Scan(&title)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "task.delete", "task", id.String(), map[string]any{"title": title})
+	})
 }
 
 // SetMyTaskStatus: karyawan mengubah status tugas yang ditugaskan kepadanya; tugas orang lain = ErrNotFound.

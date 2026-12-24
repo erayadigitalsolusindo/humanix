@@ -8,7 +8,7 @@
   import { ask, notify } from '#lib/alerts.svelte.ts';
   import Avatar from '#lib/Avatar.svelte';
   import BrandName from '#lib/BrandName.svelte';
-  import { appName, brand, logo } from '#lib/brand.svelte.ts';
+  import { appName, brand, IDLE_TITLE, logo } from '#lib/brand.svelte.ts';
   import EmptyBg from '#lib/EmptyBg.svelte';
   import { enterFull } from '#lib/fullscreen.ts';
   import { mmss } from '#lib/idle.ts';
@@ -277,7 +277,8 @@
     await goto('/login', { replaceState: true });
   }
 
-  const title = $derived([wins.find((x) => x.id === activeId && !x.min)?.label, appName()].filter(Boolean).join(' · '));
+  const opened = $derived(wins.find((x) => x.id === activeId && !x.min)?.label);
+  const title = $derived(opened ? [opened, appName()].filter(Boolean).join(' · ') : IDLE_TITLE);
 </script>
 
 <svelte:window onpagehide={saveWins} onblur={() => (away = true)} onfocus={() => (away = false)} />

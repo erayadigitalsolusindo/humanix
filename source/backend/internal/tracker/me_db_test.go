@@ -86,4 +86,52 @@ func TestMyTasksDB(t *testing.T) {
 	if b, _ := svc.GetTask(ctx, co, taskB.ID); b.Status != "todo" {
 		t.Fatalf("tugas B tidak boleh berubah: %+v", b)
 	}
+
+	// Klien: yang dipakai tidak bisa dihapus; menghapus tugas tidak menghapus waktu kerjanya.
+	used, err := svc.CreateClient(ctx, co, acc, ClientInput{Name: "Klien Dipakai"})
+	if err != nil || !used.IsActive {
+		t.Fatalf("klien baru: %+v err=%v", used, err)
+	}
+	unused, err := svc.CreateClient(ctx, co, acc, ClientInput{Name: "Klien Kosong"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateClient(ctx, co, acc, unused.ID, ClientInput{Name: "klien dipakai"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("nama ganda harus ErrConflict, dapat %v", err)
+	}
+	off := false
+	if c, err := svc.UpdateClient(ctx, co, acc, unused.ID, ClientInput{Name: "Klien Kosong", IsActive: &off}); err != nil || c.IsActive {
+		t.Fatalf("nonaktif: %+v err=%v", c, err)
+	}
+	if _, err := svc.UpdateTask(ctx, co, acc, taskA.ID, TaskInput{Title: "Tugas A", ClientID: &used.ID, AssignedEmployee: &empA}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO time_entries (company_id, employee_id, task, task_id, started_at, ended_at) VALUES ($1,$2,'Tugas A',$3, now()-interval '90 minutes', now())`, co, empA, taskA.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := svc.GetTask(ctx, co, taskA.ID); err != nil || a.TrackedMinutes != 90 {
+		t.Fatalf("waktu tercatat: %+v err=%v", a, err)
+	}
+	if list, err := svc.ListClients(ctx, co); err != nil || len(list) != 2 || list[0].OpenTasks != 1 {
+		t.Fatalf("daftar klien: %+v err=%v", list, err)
+	}
+	if err := svc.DeleteClient(ctx, co, acc, used.ID); !errors.Is(err, ErrInUse) {
+		t.Fatalf("klien dipakai harus ErrInUse, dapat %v", err)
+	}
+	if err := svc.DeleteClient(ctx, co, acc, unused.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteTask(ctx, co, acc, taskA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteTask(ctx, co, acc, taskA.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("hapus ulang harus ErrNotFound, dapat %v", err)
+	}
+	var entries int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM time_entries WHERE company_id=$1`, co).Scan(&entries); err != nil || entries != 1 {
+		t.Fatalf("waktu kerja harus tetap ada: %d err=%v", entries, err)
+	}
 }

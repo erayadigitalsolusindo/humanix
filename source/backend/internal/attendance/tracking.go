@@ -339,10 +339,21 @@ func (s *Service) AddTrackingPoints(ctx context.Context, companyID, accountID, s
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM tracking_points WHERE company_id=$1 AND recorded_at < now() - interval '90 days'`, companyID)
-		return err
+		return nil
 	})
 	return inserted, distance, err
+}
+
+// PurgeTrackingPoints menghapus titik rute berumur lebih dari 90 hari. Dijalankan worker sekali sehari, bukan
+// di setiap kiriman titik: saringannya memindai semua titik perusahaan.
+func (s *Service) PurgeTrackingPoints(ctx context.Context, companyID uuid.UUID) (int64, error) {
+	var n int64
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM tracking_points WHERE company_id=$1 AND recorded_at < now() - interval '90 days'`, companyID)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n, err
 }
 
 // LiveTracking: sesi aktif beserta posisi terakhir, status aktivitas, dan kunjungan berjalan.

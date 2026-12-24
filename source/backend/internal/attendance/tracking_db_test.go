@@ -221,6 +221,18 @@ func TestClientVisitsDB(t *testing.T) {
 	if rec := call(http.MethodGet, routePath, mgrLogin.AccessToken); rec.Code != http.StatusOK {
 		t.Fatalf("rute sesi oleh manajer harus 200, dapat %d: %s", rec.Code, rec.Body.String())
 	}
+
+	// Pembersihan harian: hanya titik lebih dari 90 hari yang dihapus.
+	if err := db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO tracking_points (company_id, session_id, employee_id, latitude, longitude, recorded_at)
+			SELECT company_id, id, employee_id, -7, 110, now() - d * interval '1 day' FROM tracking_sessions, unnest(ARRAY[89, 91]) d WHERE id=$1`, sess.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := svc.PurgeTrackingPoints(ctx, co); err != nil || n != 1 {
+		t.Fatalf("pembersihan titik lama: %d err=%v", n, err)
+	}
 }
 
 func accountEmail(t *testing.T, owner *pgxpool.Pool, accID uuid.UUID) string {

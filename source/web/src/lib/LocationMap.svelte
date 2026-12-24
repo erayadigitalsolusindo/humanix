@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type * as Leaflet from 'leaflet';
-  import 'leaflet/dist/leaflet.css';
+  import { osmMap } from '#lib/osm';
 
   // Pemilih titik presensi di peta OpenStreetMap: cari alamat, klik peta, atau geser pin.
   let { lat = $bindable(), lng = $bindable(), radius }: { lat?: number | null; lng?: number | null; radius: number | null } = $props();
@@ -25,12 +25,7 @@
     import('leaflet').then((mod) => {
       if (gone || !box) return;
       L = mod;
-      const m = L.map(box).setView([-2.5, 118], 4);
-      // shortcut: ubin & pencarian publik OSM (maks 1 permintaan/detik), pakai penyedia sendiri bila pemakaian besar
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
-      }).addTo(m);
+      const m = osmMap(L, box);
       area = L.circle([0, 0], { radius: 1, color: '#2563eb', weight: 2, fillOpacity: 0.15, interactive: false });
       pin = L.marker([0, 0], {
         draggable: true,
@@ -70,6 +65,7 @@
     fitted = radius;
   });
 
+  // shortcut: pencarian publik OSM (maks 1 permintaan/detik), pakai penyedia sendiri bila pemakaian besar
   async function search() {
     if (!q.trim() || searching) return;
     searching = true;

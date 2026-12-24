@@ -5,7 +5,7 @@
   import Alerts from '#lib/Alerts.svelte';
   import DatePicker from '#lib/DatePicker.svelte';
   import SelectSearch from '#lib/SelectSearch.svelte';
-  import { applyCachedBrand, brand, loadBrand } from '#lib/brand.svelte.ts';
+  import { applyCachedBrand, loadBrand } from '#lib/brand.svelte.ts';
   import { startEnhance } from '#lib/enhance.ts';
   import SessionGuard from '#lib/SessionGuard.svelte';
   import { initTheme } from '#lib/theme.svelte.ts';
@@ -28,8 +28,6 @@
   });
   $effect(() => { if (!docs) return startEnhance(); });
 </script>
-
-<svelte:head>{#if brand.favicon}<link rel="icon" href={brand.favicon} />{/if}</svelte:head>
 
 {#if docs}
   {@render children()}

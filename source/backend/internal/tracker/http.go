@@ -33,12 +33,14 @@ func NewHandler(svc *Service, authSvc *auth.Service, emp EmployeeResolver) *Hand
 func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
-		// Daftar klien dipakai pemilih time tracker (mobile karyawan), jadi cukup attendance:view.
-		r.With(auth.Require("attendance", "view")).Get("/api/v1/clients", h.listClients)
+		r.Get("/api/v1/clients", h.listClients) // izin dicek di handler
 		r.With(auth.Require("tasks", "edit")).Post("/api/v1/clients", h.createClient)
+		r.With(auth.Require("tasks", "edit")).Put("/api/v1/clients/{id}", h.updateClient)
+		r.With(auth.Require("tasks", "edit")).Delete("/api/v1/clients/{id}", h.deleteClient)
 		r.With(auth.Require("tasks", "view")).Get("/api/v1/tasks", h.listTasks)
 		r.With(auth.Require("tasks", "edit")).Post("/api/v1/tasks", h.createTask)
 		r.With(auth.Require("tasks", "edit")).Put("/api/v1/tasks/{id}", h.updateTask)
+		r.With(auth.Require("tasks", "edit")).Delete("/api/v1/tasks/{id}", h.deleteTask)
 		// ESS "Tugas saya": cukup login; karyawan dari token.
 		r.Get("/api/mobile/v1/me/tasks", h.myTasks)
 		r.Put("/api/mobile/v1/me/tasks/{id}/status", h.setMyTaskStatus)
@@ -107,6 +109,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusNotFound, "HR-TRK-002", "Data tidak ditemukan.", nil)
 	case errors.Is(err, ErrConflict):
 		httpx.Error(w, http.StatusConflict, "HR-TRK-003", "Nama klien sudah ada.", nil)
+	case errors.Is(err, ErrInUse):
+		httpx.Error(w, http.StatusConflict, "HR-TRK-004", "Klien sudah punya tugas, kunjungan, atau catatan waktu, jadi tidak bisa dihapus. Nonaktifkan saja.", nil)
 	default:
 		slog.Error("tracker", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
@@ -115,6 +119,11 @@ func writeErr(w http.ResponseWriter, err error) {
 
 func (h *Handler) listClients(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
+	// Dipakai menu Klien & Tugas (tasks) dan pemilih kunjungan/time tracker di mobile (attendance).
+	if p.CompanyID == uuid.Nil || !(p.Can("attendance", "view") || p.Can("tasks", "view")) {
+		httpx.Error(w, http.StatusForbidden, "HR-AUTH-004", "Anda tidak punya izin untuk aksi ini.", nil)
+		return
+	}
 	items, err := h.svc.ListClients(r.Context(), p.CompanyID)
 	if err != nil {
 		writeErr(w, err)
@@ -130,12 +139,54 @@ func (h *Handler) createClient(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
-	item, err := h.svc.CreateClient(r.Context(), p.CompanyID, in)
+	item, err := h.svc.CreateClient(r.Context(), p.CompanyID, p.AccountID, in)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) updateClient(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id klien tidak valid.", nil)
+		return
+	}
+	var in ClientInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	item, err := h.svc.UpdateClient(r.Context(), p.CompanyID, p.AccountID, id, in)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, item)
+}
+
+func (h *Handler) deleteClient(w http.ResponseWriter, r *http.Request) {
+	h.remove(w, r, h.svc.DeleteClient)
+}
+
+func (h *Handler) deleteTask(w http.ResponseWriter, r *http.Request) {
+	h.remove(w, r, h.svc.DeleteTask)
+}
+
+func (h *Handler) remove(w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, companyID, accountID, id uuid.UUID) error) {
+	p, _ := auth.From(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "id tidak valid.", nil)
+		return
+	}
+	if err := fn(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +226,7 @@ func (h *Handler) updateTask(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
-	item, err := h.svc.UpdateTask(r.Context(), p.CompanyID, id, in)
+	item, err := h.svc.UpdateTask(r.Context(), p.CompanyID, p.AccountID, id, in)
 	if err != nil {
 		writeErr(w, err)
 		return

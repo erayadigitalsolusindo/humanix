@@ -10,6 +10,8 @@ export type Brand = {
 export const brand = $state<Brand>({ name: '', color: '', headline: '', tagline: '', login_style: '', logo: '', favicon: '', login_bg: '', hide_sso: false, hide_docs: false, whatsapp: '', email: '', terms_url: '', privacy_url: '' });
 
 export const DEFAULT_LOGO = '/logo.svg';
+/** Judul tab peramban saat tidak ada modul yang dibuka. */
+export const IDLE_TITLE = 'Human Management & Intelligence Experience';
 /** Nama aplikasi satu baris untuk judul tab dan teks; '' bila dikosongkan di Whitelabel. Yang terlihat memakai BrandName.svelte (boleh dua baris). */
 export const appName = () => brand.name.replace(/\s+/g, ' ');
 export const logo = () => brand.logo || DEFAULT_LOGO;
@@ -18,6 +20,8 @@ function apply(b: Brand) {
   Object.assign(brand, b);
   document.documentElement.toggleAttribute('data-brand', !!brand.color); // skala warnanya di app.css
   document.documentElement.style.setProperty('--brand', brand.color);
+  // Satu elemen ikon dari app.html yang diganti: dua <link rel="icon"> membuat peramban memilih sendiri.
+  document.querySelector('link[rel=icon]')?.setAttribute('href', brand.favicon || '/favicon.svg');
 }
 
 /** true bila peramban ini sudah pernah menyimpan merek. */

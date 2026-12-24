@@ -11,6 +11,7 @@ import (
 var (
 	ErrNotFound = errors.New("data tidak ditemukan")
 	ErrConflict = errors.New("data sudah ada")
+	ErrInUse    = errors.New("klien masih dipakai")
 )
 
 type InputError struct{ Fields map[string]string }
@@ -26,6 +27,10 @@ type Client struct {
 	Note         string    `json:"note,omitempty"`
 	IsActive     bool      `json:"is_active"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Ringkasan untuk daftar klien.
+	OpenTasks   int        `json:"open_tasks"`
+	Visits      int        `json:"visits"`
+	LastVisitAt *time.Time `json:"last_visit_at,omitempty"`
 }
 
 type ClientInput struct {
@@ -34,6 +39,7 @@ type ClientInput struct {
 	ContactEmail string `json:"contact_email"`
 	Phone        string `json:"phone"`
 	Note         string `json:"note"`
+	IsActive     *bool  `json:"is_active"` // kosong = aktif (tambah) atau tetap (ubah)
 }
 
 type Task struct {
@@ -46,6 +52,7 @@ type Task struct {
 	DueDate          *string    `json:"due_date,omitempty"`
 	AssignedEmployee *uuid.UUID `json:"assigned_employee_id,omitempty"`
 	AssignedName     string     `json:"assigned_name,omitempty"`
+	TrackedMinutes   int        `json:"tracked_minutes"` // jumlah waktu kerja tercatat, termasuk timer berjalan
 	CreatedAt        time.Time  `json:"created_at"`
 }
 

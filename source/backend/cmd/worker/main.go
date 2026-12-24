@@ -122,6 +122,11 @@ func (w *worker) tick(ctx context.Context, now time.Time) {
 		if !daily {
 			continue
 		}
+		if n, err := w.att.PurgeTrackingPoints(ctx, id); err != nil {
+			slog.Error("purge tracking points", "company_id", id, "err", err)
+		} else if n > 0 {
+			slog.Info("purge tracking points", "company_id", id, "rows", n)
+		}
 		// Carry-over dihitung ulang tiap hari di Januari agar koreksi cuti tahun lalu yang terlambat ikut terbawa.
 		if local := now.In(clock.Jakarta()); local.Month() == time.January {
 			if n, err := w.leave.ProcessCarryOver(ctx, id, nil, local.Year()-1); err != nil {

@@ -13,3 +13,12 @@ export function restoreWins(raw: string | null, items: { href: string; label: Ke
 		return { ...s, wins };
 	} catch { return null; }
 }
+
+/** Halaman ini benar-benar tampak. Jendela modul bertumpuk, jadi iframe yang tertutup modul lain tetap dianggap terlihat oleh peramban. */
+export function onScreen(): boolean {
+	if (document.hidden) return false;
+	const f = window.frameElement;
+	if (!f) return true;
+	const r = f.getBoundingClientRect(), win = f.closest('section') ?? f;
+	return [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].some(([x, y]) => win.contains(f.ownerDocument.elementFromPoint(r.x + r.width * x, r.y + r.height * y)));
+}
