@@ -2,6 +2,8 @@
 
 Status: F0 (backend + web + mobile). Membutuhkan Go 1.24+ (dites dengan 1.27), Bun, Flutter 3.47+, Docker Desktop, PowerShell.
 
+Ingin langsung memakai HR dan IAS tanpa memasang Go/Bun? Lihat `source/deploy/local/README.md` (semuanya di Docker).
+
 ## 1. Jalankan database & Redis
 
 ```bash

@@ -3,7 +3,6 @@ package payroll
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -21,23 +20,22 @@ func (s *Service) PayslipPDF(ctx context.Context, companyID, itemID uuid.UUID) (
 	if err != nil {
 		return nil, "", err
 	}
-	var companyName string
-	_ = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT name FROM companies WHERE id=$1`, companyID).Scan(&companyName)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		return err
-	})
 	layout, err := s.GetPayslipLayout(ctx, companyID)
 	if err != nil {
 		return nil, "", err
 	}
-	data, err := renderPayslipPDF(companyName, it, layout)
+	data, err := renderPayslipPDF(s.companyName(ctx, companyID), it, layout)
 	if err != nil {
 		return nil, "", err
 	}
 	return data, payslipFilename(it), nil
+}
+
+func (s *Service) companyName(ctx context.Context, companyID uuid.UUID) (name string) {
+	_ = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT name FROM companies WHERE id=$1`, companyID).Scan(&name)
+	})
+	return name
 }
 
 // payslipTotalDeductions menjumlahkan potongan di kolom kanan slip (potongan lain + PPh yang dipotong; DTP tidak).

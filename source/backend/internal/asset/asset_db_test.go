@@ -117,11 +117,11 @@ func TestAssetsDB(t *testing.T) {
 		t.Fatalf("hapus aset yang dipegang harus ErrAssigned, dapat %v", err)
 	}
 
-	returned, err := svc.Return(ctx, co, adminAcc, created.ID)
+	returned, err := svc.Return(ctx, co, adminAcc, created.ID, ReturnInput{})
 	if err != nil || returned.EmployeeID != nil || returned.AssignedAt != nil {
 		t.Fatalf("kembalikan aset salah: %+v err=%v", returned, err)
 	}
-	if _, err := svc.Return(ctx, co, adminAcc, created.ID); !errors.Is(err, ErrNotAssigned) {
+	if _, err := svc.Return(ctx, co, adminAcc, created.ID, ReturnInput{}); !errors.Is(err, ErrNotAssigned) {
 		t.Fatalf("kembalikan kedua harus ErrNotAssigned, dapat %v", err)
 	}
 	if _, err := svc.Assign(ctx, co, adminAcc, created.ID, AssignInput{EmployeeID: ptr(uuid.New())}); !errors.Is(err, ErrEmployeeNotFound) {
@@ -138,7 +138,7 @@ func TestAssetsDB(t *testing.T) {
 	if _, err := svc.Update(ctx, co, adminAcc, created.ID, Input{Code: "LP-002", Name: "Laptop BO", Category: "laptop", Condition: "fair"}); err != nil {
 		t.Fatalf("ubah aset: %v", err)
 	}
-	if _, err := svc.Return(ctx, co, adminAcc, created.ID); err != nil {
+	if _, err := svc.Return(ctx, co, adminAcc, created.ID, ReturnInput{}); err != nil {
 		t.Fatalf("kembalikan sebelum hapus: %v", err)
 	}
 	if err := svc.Delete(ctx, co, adminAcc, created.ID); err != nil {
@@ -146,6 +146,55 @@ func TestAssetsDB(t *testing.T) {
 	}
 	if _, err := svc.List(ctx, co, nil, "", "", "LP-002"); err != nil {
 		t.Fatal(err)
+	}
+
+	// Status, pengembalian berkondisi, dan perawatan (migrasi 0070).
+	full, err := svc.Create(ctx, co, adminAcc, Input{Code: "MT-001", Name: "Motor", Category: "kendaraan", PurchasePrice: 24000000, Status: "repair", Location: "Garasi", WarrantyUntil: "2027-01-01", UsefulLifeMonths: 48})
+	if err != nil || full.Status != "repair" || full.Location != "Garasi" || full.WarrantyUntil == nil || full.BookValue != 24000000 {
+		t.Fatalf("aset lengkap salah: %+v err=%v", full, err)
+	}
+	if _, err := svc.Assign(ctx, co, adminAcc, full.ID, AssignInput{EmployeeID: &empID}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("aset diperbaiki harus ErrUnavailable, dapat %v", err)
+	}
+	in := Input{Code: "MT-001", Name: "Motor", Category: "kendaraan", Status: "active"}
+	if _, err := svc.Update(ctx, co, adminAcc, full.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Assign(ctx, co, adminAcc, full.ID, AssignInput{EmployeeID: &empID}); err != nil {
+		t.Fatal(err)
+	}
+	in.Status = "disposed"
+	if _, err := svc.Update(ctx, co, adminAcc, full.ID, in); !errors.Is(err, ErrAssigned) {
+		t.Fatalf("melepas aset yang dipegang harus ErrAssigned, dapat %v", err)
+	}
+	if back, err := svc.Return(ctx, co, adminAcc, full.ID, ReturnInput{Condition: "damaged", Note: "spion patah"}); err != nil || back.Condition != "damaged" || back.Status != "active" {
+		t.Fatalf("kembali dengan kondisi salah: %+v err=%v", back, err)
+	}
+	if h, err := svc.Assignments(ctx, co, &full.ID, nil); err != nil || len(h) != 1 || h[0].ReturnCondition != "damaged" || h[0].ReturnNote != "spion patah" {
+		t.Fatalf("riwayat kembali salah: %+v err=%v", h, err)
+	}
+	var ie *InputError
+	if _, err := svc.AddMaintenance(ctx, co, adminAcc, full.ID, MaintenanceInput{ServiceDate: "2026-12-01", Description: "Oli", NextServiceDate: "2026-11-01"}); !errors.As(err, &ie) {
+		t.Fatalf("servis berikutnya mundur harus ditolak, dapat %v", err)
+	}
+	if _, err := svc.AddMaintenance(ctx, co, adminAcc, uuid.New(), MaintenanceInput{ServiceDate: "2026-12-01", Description: "Oli"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("aset tak dikenal harus ErrNotFound, dapat %v", err)
+	}
+	if _, err := svc.AddMaintenance(ctx, co, adminAcc, full.ID, MaintenanceInput{ServiceDate: "2026-06-01", Description: "Oli", Cost: 100000, NextServiceDate: "2026-09-01"}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := svc.AddMaintenance(ctx, co, adminAcc, full.ID, MaintenanceInput{ServiceDate: "2026-12-01", Description: "Ban", Cost: 250000, NextServiceDate: "2027-03-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := svc.List(ctx, co, nil, "", "", "MT-001"); err != nil || len(l) != 1 || l[0].MaintenanceCost != 350000 || l[0].NextServiceDate == nil || *l[0].NextServiceDate != "2027-03-01" {
+		t.Fatalf("ringkasan perawatan salah: %+v err=%v", l, err)
+	}
+	if err := svc.DeleteMaintenance(ctx, co, adminAcc, full.ID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := svc.Maintenances(ctx, co, full.ID); err != nil || len(l) != 1 {
+		t.Fatalf("riwayat perawatan salah: %+v err=%v", l, err)
 	}
 
 	// Serah terima bersamaan: hanya satu yang boleh berhasil, riwayat terbuka tetap satu.
@@ -186,7 +235,7 @@ func TestAssetsDB(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := svc.Return(ctx, co, adminAcc, raceAsset.ID)
+			_, err := svc.Return(ctx, co, adminAcc, raceAsset.ID, ReturnInput{})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -264,6 +313,23 @@ func TestAssetsDB(t *testing.T) {
 	}
 	if rec := call(http.MethodDelete, "/api/v1/assets/"+mk.ID.String(), ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE aset = %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestBookValue(t *testing.T) {
+	d := "2025-01-15"
+	at := func(s string) time.Time { x, _ := time.Parse(time.DateOnly, s); return x }
+	for _, c := range []struct {
+		life int
+		now  string
+		want int64
+	}{{0, "2026-01-15", 1200}, {12, "2025-02-14", 1200}, {12, "2025-02-15", 1100}, {12, "2025-07-20", 600}, {12, "2030-01-01", 0}, {12, "2024-01-01", 1200}} {
+		if got := bookValue(1200, &d, c.life, at(c.now)); got != c.want {
+			t.Errorf("umur %d per %s = %d, mau %d", c.life, c.now, got, c.want)
+		}
+	}
+	if bookValue(1200, nil, 12, at("2026-01-01")) != 1200 {
+		t.Error("tanpa tanggal beli = harga beli")
 	}
 }
 

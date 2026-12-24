@@ -12,6 +12,7 @@ import (
 
 	"eraya-hr/backend/internal/activity"
 	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/platform/clock"
 	"eraya-hr/backend/internal/platform/validate"
 )
 
@@ -25,12 +26,19 @@ func isUnique(err error) bool {
 }
 
 const cols = `a.id, a.code, a.name, a.category, a.serial_no, to_char(a.purchase_date,'YYYY-MM-DD'), a.purchase_price,
-	a.condition, COALESCE(a.notes,''), a.employee_id, e.name, a.assigned_at, a.created_at, a.updated_at`
+	a.condition, COALESCE(a.notes,''), a.employee_id, e.name, a.assigned_at, a.created_at, a.updated_at,
+	a.status, COALESCE(a.location,''), COALESCE(d.name,''), to_char(a.warranty_until,'YYYY-MM-DD'), a.useful_life_months,
+	(SELECT COALESCE(SUM(m.cost),0)::bigint FROM asset_maintenance m WHERE m.asset_id=a.id),
+	(SELECT to_char(m.next_service_date,'YYYY-MM-DD') FROM asset_maintenance m WHERE m.asset_id=a.id ORDER BY m.service_date DESC, m.created_at DESC LIMIT 1)`
+
+const from = ` FROM assets a LEFT JOIN employees e ON e.id=a.employee_id LEFT JOIN departments d ON d.id=e.department_id `
 
 func scan(row pgx.Row) (Asset, error) {
 	var a Asset
 	err := row.Scan(&a.ID, &a.Code, &a.Name, &a.Category, &a.SerialNo, &a.PurchaseDate, &a.PurchasePrice,
-		&a.Condition, &a.Notes, &a.EmployeeID, &a.EmployeeName, &a.AssignedAt, &a.CreatedAt, &a.UpdatedAt)
+		&a.Condition, &a.Notes, &a.EmployeeID, &a.EmployeeName, &a.AssignedAt, &a.CreatedAt, &a.UpdatedAt,
+		&a.Status, &a.Location, &a.Department, &a.WarrantyUntil, &a.UsefulLifeMonths, &a.MaintenanceCost, &a.NextServiceDate)
+	a.BookValue = bookValue(a.PurchasePrice, a.PurchaseDate, a.UsefulLifeMonths, clock.Now().In(clock.Jakarta()))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
@@ -38,7 +46,7 @@ func scan(row pgx.Row) (Asset, error) {
 }
 
 func getTx(ctx context.Context, tx pgx.Tx, companyID, id uuid.UUID) (Asset, error) {
-	return scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM assets a LEFT JOIN employees e ON e.id=a.employee_id
+	return scan(tx.QueryRow(ctx, `SELECT `+cols+from+`
 		WHERE a.company_id=$1 AND a.id=$2`, companyID, id))
 }
 
@@ -47,13 +55,13 @@ func (s *Service) List(ctx context.Context, companyID uuid.UUID, employeeID *uui
 	out := []Asset{}
 	search = strings.TrimSpace(search)
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+cols+` FROM assets a LEFT JOIN employees e ON e.id=a.employee_id
+		rows, err := tx.Query(ctx, `SELECT `+cols+from+`
 			WHERE a.company_id=$1
 			  AND ($2::uuid IS NULL OR a.employee_id=$2)
 			  AND ($3='' OR a.category=$3)
-			  AND ($4='' OR ($4='assigned' AND a.employee_id IS NOT NULL) OR ($4='available' AND a.employee_id IS NULL))
+			  AND ($4='' OR ($4='assigned' AND a.employee_id IS NOT NULL) OR ($4='available' AND a.employee_id IS NULL AND a.status='active'))
 			  AND ($5='' OR a.name ILIKE '%'||$5||'%' OR a.code ILIKE '%'||$5||'%' OR COALESCE(a.serial_no,'') ILIKE '%'||$5||'%')
-			ORDER BY a.name LIMIT 500`, companyID, employeeID, strings.TrimSpace(category), strings.TrimSpace(status), search)
+			ORDER BY a.name, a.code LIMIT 5000`, companyID, employeeID, strings.TrimSpace(category), strings.TrimSpace(status), search)
 		if err != nil {
 			return err
 		}
@@ -78,9 +86,9 @@ func (s *Service) Create(ctx context.Context, companyID, accountID uuid.UUID, in
 	var out Asset
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var id uuid.UUID
-		err := tx.QueryRow(ctx, `INSERT INTO assets (company_id, code, name, category, serial_no, purchase_date, purchase_price, condition, notes)
-			VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,'')::date,$7,$8,NULLIF($9,'')) RETURNING id`,
-			companyID, in.Code, in.Name, in.Category, in.SerialNo, in.PurchaseDate, in.PurchasePrice, in.Condition, in.Notes).Scan(&id)
+		err := tx.QueryRow(ctx, `INSERT INTO assets (company_id, code, name, category, serial_no, purchase_date, purchase_price, condition, notes, status, location, warranty_until, useful_life_months)
+			VALUES ($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,'')::date,$7,$8,NULLIF($9,''),COALESCE(NULLIF($10,''),'active'),NULLIF($11,''),NULLIF($12,'')::date,$13) RETURNING id`,
+			companyID, in.Code, in.Name, in.Category, in.SerialNo, in.PurchaseDate, in.PurchasePrice, in.Condition, in.Notes, in.Status, in.Location, in.WarrantyUntil, in.UsefulLifeMonths).Scan(&id)
 		if isUnique(err) {
 			return ErrConflict
 		}
@@ -103,18 +111,28 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 	}
 	var out Asset
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE assets SET code=$3, name=$4, category=$5, serial_no=NULLIF($6,''),
-			purchase_date=NULLIF($7,'')::date, purchase_price=$8, condition=$9, notes=NULLIF($10,''), updated_at=now()
+		var holder *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT employee_id FROM assets WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, id).Scan(&holder)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if holder != nil && in.Status == "disposed" {
+			return ErrAssigned
+		}
+		_, err = tx.Exec(ctx, `UPDATE assets SET code=$3, name=$4, category=$5, serial_no=NULLIF($6,''),
+			purchase_date=NULLIF($7,'')::date, purchase_price=$8, condition=$9, notes=NULLIF($10,''),
+			status=COALESCE(NULLIF($11,''),status), location=NULLIF($12,''), warranty_until=NULLIF($13,'')::date, useful_life_months=$14, updated_at=now()
 			WHERE company_id=$1 AND id=$2`,
-			companyID, id, in.Code, in.Name, in.Category, in.SerialNo, in.PurchaseDate, in.PurchasePrice, in.Condition, in.Notes)
+			companyID, id, in.Code, in.Name, in.Category, in.SerialNo, in.PurchaseDate, in.PurchasePrice, in.Condition, in.Notes,
+			in.Status, in.Location, in.WarrantyUntil, in.UsefulLifeMonths)
 		if isUnique(err) {
 			return ErrConflict
 		}
 		if err != nil {
 			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
 		}
 		out, err = getTx(ctx, tx, companyID, id)
 		if err != nil {
@@ -159,7 +177,8 @@ func (s *Service) Assign(ctx context.Context, companyID, accountID, assetID uuid
 	var out Asset
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var holder *uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT employee_id FROM assets WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, assetID).Scan(&holder)
+		var assetStatus string
+		err := tx.QueryRow(ctx, `SELECT employee_id, status FROM assets WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, assetID).Scan(&holder, &assetStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -168,6 +187,9 @@ func (s *Service) Assign(ctx context.Context, companyID, accountID, assetID uuid
 		}
 		if holder != nil {
 			return ErrAssigned
+		}
+		if assetStatus != "active" {
+			return ErrUnavailable
 		}
 		// Kunci baris karyawan agar status aktif tidak berubah di tengah serah terima.
 		var status string
@@ -203,7 +225,16 @@ func (s *Service) Assign(ctx context.Context, companyID, accountID, assetID uuid
 }
 
 // Return menarik aset dari karyawan dan menutup riwayat serah terima yang terbuka.
-func (s *Service) Return(ctx context.Context, companyID, accountID, assetID uuid.UUID) (Asset, error) {
+func (s *Service) Return(ctx context.Context, companyID, accountID, assetID uuid.UUID, in ReturnInput) (Asset, error) {
+	in.Note = strings.TrimSpace(in.Note)
+	e := validate.Errors{}
+	validate.MaxLen(e, "note", in.Note, 200)
+	if in.Condition != "" && !conditions[in.Condition] {
+		e.Add("condition", "pilih good|fair|damaged")
+	}
+	if !e.OK() {
+		return Asset{}, &InputError{Fields: e}
+	}
 	var out Asset
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		var holder *uuid.UUID
@@ -217,12 +248,12 @@ func (s *Service) Return(ctx context.Context, companyID, accountID, assetID uuid
 		if holder == nil {
 			return ErrNotAssigned
 		}
-		if _, err := tx.Exec(ctx, `UPDATE assets SET employee_id=NULL, assigned_at=NULL, updated_at=now() WHERE company_id=$1 AND id=$2`,
-			companyID, assetID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE assets SET employee_id=NULL, assigned_at=NULL, condition=COALESCE(NULLIF($3,''),condition), updated_at=now() WHERE company_id=$1 AND id=$2`,
+			companyID, assetID, in.Condition); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE asset_assignments SET returned_at=now() WHERE company_id=$1 AND asset_id=$2 AND returned_at IS NULL`,
-			companyID, assetID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE asset_assignments SET returned_at=now(), return_condition=NULLIF($3,''), return_note=NULLIF($4,'')
+			WHERE company_id=$1 AND asset_id=$2 AND returned_at IS NULL`, companyID, assetID, in.Condition, in.Note); err != nil {
 			return err
 		}
 		out, err = getTx(ctx, tx, companyID, assetID)
@@ -238,7 +269,8 @@ func (s *Service) Return(ctx context.Context, companyID, accountID, assetID uuid
 func (s *Service) Assignments(ctx context.Context, companyID uuid.UUID, assetID, employeeID *uuid.UUID) ([]Assignment, error) {
 	out := []Assignment{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT h.id, h.asset_id, a.code, a.name, h.employee_id, e.name, h.assigned_at, h.returned_at, COALESCE(h.note,'')
+		rows, err := tx.Query(ctx, `SELECT h.id, h.asset_id, a.code, a.name, h.employee_id, e.name, h.assigned_at, h.returned_at, COALESCE(h.note,''),
+				COALESCE(h.return_condition,''), COALESCE(h.return_note,'')
 			FROM asset_assignments h
 			JOIN assets a ON a.id=h.asset_id
 			JOIN employees e ON e.id=h.employee_id
@@ -252,7 +284,7 @@ func (s *Service) Assignments(ctx context.Context, companyID uuid.UUID, assetID,
 		defer rows.Close()
 		for rows.Next() {
 			var h Assignment
-			if err := rows.Scan(&h.ID, &h.AssetID, &h.AssetCode, &h.AssetName, &h.EmployeeID, &h.EmployeeName, &h.AssignedAt, &h.ReturnedAt, &h.Note); err != nil {
+			if err := rows.Scan(&h.ID, &h.AssetID, &h.AssetCode, &h.AssetName, &h.EmployeeID, &h.EmployeeName, &h.AssignedAt, &h.ReturnedAt, &h.Note, &h.ReturnCondition, &h.ReturnNote); err != nil {
 				return err
 			}
 			out = append(out, h)
@@ -260,4 +292,56 @@ func (s *Service) Assignments(ctx context.Context, companyID uuid.UUID, assetID,
 		return rows.Err()
 	})
 	return out, err
+}
+
+const maintenanceCols = `id, to_char(service_date,'YYYY-MM-DD'), description, COALESCE(vendor,''), cost, to_char(next_service_date,'YYYY-MM-DD')`
+
+// Maintenances: catatan perawatan satu aset, terbaru dulu.
+func (s *Service) Maintenances(ctx context.Context, companyID, assetID uuid.UUID) ([]Maintenance, error) {
+	var out []Maintenance
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+maintenanceCols+` FROM asset_maintenance WHERE company_id=$1 AND asset_id=$2 ORDER BY service_date DESC, created_at DESC`, companyID, assetID)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Maintenance])
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) AddMaintenance(ctx context.Context, companyID, accountID, assetID uuid.UUID, in MaintenanceInput) (Maintenance, error) {
+	if e := in.validate(); !e.OK() {
+		return Maintenance{}, &InputError{Fields: e}
+	}
+	var out Maintenance
+	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		if _, err := getTx(ctx, tx, companyID, assetID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `INSERT INTO asset_maintenance (company_id, asset_id, service_date, description, vendor, cost, next_service_date)
+			VALUES ($1,$2,$3::date,$4,NULLIF($5,''),$6,NULLIF($7,'')::date) RETURNING `+maintenanceCols,
+			companyID, assetID, in.ServiceDate, in.Description, in.Vendor, in.Cost, in.NextServiceDate)
+		if err != nil {
+			return err
+		}
+		if out, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Maintenance]); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "asset.maintenance.create", "asset", assetID.String(), map[string]any{"description": out.Description, "cost": out.Cost})
+	})
+	return out, err
+}
+
+func (s *Service) DeleteMaintenance(ctx context.Context, companyID, accountID, assetID, id uuid.UUID) error {
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM asset_maintenance WHERE company_id=$1 AND asset_id=$2 AND id=$3`, companyID, assetID, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "asset.maintenance.delete", "asset", assetID.String(), map[string]any{"maintenance_id": id})
+	})
 }

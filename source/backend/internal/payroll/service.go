@@ -196,7 +196,7 @@ func (s *Service) GetSalary(ctx context.Context, companyID, employeeID uuid.UUID
 	return out, err
 }
 
-// SetSalary mengganti seluruh komponen gaji karyawan.
+// SetSalary mengganti komponen gaji karyawan; nominal komponen nonaktif dipertahankan.
 func (s *Service) SetSalary(ctx context.Context, companyID, accountID, employeeID uuid.UUID, items []SalaryItemInput) ([]SalaryItem, error) {
 	if err := s.ensureDefaults(ctx, companyID); err != nil {
 		return nil, err
@@ -223,7 +223,8 @@ func (s *Service) SetSalary(ctx context.Context, companyID, accountID, employeeI
 				return inputErr(map[string]string{"component_id": "komponen tidak ditemukan"})
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM employee_salary_components WHERE company_id=$1 AND employee_id=$2`, companyID, employeeID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM employee_salary_components WHERE company_id=$1 AND employee_id=$2
+			AND component_id IN (SELECT id FROM payroll_components WHERE company_id=$1 AND is_active)`, companyID, employeeID); err != nil {
 			return err
 		}
 		for _, it := range items {
@@ -584,8 +585,9 @@ func (s *Service) CreateRun(ctx context.Context, companyID, accountID uuid.UUID,
 	}
 	var run Run
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		// Nomor tertinggi, bukan jumlah run: draft bisa dihapus dan nomor slip memuat run_no.
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM payroll_runs WHERE company_id=$1 AND period=$2`, companyID, in.Period).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(substring(run_no FROM '[0-9]+$')::int),0) FROM payroll_runs WHERE company_id=$1 AND period=$2`, companyID, in.Period).Scan(&n); err != nil {
 			return err
 		}
 		prefix := "RUN"
@@ -746,10 +748,10 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			if taxType == "" { // CalcExtra tidak mengisi jenis pajak
 				taxType = "pph21"
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction, tax_type, pph_dtp)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+			if _, err := tx.Exec(ctx, `INSERT INTO payroll_items (company_id, run_id, employee_id, employee_name, position_name, department_name, base_salary, earnings_total, deductions_total, pph21, net_pay, ptkp_status, ter_category, ter_rate, breakdown, bpjs_company, bpjs_premium, pension_deduction, tax_type, pph_dtp, nontaxable_total)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 				companyID, runID, empID, empName, posName, deptName, res.BaseSalary, res.EarningsTotal, res.DeductionsTotal, res.PPh21, res.NetPay, ptkp, res.TERCategory, res.TERRate, bd,
-				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction, taxType, res.PPhDTP); err != nil {
+				res.BPJSCompany, res.BPJSPremium, res.PensionDeduction, taxType, res.PPhDTP, res.NonTaxable); err != nil {
 				return err
 			}
 			inserted++
@@ -783,7 +785,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				continue
 			}
 			// Komponen gaji karyawan.
-			rows, err := tx.Query(ctx, `SELECT c.code, c.name, c.type, c.is_fixed, esc.amount
+			rows, err := tx.Query(ctx, `SELECT c.code, c.name, c.type, c.is_fixed, c.is_taxable, esc.amount
 				FROM employee_salary_components esc JOIN payroll_components c ON c.id=esc.component_id
 				WHERE esc.company_id=$1 AND esc.employee_id=$2 AND c.is_active ORDER BY c.sort_order, c.code`, companyID, em.id)
 			if err != nil {
@@ -795,15 +797,15 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 			var hasAny bool
 			for rows.Next() {
 				var code, name, ctype string
-				var fixed bool
+				var fixed, isTaxable bool
 				var amount int64
-				if err := rows.Scan(&code, &name, &ctype, &fixed, &amount); err != nil {
+				if err := rows.Scan(&code, &name, &ctype, &fixed, &isTaxable, &amount); err != nil {
 					rows.Close()
 					return err
 				}
 				hasAny = true
 				if ctype == "earning" {
-					earnings = append(earnings, CalcEarning{Code: code, Name: name, Amount: amount})
+					earnings = append(earnings, CalcEarning{Code: code, Name: name, Amount: amount, NonTaxable: !isTaxable})
 					if fixed {
 						monthlyWage += amount
 					}
@@ -926,7 +928,7 @@ func (s *Service) Calculate(ctx context.Context, companyID, accountID, runID uui
 				// ditambah THR yang sudah final di bulan ini agar ikut direkonsiliasi.
 				var ytdGross, ytdPPh, ytdPension int64
 				if strings.HasSuffix(period, "-12") {
-					if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(i.earnings_total + i.bpjs_premium),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pension_deduction),0)
+					if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(i.earnings_total - i.nontaxable_total + i.bpjs_premium),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pension_deduction),0)
 						FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 						WHERE i.company_id=$1 AND i.employee_id=$2 AND r.status='finalized'
 						  AND substr(r.period,1,4)=$3 AND (r.period < $4 OR (r.period = $4 AND r.run_type IN ('thr','extra')))`, companyID, em.id, year, period).Scan(&ytdGross, &ytdPPh, &ytdPension); err != nil {

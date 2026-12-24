@@ -32,7 +32,10 @@ func (h *Handler) Routes(r chi.Router) {
 		// Komponen gaji
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-components", h.listComponents)
 		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-components", h.createComponent)
+		r.With(auth.Require("payroll", "edit")).Put("/api/v1/payroll-components/{id}", h.updateComponent)
 		// Gaji karyawan
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-salaries", h.listSalaries)
+		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-salaries/adjust", h.adjustSalaries)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/employees/{id}/salary", h.getSalary)
 		r.With(auth.Require("payroll", "edit")).Put("/api/v1/employees/{id}/salary", h.setSalary)
 		// Lembur
@@ -52,6 +55,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("payroll", "create")).Post("/api/v1/payroll-runs", h.createRun)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}", h.getRun)
 		r.With(auth.Require("payroll", "edit")).Post("/api/v1/payroll-runs/{id}/calculate", h.calculate)
+		r.With(auth.Require("payroll", "edit")).Delete("/api/v1/payroll-runs/{id}", h.deleteRun)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}/review", h.reviewRun)
+		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}/payslips", h.payslipsZip)
 		r.With(auth.Require("payroll", "view")).Get("/api/v1/payroll-runs/{id}/extra-lines", h.listExtraLines)
 		r.With(auth.Require("tax_withholders", "view")).Get("/api/v1/tax-withholders", h.listWithholders)
 		r.With(auth.Require("tax_withholders", "edit")).Post("/api/v1/tax-withholders", h.saveWithholder)

@@ -1,0 +1,13 @@
+{
+	admin off
+}
+http://hr.localhost:8090 {
+	@api path /api/* /healthz
+	reverse_proxy @api hr-api:8084
+	reverse_proxy hr-web:80
+}
+http://ias.localhost:8090 {
+	@api path /api/* /auth/eraya/* /healthz
+	reverse_proxy @api ias-api:8083
+	reverse_proxy ias-web:80
+}

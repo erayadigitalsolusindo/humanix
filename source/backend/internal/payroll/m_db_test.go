@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -324,5 +325,65 @@ func TestHonorariumBPAndIASDB(t *testing.T) {
 	}
 	if err := f.svc.DeleteHonorarium(ctx, f.co, f.acc, a.ID); err == nil {
 		t.Fatal("honorarium yang sudah dikirim ke IAS tidak boleh dihapus")
+	}
+}
+
+// Centang "Kena pajak": dipakai saat hitung, dibekukan di slip final, dan dibaca masa Desember, 1721-A1, serta rekap PPh.
+func TestNonTaxableComponentDB(t *testing.T) {
+	f := newMFixture(t, "M Non Pajak")
+	defer f.teardown()
+	ctx := context.Background()
+	f.exec(t, `UPDATE employees SET join_date='2026-10-31' WHERE company_id=$1 AND id=$2`, f.co, f.emp) // tanpa potongan alpa di Oktober
+	f.exec(t, `UPDATE employee_salary_components SET amount=80000000 WHERE company_id=$1 AND employee_id=$2`, f.co, f.emp)
+	off := false
+	c, err := f.svc.CreateComponent(ctx, f.co, f.acc, ComponentInput{Code: "TR", Name: "Transport", Type: "earning", IsTaxable: &off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `INSERT INTO employee_salary_components (company_id, employee_id, component_id, amount) VALUES ($1,$2,$3,2000000)`, f.co, f.emp, c.ID)
+	calc := func(period string) (uuid.UUID, Item) {
+		t.Helper()
+		run, err := f.svc.CreateRun(ctx, f.co, f.acc, RunInput{Period: period})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := f.svc.Calculate(ctx, f.co, f.acc, run.ID)
+		if err != nil || len(d.Items) != 1 {
+			t.Fatalf("hitung: %+v %v", d, err)
+		}
+		return run.ID, d.Items[0]
+	}
+	runID, oct := calc("2026-10")
+	if want, _ := PPh21TER("A", 80_000_000); oct.PPh21 != want || oct.EarningsTotal != 82_000_000 || oct.NetPay != 82_000_000-want {
+		t.Fatalf("oktober: pph=%d mau %d, %+v", oct.PPh21, want, oct)
+	}
+	if _, err := f.svc.Finalize(ctx, f.co, f.acc, runID); err != nil {
+		t.Fatal(err)
+	}
+	// Centang dinyalakan setelah Oktober final: slip lama tetap, Desember menghitungnya penuh.
+	if _, err := f.svc.UpdateComponent(ctx, f.co, f.acc, c.ID, ComponentUpdate{Name: "Transport", IsFixed: true, IsTaxable: true, IsActive: true}); err != nil {
+		t.Fatal(err)
+	}
+	if a1, err := f.svc.ListA1(ctx, f.co, "2026"); err != nil || len(a1) != 1 || a1[0].Gross != 80_000_000 {
+		t.Fatalf("A1: %+v %v", a1, err)
+	}
+	if r, err := f.svc.ReportPPh21(ctx, f.co, "2026"); err != nil || len(r) != 1 || r[0].Gross != 80_000_000 {
+		t.Fatalf("rekap PPh: %+v %v", r, err)
+	}
+	if r, err := f.svc.ReportPPh21ByWithholder(ctx, f.co, "2026"); err != nil || len(r) != 1 || r[0].Gross != 80_000_000 {
+		t.Fatalf("rekap pemotong: %+v %v", r, err)
+	}
+	if _, dec := calc("2026-12"); dec.PPh21 != PPh21December("TK/0", 162_000_000, 0, oct.PPh21) {
+		t.Fatalf("desember: pph=%d mau %d", dec.PPh21, PPh21December("TK/0", 162_000_000, 0, oct.PPh21))
+	}
+	var gp uuid.UUID
+	if err := db.WithCompany(ctx, f.app, f.co, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id FROM payroll_components WHERE company_id=$1 AND code='GP'`, f.co).Scan(&gp)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var ie *InputError
+	if _, err := f.svc.UpdateComponent(ctx, f.co, f.acc, gp, ComponentUpdate{Name: "Gaji Pokok", IsFixed: true, IsActive: true}); !errors.As(err, &ie) {
+		t.Fatalf("gaji pokok tidak kena pajak harus ditolak, dapat %v", err)
 	}
 }

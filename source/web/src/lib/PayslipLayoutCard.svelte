@@ -51,7 +51,7 @@
   }
 </script>
 
-<div class="card card-pad mt-4">
+<div class="card card-pad">
   <p class="card-title">Tata letak slip gaji (PDF)</p>
   {#if message}<p class="mt-2 text-sm text-success">{message}</p>{/if}
   {#if error}<p class="mt-2 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>{/if}

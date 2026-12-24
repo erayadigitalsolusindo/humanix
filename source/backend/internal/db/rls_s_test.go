@@ -57,6 +57,8 @@ func TestRLSSTenantIsolation(t *testing.T) {
 		{"tax_withholders", `INSERT INTO tax_withholders (company_id, name, npwp) SELECT $1, 'Pemotong', '012345678901000' WHERE $2::uuid IS NOT NULL`},
 		{"notifications", `INSERT INTO notifications (company_id, account_id, kind, title) SELECT $1,(SELECT id FROM accounts ORDER BY created_at LIMIT 1),'test','Tes' WHERE $2::uuid IS NOT NULL`},
 		{"teams", `INSERT INTO teams (company_id, name, leader_id) VALUES ($1,'Ruang Melati',$2)`},
+		{"asset_maintenance", `WITH a AS (INSERT INTO assets (company_id, code, name, employee_id) VALUES ($1,'AST-S','Aset',$2) RETURNING id)
+			INSERT INTO asset_maintenance (company_id, asset_id, service_date, description) SELECT $1, id, '2026-12-01', 'Servis' FROM a`},
 		{"team_members", `INSERT INTO team_members (company_id, team_id, employee_id) VALUES ($1,(SELECT id FROM teams WHERE company_id=$1 LIMIT 1),$2)`},
 		{"payroll_extra_lines",`INSERT INTO payroll_extra_lines (company_id, run_id, employee_id, code, name, amount)
 			VALUES ($1,(SELECT id FROM payroll_runs WHERE company_id=$1 AND run_type='extra' LIMIT 1),$2,'BONUS','Bonus',1000000)`},

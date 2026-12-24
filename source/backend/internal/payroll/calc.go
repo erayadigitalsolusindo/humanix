@@ -10,6 +10,8 @@ type CalcEarning struct {
 	Name   string
 	Amount int64
 	Note   string
+	// NonTaxable: dibayar penuh, tetapi tidak masuk bruto PPh 21/26.
+	NonTaxable bool
 }
 
 type CalcDeduction struct {
@@ -50,6 +52,7 @@ type MonthlyInput struct {
 
 type MonthlyResult struct {
 	EarningsTotal    int64
+	NonTaxable       int64 // bagian EarningsTotal yang tidak masuk bruto PPh
 	DeductionsTotal  int64
 	PPh21            int64
 	NetPay           int64
@@ -87,6 +90,10 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 			continue
 		}
 		fixedEarnings += e.Amount
+		if e.NonTaxable {
+			res.NonTaxable += e.Amount
+			e.Note = "tidak kena pajak"
+		}
 		res.Breakdown = append(res.Breakdown, BreakdownItem{Code: e.Code, Name: e.Name, Kind: "earning", Amount: e.Amount, Note: e.Note})
 	}
 	var reimbTotal int64
@@ -155,7 +162,7 @@ func CalcMonthly(in MonthlyInput) MonthlyResult {
 	}
 	res.DeductionsTotal = deductions
 
-	taxable := res.EarningsTotal + res.BPJSPremium
+	taxable := res.EarningsTotal - res.NonTaxable + res.BPJSPremium
 	month := 0
 	if len(in.Period) >= 7 {
 		month = int(in.Period[5]-'0')*10 + int(in.Period[6]-'0')

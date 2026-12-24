@@ -131,7 +131,7 @@ func (s *Service) ListA1(ctx context.Context, companyID uuid.UUID, year string) 
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT i.employee_id, COALESCE(MAX(e.name), MAX(i.employee_name)), COALESCE(MAX(e.nik),''), COALESCE(MAX(e.npwp),''), COALESCE(MAX(i.ptkp_status),''),
 				COALESCE(SUM(CASE WHEN r.run_type='monthly' THEN 1 ELSE 0 END),0),
-				COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.bpjs_premium),0), COALESCE(SUM(i.pension_deduction),0),
+				COALESCE(SUM(i.earnings_total - i.nontaxable_total),0), COALESCE(SUM(i.bpjs_premium),0), COALESCE(SUM(i.pension_deduction),0),
 				COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0), COALESCE(MAX(s.number),''), COALESCE(SUM(i.pph_dtp),0)
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id
 			LEFT JOIN employees e ON e.id=i.employee_id

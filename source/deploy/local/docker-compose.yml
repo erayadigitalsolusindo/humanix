@@ -1,0 +1,77 @@
+# HR + IAS lengkap di komputer sendiri. Panduan: README.md. Database-nya terpisah dari docker-compose.dev.yml.
+# Repo eraya_accounting harus bersebelahan dengan eraya_hr; kalau tidak, isi IAS_SOURCE di .env dengan alamat folder source/ IAS.
+name: eraya-lokal
+x-hr: &hr
+  image: eraya-lokal-hr-api
+  environment:
+    HTTP_ADDR: ":8084"
+    DATABASE_URL: postgres://eraya_hr_app:eraya_hr_app_dev@hr-db:5432/eraya_hr?sslmode=disable
+    DATABASE_OWNER_URL: postgres://eraya_hr:eraya_hr_dev@hr-db:5432/eraya_hr?sslmode=disable
+    REDIS_URL: redis://redis:6379/0
+    SECRET_KEY: ${HR_SECRET_KEY:?jalankan dulu env.mjs, lihat README.md}
+    WEB_BASE_URL: http://hr.localhost:8090
+    SMTP_ADDR: mailpit:1025
+    MAIL_FROM: Eraya HR <noreply@localhost>
+    IAS_WEB_URL: http://ias.localhost:8090
+    IAS_BASE_URL: http://ias-api:8083
+    IAS_SSO_CLIENT_SECRET: ${IAS_SSO_CLIENT_SECRET}
+    OIDC_SIGNING_KEY: ${OIDC_SIGNING_KEY}
+services:
+  hr-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: eraya_hr, POSTGRES_PASSWORD: eraya_hr_dev, POSTGRES_DB: eraya_hr, ERAYA_HR_APP_PASSWORD: eraya_hr_app_dev }
+    volumes: ["hr-db:/var/lib/postgresql/data", "../initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "eraya_hr"], interval: 3s, retries: 30 }
+  ias-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: siak, POSTGRES_PASSWORD: siak_dev, POSTGRES_DB: siak, SIAK_APP_PASSWORD: siak_app_dev }
+    volumes: ["ias-db:/var/lib/postgresql/data", "${IAS_SOURCE:-../../../../eraya_accounting/source}/deploy/initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "siak"], interval: 3s, retries: 30 }
+  redis:   # HR memakai database 0, IAS database 1
+    image: redis:7-alpine
+  mailpit:   # semua email keluar tertahan di sini: http://localhost:8028
+    image: axllent/mailpit
+    ports: ["127.0.0.1:8028:8025"]
+  hr-api:
+    <<: *hr
+    build: { context: ../.., dockerfile: deploy/production/Dockerfile.api }
+    depends_on: { hr-db: { condition: service_healthy }, redis: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/readyz"], interval: 3s, retries: 40 }
+  hr-worker:
+    <<: *hr
+    command: ["worker"]
+    depends_on: { hr-api: { condition: service_healthy } }
+  hr-web:
+    build: { context: ../.., dockerfile: deploy/production/Dockerfile.web }
+  ias-api:
+    build: { context: "${IAS_SOURCE:-../../../../eraya_accounting/source}", dockerfile: deploy/staging/Dockerfile.api }
+    environment:
+      HTTP_ADDR: ":8083"
+      DATABASE_URL: postgres://siak_app:siak_app_dev@ias-db:5432/siak?sslmode=disable
+      DATABASE_OWNER_URL: postgres://siak:siak_dev@ias-db:5432/siak?sslmode=disable
+      REDIS_URL: redis://redis:6379/1
+      SECRET_KEY: ${IAS_SECRET_KEY:?jalankan dulu env.mjs, lihat README.md}
+      WEB_BASE_URL: http://ias.localhost:8090
+      TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
+      SMTP_ADDR: mailpit:1025
+      PAYMENT_PROVIDER: "off"
+      FX_PROVIDER: "off"
+      SSO_PROVIDER: hr
+      SSO_ISSUER: http://hr.localhost:8090/api/oidc
+      SSO_CLIENT_ID: ias
+      SSO_CLIENT_SECRET: ${IAS_SSO_CLIENT_SECRET}
+      SSO_REDIRECT_URI: http://ias.localhost:8090/auth/eraya/callback
+    depends_on: { ias-db: { condition: service_healthy }, redis: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/readyz"], interval: 3s, retries: 40 }
+  ias-web:
+    build: { context: "${IAS_SOURCE:-../../../../eraya_accounting/source}", dockerfile: deploy/staging/Dockerfile.web }
+  gateway:
+    image: caddy:2-alpine
+    ports: ["127.0.0.1:8090:8090"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    depends_on: { hr-api: { condition: service_healthy }, ias-api: { condition: service_healthy } }
+    networks:
+      default: { aliases: [hr.localhost, ias.localhost] }   # alamat yang sama dipakai browser dan antar-wadah (issuer login)
+volumes:
+  hr-db:
+  ias-db:

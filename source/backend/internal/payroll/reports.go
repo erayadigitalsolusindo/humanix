@@ -106,7 +106,7 @@ type ReportPPhRow struct {
 	EmployeeName   string    `json:"employee_name"`
 	NPWP           string    `json:"npwp,omitempty"`
 	PTKPStatus     string    `json:"ptkp_status"`
-	Gross          int64     `json:"gross"`
+	Gross          int64     `json:"gross"` // bruto kena pajak (tanpa komponen tidak kena pajak)
 	PPh            int64     `json:"pph"`
 	Net            int64     `json:"net"`
 	TaxType        string    `json:"tax_type"` // pph21 | pph26 (baris terpisah bila status pajak berubah di tahun berjalan)
@@ -127,7 +127,7 @@ func (s *Service) ReportPPh21(ctx context.Context, companyID uuid.UUID, year str
 	out := []ReportPPhRow{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT i.employee_id, COALESCE(MAX(e.name), MAX(i.employee_name)), COALESCE(MAX(e.npwp),''),
-			COALESCE(MAX(i.ptkp_status),''), COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0),
+			COALESCE(MAX(i.ptkp_status),''), COALESCE(SUM(i.earnings_total - i.nontaxable_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.net_pay),0),
 			i.tax_type, COALESCE(SUM(i.pph_dtp),0),
 			COALESCE(MAX(wb.name), MAX(wd.name), MAX(c.name), ''), COALESCE(MAX(wb.npwp), MAX(wd.npwp), MAX(COALESCE(c.npwp,'')), '')
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id`+reportWithholderJoins+`
@@ -165,7 +165,7 @@ func (s *Service) ReportPPh21ByWithholder(ctx context.Context, companyID uuid.UU
 	out := []ReportWithholderRow{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT COALESCE(wb.name, wd.name, c.name, ''), COALESCE(wb.npwp, wd.npwp, COALESCE(c.npwp,'')), i.tax_type,
-			count(DISTINCT i.employee_id), COALESCE(SUM(i.earnings_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pph_dtp),0), COALESCE(SUM(i.net_pay),0)
+			count(DISTINCT i.employee_id), COALESCE(SUM(i.earnings_total - i.nontaxable_total),0), COALESCE(SUM(i.pph21),0), COALESCE(SUM(i.pph_dtp),0), COALESCE(SUM(i.net_pay),0)
 			FROM payroll_items i JOIN payroll_runs r ON r.id=i.run_id`+reportWithholderJoins+`
 			WHERE i.company_id=$1 AND r.status='finalized' AND substr(r.period,1,4)=$2
 			GROUP BY 1, 2, 3 ORDER BY 1, 3`, companyID, year)

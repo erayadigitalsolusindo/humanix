@@ -1,3 +1,5 @@
+import { api } from '#lib/api';
+
 // Label dan format data karyawan yang dipakai daftar & detail karyawan.
 export const employmentLabels: Record<string, string> = { permanent: 'Tetap', contract: 'Kontrak', intern: 'Magang', daily: 'Harian' };
 
@@ -13,4 +15,16 @@ export function tenure(join: string, until = new Date()): string {
   if (!(months >= 0)) return 'Belum mulai';
   if (months === 0) return '< 1 bl';
   return [months >= 12 && `${Math.floor(months / 12)} th`, months % 12 > 0 && `${months % 12} bl`].filter(Boolean).join(' ');
+}
+
+export type EmployeeOption = { id: string; name: string; employee_no: string };
+
+/** Semua karyawan aktif untuk pemilih; API membatasi 200 per halaman. */
+export async function activeEmployees(): Promise<EmployeeOption[]> {
+  const out: EmployeeOption[] = [];
+  for (let page = 1; ; page++) {
+    const r = await api<{ items: EmployeeOption[] }>(`/api/v1/employees?status=active&limit=200&page=${page}`);
+    out.push(...r.items);
+    if (r.items.length < 200) return out;
+  }
 }

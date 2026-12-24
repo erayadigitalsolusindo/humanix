@@ -181,3 +181,28 @@ func TestHonorariumTax(t *testing.T) {
 		t.Fatalf("lintas lapisan: %d", tax)
 	}
 }
+
+// Komponen tanpa centang "Kena pajak" tetap dibayar tetapi tidak masuk bruto PPh (TER, Desember, PPh 26).
+func TestCalcMonthlyNonTaxable(t *testing.T) {
+	in := MonthlyInput{Period: "2026-11", BaseSalary: 10_000_000, PTKP: "TK/0", Earnings: []CalcEarning{
+		{Code: "GP", Name: "Gaji Pokok", Amount: 10_000_000},
+		{Code: "TR", Name: "Transport", Amount: 2_000_000, NonTaxable: true},
+	}}
+	for name, set := range map[string]func(*MonthlyInput){
+		"ter":      func(*MonthlyInput) {},
+		"desember": func(m *MonthlyInput) { m.Period, m.YTDGross = "2026-12", 110_000_000 },
+		"pph26":    func(m *MonthlyInput) { m.NonResident, m.PPh26Rate = true, 20 },
+	} {
+		with := in
+		set(&with)
+		without := with
+		without.Earnings = in.Earnings[:1]
+		a, b := CalcMonthly(with), CalcMonthly(without)
+		if a.PPh21 != b.PPh21 || b.PPh21 <= 0 {
+			t.Errorf("%s: pph = %d, tanpa komponen = %d", name, a.PPh21, b.PPh21)
+		}
+		if a.NonTaxable != 2_000_000 || a.EarningsTotal != 12_000_000 || a.NetPay != b.NetPay+2_000_000 {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+}
