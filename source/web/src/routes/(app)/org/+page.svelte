@@ -5,6 +5,7 @@
   import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import { fmtDate } from '#lib/employee';
+  import LocationMap from '#lib/LocationMap.svelte';
   import OrgChart from '#lib/OrgChart.svelte';
   import TeamsPanel from '#lib/TeamsPanel.svelte';
 
@@ -410,7 +411,7 @@
 {#if chart}<OrgChart {departments} {positions} onclose={() => (chart = false)} />{/if}
 
 {#if editing !== null}
-  <dialog {@attach modal} aria-labelledby="org-form" class="m-auto w-[min(94vw,32rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => (editing = null)}>
+  <dialog {@attach modal} aria-labelledby="org-form" class="m-auto {tab === 'locations' ? 'w-[min(94vw,44rem)]' : 'w-[min(94vw,32rem)]'} rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => (editing = null)}>
     <form class="space-y-4 p-5" onsubmit={(e) => { e.preventDefault(); save(); }}>
       <h2 id="org-form" class="font-semibold">{editing ? 'Ubah' : 'Tambah'} {cur.noun}</h2>
       {#if formError}<p class="rounded-xl border border-danger/40 bg-danger-soft px-4 py-2 text-sm text-danger" role="alert">{formError}</p>{/if}
@@ -443,6 +444,7 @@
           <div><label class="label" for="o-rad">Radius (meter)</label><input class="input" id="o-rad" type="number" min="1" bind:value={f.radius_m} /></div>
           <div><label class="label" for="o-lat">Latitude</label><input class="input" id="o-lat" type="number" step="any" placeholder="-7.0051" required bind:value={f.latitude} /></div>
           <div><label class="label" for="o-lng">Longitude</label><input class="input" id="o-lng" type="number" step="any" placeholder="110.4381" required bind:value={f.longitude} /></div>
+          <div class="sm:col-span-2"><LocationMap bind:lat={f.latitude} bind:lng={f.longitude} radius={f.radius_m} /></div>
         {/if}
       </div>
       {#if editing && tab !== 'holidays'}

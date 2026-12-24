@@ -16,6 +16,7 @@
     "@sveltejs/ts-content-mapper": "^0.2.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/leaflet": "^1.9.23",
     "@types/three": "0.187.0",
     "svelte": "^5.62.0",
     "svelte-check": "^4.8.1",
@@ -27,6 +28,7 @@
     "#lib/*": "./src/lib/*"
   },
   "dependencies": {
+    "leaflet": "1.9.4",
     "three": "0.187.0"
   }
 }
