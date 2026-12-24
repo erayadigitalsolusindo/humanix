@@ -39,6 +39,9 @@ func (h *Handler) Routes(r chi.Router) {
 			r.Get("/me", h.me)
 			r.Put("/profile", h.updateProfile)
 			r.Put("/password", h.changePassword)
+			r.Put("/pin", h.setPIN)
+			r.Post("/pin/verify", h.verifyPIN)
+			r.Put("/idle", h.setIdle)
 			r.Post("/email-change", h.requestEmailChange)
 			r.Post("/email-change/confirm", h.confirmEmailChange)
 			r.Post("/switch-company", h.switchCompany)
@@ -308,12 +311,15 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	var in refreshInput
+	var in struct {
+		refreshInput
+		Idle bool `json:"idle"`
+	}
 	if err := httpx.Decode(r, &in); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
-	if err := h.svc.Logout(r.Context(), in.RefreshToken); err != nil {
+	if err := h.svc.Logout(r.Context(), in.RefreshToken, in.Idle); err != nil {
 		slog.Error("logout", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
@@ -465,6 +471,12 @@ func writeProfileErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusFailedDependency, "HR-AUTH-014", "Gagal mengirim email verifikasi. Coba lagi nanti.", nil)
 	case errors.Is(err, ErrBadCredentials):
 		httpx.Error(w, http.StatusNotFound, "HR-AUTH-006", "Akun tidak ditemukan.", nil)
+	case errors.Is(err, ErrPINInvalid): // bukan 401: web menganggap 401 sebagai sesi habis
+		httpx.Error(w, http.StatusBadRequest, "HR-AUTH-030", "PIN salah.", nil)
+	case errors.Is(err, ErrPINNotSet):
+		httpx.Error(w, http.StatusConflict, "HR-AUTH-031", "PIN belum dibuat.", nil)
+	case errors.Is(err, ErrPINLocked):
+		httpx.Error(w, http.StatusTooManyRequests, "HR-AUTH-032", "Terlalu banyak PIN salah. Coba lagi 15 menit lagi, atau keluar lalu masuk dengan kata sandi.", nil)
 	default:
 		slog.Error("profile", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)

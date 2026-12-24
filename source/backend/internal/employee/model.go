@@ -97,6 +97,12 @@ type TaxInput struct {
 	PPh21DTP     bool    `json:"pph21_dtp"`
 }
 
+// ContactInput: data yang boleh diubah karyawan sendiri. Email tidak termasuk karena dipakai menautkan akun login.
+type ContactInput struct {
+	Phone   string `json:"phone"`
+	Address string `json:"address"`
+}
+
 type BankInput struct {
 	BankName        string `json:"bank_name"`
 	BankAccountNo   string `json:"bank_account_no"`

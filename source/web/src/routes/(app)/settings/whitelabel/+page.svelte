@@ -86,7 +86,7 @@
 {/snippet}
 
 <h1 class="text-2xl font-semibold">Whitelabel</h1>
-<p class="mt-1 text-sm text-muted">Nama, logo, warna, dan halaman login untuk seluruh instalasi. Isian yang kosong memakai tampilan bawaan.</p>
+<p class="mt-1 text-sm text-muted">Nama, logo, warna, dan halaman login untuk seluruh instalasi. Isian yang kosong memakai tampilan bawaan, kecuali nama aplikasi yang tidak ditampilkan.</p>
 
 {#if status}
   {#if auth.iasOn}<p class="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" role="status">
@@ -99,7 +99,7 @@
       <div class="space-y-4">
         <section class="card card-pad space-y-5">
           <h2 class="card-title">Identitas</h2>
-          <div><label class="label" for="wl-name">Nama aplikasi</label><input class="input" id="wl-name" maxlength="40" bind:value={f.name} /><p class="mt-1 text-xs text-muted">Misalnya nama perusahaan Anda. Dipakai di header, judul tab, halaman login, dan email.</p></div>
+          <div><label class="label" for="wl-name">Nama aplikasi</label><textarea class="input" id="wl-name" maxlength="40" rows="2" bind:value={f.name}></textarea><p class="mt-1 text-xs text-muted">Tekan Enter untuk baris kedua. Kosongkan bila cukup logo saja; di email dan aplikasi autentikator tertulis "HR".</p></div>
           {@render image('logo')}
           {@render image('favicon')}
         </section>

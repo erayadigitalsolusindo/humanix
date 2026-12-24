@@ -534,10 +534,10 @@ func TestSyncDB(t *testing.T) {
 
 	t.Run("logout", func(t *testing.T) {
 		biasa := login("user") // tidak pernah membuka IAS
-		must(authSvc.Logout(ctx, biasa.RefreshToken))
+		must(authSvc.Logout(ctx, biasa.RefreshToken, false))
 		p := login("user")
 		sid := mark(p)
-		must(authSvc.Logout(ctx, p.RefreshToken))
+		must(authSvc.Logout(ctx, p.RefreshToken, false))
 		wait("logout", "LOGOUT "+sid.String())
 		time.Sleep(50 * time.Millisecond)
 		if m, _ := state(sid); m {
@@ -550,7 +550,7 @@ func TestSyncDB(t *testing.T) {
 		fake.set("503 server_error")
 		p = login("user")
 		sid = mark(p)
-		must(authSvc.Logout(ctx, p.RefreshToken)) // HR tetap keluar
+		must(authSvc.Logout(ctx, p.RefreshToken, false)) // HR tetap keluar
 		if _, err := authSvc.Refresh(ctx, p.RefreshToken); err == nil {
 			t.Fatal("sesi HR masih hidup")
 		}

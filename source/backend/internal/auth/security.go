@@ -118,12 +118,17 @@ type SecurityStatus struct {
 	EmailVerified bool `json:"email_verified"`
 	MFAEnabled    bool `json:"mfa_enabled"`
 	HasPassword   bool `json:"has_password"`
+	// Kunci layar dan batas tidak aktif web (lihat pin.go).
+	HasPIN      bool   `json:"has_pin"`
+	IdleAction  string `json:"idle_action"` // lock atau logout
+	IdleMinutes int    `json:"idle_minutes"`
 }
 
 func (s *Service) Security(ctx context.Context, accountID uuid.UUID) (SecurityStatus, error) {
 	var st SecurityStatus
-	err := s.pool.QueryRow(ctx, `SELECT email_verified_at IS NOT NULL, totp_enabled_at IS NOT NULL, password_hash IS NOT NULL FROM accounts WHERE id=$1`, accountID).
-		Scan(&st.EmailVerified, &st.MFAEnabled, &st.HasPassword)
+	err := s.pool.QueryRow(ctx, `SELECT email_verified_at IS NOT NULL, totp_enabled_at IS NOT NULL, password_hash IS NOT NULL, pin_hash IS NOT NULL, idle_action, idle_minutes
+		FROM accounts WHERE id=$1`, accountID).
+		Scan(&st.EmailVerified, &st.MFAEnabled, &st.HasPassword, &st.HasPIN, &st.IdleAction, &st.IdleMinutes)
 	return st, err
 }
 

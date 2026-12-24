@@ -98,7 +98,7 @@ type Float = [string, number, number, number, number, number];
     return () => cancelAnimationFrame(frame);
   });
   const input = 'h-12 w-full rounded-lg bg-sunken-bordered ps-10 text-[13px] outline-none transition focus:ring-2 focus:ring-primary-400/40';
-  const org = $derived(brand.name || 'Rumah sakit kami');
+  const org = $derived(appName() || 'Rumah sakit kami');
   const initials = $derived(org.split(' ').slice(0, 2).map((w) => w[0].toUpperCase()).join(''));
   // Foto latar ditutup warna panel supaya tulisan putih tetap terbaca.
   const photo = $derived(brand.login_bg && `linear-gradient(color-mix(in srgb, var(--base) 60%, transparent), color-mix(in srgb, var(--base) 85%, transparent)), url("${brand.login_bg}") center / cover`);
@@ -106,12 +106,12 @@ type Float = [string, number, number, number, number, number];
   const trend = 'M0 58C40 54 60 60 95 46S150 50 185 36S240 44 275 26S335 30 400 8';
 </script>
 
-<svelte:head><title>{appName()}</title></svelte:head>
+<svelte:head><title>{appName() || 'Masuk'}</title></svelte:head>
 
 <div class="fixed right-4 top-4 z-20"><ThemeButton /></div>
 <div class="grid min-h-dvh lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
 	<!-- Kiri: panel merek -->
-	<section class="brand {hospital ? 'hospital justify-between' : 'justify-center'} relative hidden flex-col gap-8 overflow-hidden px-12 py-10 text-[#fff]/80 lg:flex" aria-label="Tentang {appName()}" style:background={photo || undefined}>
+	<section class="brand {hospital ? 'hospital justify-between' : 'justify-center'} relative hidden flex-col gap-8 overflow-hidden px-12 py-10 text-[#fff]/80 lg:flex" aria-label="Tentang aplikasi" style:background={photo || undefined}>
 		<div class="dots absolute inset-0" aria-hidden="true"></div>
 		<div class="blob -left-24 -top-24 size-96 bg-[color-mix(in_srgb,var(--main)_40%,transparent)]" aria-hidden="true"></div>
 		<div class="blob -bottom-24 -right-24 size-96 bg-[color-mix(in_srgb,var(--lite)_25%,transparent)]" style="animation-delay:-6s" aria-hidden="true"></div>
@@ -121,7 +121,7 @@ type Float = [string, number, number, number, number, number];
 
 		<div class="rise relative" style="animation-delay:.2s">
 			<h2 class="mb-3 text-[clamp(1.7rem,2.8vw,2.6rem)] font-extrabold leading-[1.15] text-[#fff]">{brand.headline || (hospital ? 'Kesembuhan Anda, Harapan Kami' : 'Kelola karyawan, kehadiran, dan gaji dalam satu tempat.')}</h2>
-			<p class="mb-7 text-[15px]">{brand.tagline || (hospital ? 'Pendaftaran, rekam medis, farmasi, dan billing, bersama dalam satu layar kerja.' : 'Presensi wajah berjalan di perangkat karyawan, dan datanya tetap di kendali perusahaan Anda.')}</p>
+			<p class="mb-7 text-[15px]">{brand.tagline || (hospital ? 'Pelayanan pasien, kepegawaian, dan keuangan rumah sakit, terhubung dalam satu sistem kerja.' : 'Presensi wajah berjalan di perangkat karyawan, dan datanya tetap di kendali perusahaan Anda.')}</p>
 			<div class="rounded-lg border border-[#fff]/10 bg-[#fff]/[0.06] px-5 py-4">
 				<div class="flex items-center gap-2 text-[13px] font-semibold text-[#fff]"><span class="dot"></span>{hospital ? 'Rumah sakit saat ini' : 'HRIS · Absensi · Penggajian'}</div>
 				<svg class="my-2.5 block h-[70px] w-full" viewBox="0 0 400 70" preserveAspectRatio="none" fill="none" stroke="var(--lite)" stroke-width="2" stroke-linejoin="round" aria-hidden="true">{#if hospital}<path d={ecg} stroke-opacity="0.25" /><path class="run" d={ecg} />{:else}<path d={trend} stroke-opacity="0.3" /><path class="run" d={trend} />{/if}</svg>
@@ -145,7 +145,7 @@ type Float = [string, number, number, number, number, number];
 		<div class="blob -right-20 -top-20 size-72 bg-primary-400/15" aria-hidden="true"></div>
 		<div class="blob -bottom-24 -left-24 size-80 bg-primary-400/20" style="animation-delay:-7s" aria-hidden="true"></div>
 		<div class="rise relative w-full max-w-[400px]">
-			<h1 class="text-center text-[26px] font-bold text-slate-900">{appName()}</h1>
+			<h1 class={brand.name ? 'whitespace-pre-line text-center text-[26px] font-bold leading-tight text-slate-900' : 'sr-only'}>{brand.name || 'Masuk'}</h1>
 			<img src={logo()} alt="" class="logo mx-auto my-4 h-20 w-64 object-contain" />
 			<p class="text-center text-sm text-slate-500">{showSso ? 'Gunakan akun HR atau Eraya SSO.' : 'Gunakan akun HR Anda.'}</p>
 

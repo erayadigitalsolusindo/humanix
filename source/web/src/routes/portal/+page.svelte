@@ -6,6 +6,7 @@
   import { auth, companyLabel } from '#lib/auth.svelte';
   import { appName, logo } from '#lib/brand.svelte.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
+  import BrandName from '#lib/BrandName.svelte';
   import ThemeButton from '#lib/ThemeButton.svelte';
 
   // Pemilih aplikasi, di luar kerangka jendela (app). Kartu mengikuti akses akun di perusahaan aktif.
@@ -37,7 +38,7 @@
   }
 </script>
 
-<svelte:head><title>Portal · {appName()}</title></svelte:head>
+<svelte:head><title>{['Portal', appName()].filter(Boolean).join(' · ')}</title></svelte:head>
 
 {#snippet body(icon: string, name: string, desc: string)}
   <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary-800 text-xl text-white"><i class="icon-{icon}" aria-hidden="true"></i></span>
@@ -46,7 +47,7 @@
 
 {#if ready && auth.me}
   <header class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
-    <span class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">{appName()}</span></span>
+    <span class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><BrandName /></span>
     {#if auth.companies.length > 1}
       <select class="input w-56 max-w-full" aria-label="Perusahaan aktif" value={auth.me.company_id} onchange={changeCompany}>
         {#each auth.companies as c (c.id)}<option value={c.id}>{companyLabel(c)}</option>{/each}

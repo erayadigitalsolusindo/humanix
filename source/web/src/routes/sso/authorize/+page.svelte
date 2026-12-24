@@ -3,7 +3,9 @@
   import { goto } from '$app/navigation';
   import { ApiError, api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import { idleLeft } from '#lib/idle.ts';
   import { appName, logo } from '#lib/brand.svelte.ts';
+  import BrandName from '#lib/BrandName.svelte';
   import ThemeButton from '#lib/ThemeButton.svelte';
   import { clearTokens } from '#lib/tokens';
 
@@ -19,6 +21,9 @@
   onMount(async () => {
     await auth.init();
     if (!auth.me) return toLogin();
+    // Kunci layar HR tidak boleh dilewati dengan membuka IAS: tunggu PIN (SessionGuard menampilkan layarnya).
+    while (auth.me && (auth.locked || !idleLeft())) await new Promise((r) => setTimeout(r, 200));
+    if (!auth.me) return; // keluar dari layar kunci
     const q = new URLSearchParams(location.search);
     try {
       const body = JSON.stringify(Object.fromEntries(PARAMS.map((k) => [k, q.get(k) ?? ''])));
@@ -47,10 +52,10 @@
   }
 </script>
 
-<svelte:head><title>Masuk ke IAS · {appName()}</title></svelte:head>
+<svelte:head><title>{['Masuk ke IAS', appName()].filter(Boolean).join(' · ')}</title></svelte:head>
 
 <header class="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
-  <span class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">{appName()}</span></span>
+  <span class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><BrandName /></span>
   <ThemeButton />
 </header>
 <main class="grid place-items-center p-6 pt-16">

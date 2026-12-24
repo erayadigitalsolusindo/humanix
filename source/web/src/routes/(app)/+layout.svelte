@@ -6,9 +6,12 @@
   import { ApiError, api } from '#lib/api';
   import { auth, companyLabel } from '#lib/auth.svelte';
   import { ask, notify } from '#lib/alerts.svelte.ts';
+  import Avatar from '#lib/Avatar.svelte';
+  import BrandName from '#lib/BrandName.svelte';
   import { appName, brand, logo } from '#lib/brand.svelte.ts';
   import EmptyBg from '#lib/EmptyBg.svelte';
   import { enterFull } from '#lib/fullscreen.ts';
+  import { mmss } from '#lib/idle.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { menu } from '#lib/menu.ts';
   import { theme, toggleTheme } from '#lib/theme.svelte.ts';
@@ -19,7 +22,7 @@
   // Kerangka sama dengan IAS: tiap menu dibuka sebagai jendela (iframe halaman yang sama) + tab di bawah.
   let { children } = $props();
 
-  type HostWindow = Window & { __hrEsc?: () => void; __hrMe?: () => void };
+  type HostWindow = Window & { __hrEsc?: () => void; __hrMe?: () => void; __hrLock?: () => void; __hrPath?: (win: string | undefined, path: string) => void; __hrGoto?: (href: string) => void };
   let ready = $state(false);
   let unread = $state(0);
 
@@ -84,6 +87,10 @@
     } else if (src) w.src = src;
     focusWin(w);
   }
+  // Jendela yang sedang membuka halaman turunan (mis. detail karyawan) mendapat tombol kembali di bilah judulnya.
+  const paths = $state<Record<string, string>>({});
+  if (embedded) $effect(() => (window.parent as HostWindow).__hrPath?.((window.frameElement as HTMLElement | null)?.dataset.win, page.url.pathname));
+  const goBack = (e: MouseEvent, w: Win) => ((e.currentTarget as Element).closest('section')?.querySelector('iframe')?.contentWindow as HostWindow | null)?.__hrGoto?.(w.href);
   function closeWin(id: number) {
     wins = wins.filter((w) => w.id !== id);
     if (activeId === id) focusFront();
@@ -163,6 +170,20 @@
     else if (menuOpen) menuOpen = false;
     else if (document.fullscreenElement) exitFull();
   }
+  // Kunci layar Ctrl+Alt+L; jendela (iframe) meneruskannya ke induk.
+  function lockScreen() {
+    if (!ready) return;
+    if (!auth.me?.security.has_pin) return notify('warning', 'Buat PIN dulu di Profil sebelum mengunci layar.', { label: 'Buat PIN', run: () => openWin(PROFILE) }, 8000);
+    menuOpen = layoutOpen = meOpen = false;
+    tabMenu = null;
+    auth.lock('1');
+  }
+  function onLockKey(e: KeyboardEvent) {
+    if (!e.ctrlKey || !e.altKey || e.code !== 'KeyL') return;
+    e.preventDefault();
+    if (embedded) (window.parent as HostWindow).__hrLock?.();
+    else lockScreen();
+  }
   // Fokus pindah ke jendela (iframe) atau aplikasi lain: latar 3D berhenti supaya ketikan tidak tersendat.
   let away = $state(false);
   const hhmm = $derived(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':'));
@@ -183,13 +204,18 @@
 
   onMount(() => {
     document.addEventListener('keydown', onEsc);
+    document.addEventListener('keydown', onLockKey);
+    const offKeys = () => { document.removeEventListener('keydown', onEsc); document.removeEventListener('keydown', onLockKey); };
     if (embedded) {
+      (window as HostWindow).__hrGoto = (href) => goto(href);
       start();
-      return () => document.removeEventListener('keydown', onEsc);
+      return offKeys;
     }
     const host = window as HostWindow;
     host.__hrEsc = () => { if (document.fullscreenElement) exitFull(); };
-    host.__hrMe = () => { auth.load().catch(() => undefined); }; // dipanggil jendela profil setelah nama/email berubah
+    host.__hrLock = lockScreen;
+    host.__hrPath = (win, path) => { if (win) paths[win] = path; };
+    host.__hrMe = () => { auth.load().catch(() => undefined); auth.loadEmployee().catch(() => undefined); }; // dipanggil jendela profil setelah nama, email, atau foto berubah
     const clock = setInterval(() => (now = new Date()), 15_000);
     const bell = setInterval(() => { if (ready) loadUnread(); }, 60_000);
     const fs = () => {
@@ -204,7 +230,7 @@
     window.addEventListener('online', on);
     start();
     return () => {
-      document.removeEventListener('keydown', onEsc);
+      offKeys();
       document.removeEventListener('fullscreenchange', fs);
       window.removeEventListener('offline', off);
       window.removeEventListener('online', on);
@@ -227,6 +253,7 @@
       if (item) openWin(item, pathname + search);
       if (pathname !== '/') await goto('/', { replaceState: true });
       loadUnread();
+      auth.loadEmployee().catch(() => undefined); // foto di bilah atas; gagal = inisial
     }
     ready = true;
   }
@@ -250,7 +277,6 @@
     await goto('/login', { replaceState: true });
   }
 
-  const initials = $derived((auth.me?.account.name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''));
   const title = $derived([wins.find((x) => x.id === activeId && !x.min)?.label, appName()].filter(Boolean).join(' · '));
 </script>
 
@@ -272,7 +298,7 @@
 {:else if ready && auth.me}
   <div class="flex h-screen flex-col bg-primary-50">
     <header class="relative z-30 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5 lg:gap-4 lg:px-4">
-      <a href="/" aria-label={appName()} class="flex shrink-0 items-center gap-2"><img src={logo()} alt="" class="logo h-10 w-auto max-w-20 object-contain lg:max-w-40" /><span class="hidden max-w-36 truncate text-[17px] font-bold text-primary-900 lg:inline xl:max-w-60">{appName()}</span></a>
+      <a href="/" aria-label={appName() || 'Beranda'} class="flex shrink-0 items-center gap-2"><img src={logo()} alt="" class="logo h-10 w-auto max-w-20 object-contain lg:max-w-40" /><BrandName class="hidden max-w-36 text-[15px] lg:line-clamp-2 xl:max-w-60" /></a>
       <div class="flex min-w-0 max-w-sm flex-1 items-center gap-2 lg:max-w-none lg:flex-initial lg:rounded-xl lg:border lg:border-slate-200 lg:bg-slate-50 lg:py-1 lg:pl-2 lg:pr-1.5">
         <span class="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-800 text-base text-white lg:flex"><i class="icon-building-2"></i></span>
         <select class="h-10 w-full min-w-0 truncate lg:h-8 lg:w-48 border border-slate-200 pl-2 text-sm font-semibold text-slate-800" aria-label="Perusahaan aktif" value={auth.me.company_id} onchange={changeCompany}>
@@ -291,7 +317,7 @@
         {#if meOpen}<div class="fixed inset-0" aria-hidden="true" onpointerdown={() => (meOpen = false)}></div>{/if}
         <details class="relative" bind:open={meOpen}>
           <summary aria-label={auth.me.account.name} class="flex cursor-pointer list-none items-center gap-2 rounded-full hover:opacity-90 lg:bg-slate-100 lg:py-1 lg:pl-1 lg:pr-3">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-800 text-sm font-bold text-[#fff]" aria-hidden="true">{initials}</span>
+            <Avatar class="h-10 w-10 text-sm" />
             <span class="hidden max-w-48 text-left leading-tight lg:block"><span class="block truncate text-sm font-semibold">{auth.me.account.name}</span><span class="block truncate text-xs capitalize text-slate-500">{auth.me.role_label}</span></span>
             <i class="icon-chevron-down hidden text-slate-500 lg:inline"></i>
           </summary>
@@ -305,6 +331,7 @@
               <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={() => { meOpen = false; toggleFull(); }}><i class="{full ? 'icon-minimize' : 'icon-maximize'} text-base text-primary-900"></i>Layar penuh</button>
             </div>
             <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={() => openWin(PROFILE)}><i class="icon-circle-user text-base text-primary-900"></i>Profil Saya</button>
+            <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={lockScreen}><i class="icon-lock text-base text-primary-900"></i><span class="flex-1">Kunci layar</span><kbd class="text-[10px] text-slate-400">Ctrl+Alt+L</kbd></button>
             {#if brand.whatsapp}<a href="https://wa.me/{brand.whatsapp}" target="_blank" rel="noopener" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-primary-50"><i class="icon-message-circle text-base text-primary-900"></i>Bantuan WhatsApp</a>{/if}
             {#if brand.email}<a href="mailto:{brand.email}" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-primary-50"><i class="icon-mail text-base text-primary-900"></i>Bantuan email</a>{/if}
             <button class="mt-1 flex w-full items-center gap-2.5 border-t border-slate-200 px-3 pb-1.5 pt-2.5 text-left text-red-600 hover:opacity-80" onclick={logout}><i class="icon-log-out text-base"></i>Keluar</button>
@@ -323,6 +350,7 @@
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 {mode === 'free' && !w.max ? 'cursor-move touch-none select-none' : ''}" onpointerdown={(e) => drag(e, w)} ondblclick={(e) => { if (mode === 'free' && !(e.target as Element).closest('button')) w.max = !w.max; }}>
               <span class="flex h-6 w-6 items-center justify-center rounded-md bg-primary-800 text-sm text-white"><i class="icon-{w.icon}"></i></span>
+              {#if (paths[w.id] ?? w.href) !== w.href}<button class="flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 text-sm text-primary-900 hover:bg-primary-50" title="Kembali ke {w.label}" aria-label="Kembali ke {w.label}" onclick={(e) => goBack(e, w)}><i class="icon-arrow-left"></i></button>{/if}
               <span class="flex-1 truncate text-sm font-semibold {w.id === activeId ? '' : 'opacity-50'}">{w.label}</span>
               <button class="rounded px-1 {w.pin ? 'bg-primary-100 text-primary-800' : 'text-slate-500 hover:text-slate-900'}" title={w.pin ? 'Lepas sematan' : 'Sematkan jendela'} aria-label="Sematkan jendela" aria-pressed={w.pin} onclick={() => (w.pin = !w.pin)}><i class="icon-pin"></i></button>
               <button class="px-1 text-slate-500 hover:text-slate-900" title="Muat ulang jendela" aria-label="Muat ulang jendela" onclick={(e) => e.currentTarget.closest('section')?.querySelector('iframe')?.contentWindow?.location.reload()}><i class="icon-refresh-cw"></i></button>
@@ -393,6 +421,7 @@
           </ul>
         {/if}
       </div>
+      <div role="timer" class="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-semibold tabular-nums {auth.left <= 60 ? 'border-red-200 bg-red-100 text-red-700' : 'border-slate-200 bg-white text-slate-600'}" title="Sisa waktu sebelum sesi habis karena tidak ada aktivitas" aria-label="Sisa waktu sebelum sesi habis karena tidak ada aktivitas: {mmss(auth.left)}"><i class="icon-timer" aria-hidden="true"></i>{mmss(auth.left)}</div>
       <div class="px-2 text-right text-xs leading-tight text-slate-600"><div class="text-sm font-semibold text-slate-800">{hhmm}</div><div>{tgl}</div></div>
     </footer>
   </div>

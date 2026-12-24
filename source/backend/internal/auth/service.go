@@ -255,13 +255,22 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (RefreshResu
 }
 
 // Logout mencabut sesi milik refresh token. Idempoten.
-func (s *Service) Logout(ctx context.Context, refreshToken string) error {
+// idle = keluar karena tidak ada aktivitas di HR: sesi yang sedang membuka IAS tidak dicabut (mencabutnya mengeluarkan
+// orang yang masih bekerja di IAS), hanya refresh token-nya yang dimatikan. Pencabutan lain tetap menjangkau IAS.
+func (s *Service) Logout(ctx context.Context, refreshToken string, idle bool) error {
 	if refreshToken == "" {
 		return nil
 	}
+	dead, err := crypto.RandomToken(32)
+	if err != nil {
+		return err
+	}
 	var accountID uuid.UUID
-	err := s.pool.QueryRow(ctx, `UPDATE auth_sessions SET revoked_at = now() WHERE refresh_hash = $1 AND revoked_at IS NULL RETURNING account_id`,
-		crypto.HashToken(refreshToken)).Scan(&accountID)
+	err = s.pool.QueryRow(ctx, `UPDATE auth_sessions SET
+			revoked_at = CASE WHEN $2 AND ias_company_id IS NOT NULL THEN NULL ELSE now() END,
+			refresh_hash = CASE WHEN $2 AND ias_company_id IS NOT NULL THEN $3 ELSE refresh_hash END
+		WHERE refresh_hash = $1 AND revoked_at IS NULL RETURNING account_id`,
+		crypto.HashToken(refreshToken), idle, crypto.HashToken(dead)).Scan(&accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

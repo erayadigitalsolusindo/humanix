@@ -22,11 +22,12 @@ import (
 	"eraya-hr/backend/internal/platform/validate"
 )
 
-const DefaultName = "Eraya HR"
+// DefaultName dipakai di teks yang tidak bisa tanpa nama (email, aplikasi autentikator) saat nama aplikasi dikosongkan.
+const DefaultName = "HR"
 
 // Text: isian yang sama bentuknya saat dibaca, disimpan, dan dikirim ke IAS. Kosong = tampilan bawaan.
 type Text struct {
-	Name       string `json:"name"`
+	Name       string `json:"name"`  // boleh dua baris; "" = tidak ditampilkan
 	Color      string `json:"color"` // #rrggbb
 	Headline   string `json:"headline"`
 	Tagline    string `json:"tagline"`
@@ -63,12 +64,23 @@ var (
 // Normalize merapikan isian dan memeriksanya. Aturannya sama dengan IAS supaya yang tersimpan di sini tidak ditolak di sana.
 func (in *Input) Normalize() validate.Errors {
 	e := validate.Errors{}
+	var lines []string
+	for l := range strings.SplitSeq(in.Name, "\n") {
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	in.Name = strings.Join(lines, "\n")
+	validate.MaxLen(e, "name", in.Name, 40)
+	if len(lines) > 2 || strings.ContainsFunc(strings.Join(lines, ""), unicode.IsControl) {
+		e.Add("name", "maksimal dua baris teks")
+	}
 	for _, f := range []struct {
 		key string
 		s   *string
 		max int
-	}{{"name", &in.Name, 40}, {"headline", &in.Headline, 100}, {"tagline", &in.Tagline, 300}, {"email", &in.Email, 254}, {"terms_url", &in.TermsURL, 300}, {"privacy_url", &in.PrivacyURL, 300}} {
-		*f.s = strings.Join(strings.Fields(*f.s), " ") // nama masuk ke subjek email: tidak boleh ada baris baru
+	}{{"headline", &in.Headline, 100}, {"tagline", &in.Tagline, 300}, {"email", &in.Email, 254}, {"terms_url", &in.TermsURL, 300}, {"privacy_url", &in.PrivacyURL, 300}} {
+		*f.s = strings.Join(strings.Fields(*f.s), " ")
 		validate.MaxLen(e, f.key, *f.s, f.max)
 		if strings.ContainsFunc(*f.s, unicode.IsControl) {
 			e.Add(f.key, "berisi karakter yang tidak didukung")
@@ -195,5 +207,5 @@ func Name(ctx context.Context, pool *pgxpool.Pool) string {
 	if n == "" {
 		return DefaultName
 	}
-	return n
+	return strings.ReplaceAll(n, "\n", " ") // masuk ke subjek email: tidak boleh ada baris baru
 }

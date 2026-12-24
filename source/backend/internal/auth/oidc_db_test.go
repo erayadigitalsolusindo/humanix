@@ -363,7 +363,7 @@ func TestOIDCFlowDB(t *testing.T) {
 			var status int
 			var wg sync.WaitGroup
 			wg.Go(func() { status, _ = exchange(h, code, nil) })
-			wg.Go(func() { _ = svc.Logout(ctx, p.RefreshToken) })
+			wg.Go(func() { _ = svc.Logout(ctx, p.RefreshToken, false) })
 			wg.Wait()
 			// id_token terbit = sesi tercabut itu wajib bertanda, agar IAS diberi tahu.
 			var marked bool

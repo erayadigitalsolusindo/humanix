@@ -140,13 +140,21 @@ func TestBrandDB(t *testing.T) {
 
 	// IAS belum dihubungkan: tersimpan dan menunggu.
 	has(call("utama", "PUT", "/api/v1/brand", full, 200), `"ias_available":false`, `"ias_sync_pending":true`)
-	has(call("", "GET", "/api/v1/brand", "", 200), `"RS Contoh"`, `"#0e7c86"`, `"login_style":"hospital"`, `"628123456789"`, `/api/v1/brand/logo?v=`)
+	has(call("", "GET", "/api/v1/brand", "", 200), `"RS\nContoh"`, `"#0e7c86"`, `"login_style":"hospital"`, `"628123456789"`, `/api/v1/brand/logo?v=`)
 	if call("", "GET", "/api/v1/brand/logo", "", 200) != pic.String() {
 		t.Fatal("logo berubah")
 	}
 	call("", "GET", "/api/v1/brand/favicon", "", 404)
 	if n := brand.Name(ctx, app); n != "RS Contoh" {
 		t.Fatalf("nama email: %q", n)
+	}
+
+	// Nama boleh dua baris; di email dan autentikator menjadi satu baris.
+	has(call("utama", "PUT", "/api/v1/brand", `{"name":"a\nb\nc"}`, 400), `"name"`)
+	call("utama", "PUT", "/api/v1/brand", `{"name":" RS  Contoh \n\n Semarang "}`, 200)
+	has(call("", "GET", "/api/v1/brand", "", 200), `"RS Contoh\nSemarang"`)
+	if n := brand.Name(ctx, app); n != "RS Contoh Semarang" {
+		t.Fatalf("nama dua baris: %q", n)
 	}
 
 	// IAS mati, lalu worker menyelesaikannya sekali; logo yang tidak dikirim ulang ikut terkirim, gambar kosong = hapus.

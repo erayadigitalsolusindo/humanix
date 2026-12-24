@@ -7,6 +7,7 @@
   import SelectSearch from '#lib/SelectSearch.svelte';
   import { applyCachedBrand, brand, loadBrand } from '#lib/brand.svelte.ts';
   import { startEnhance } from '#lib/enhance.ts';
+  import SessionGuard from '#lib/SessionGuard.svelte';
   import { initTheme } from '#lib/theme.svelte.ts';
   import { embedded } from '#lib/tokens';
 
@@ -34,7 +35,7 @@
   {@render children()}
 {:else}
   <div class="min-h-screen bg-slate-50 text-slate-800">
-    {#if branded}{@render children()}{/if}
+    {#if branded}<SessionGuard>{@render children()}</SessionGuard>{/if}
     <SelectSearch /><DatePicker /><Alerts />
   </div>
 {/if}

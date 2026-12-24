@@ -10,7 +10,8 @@ export type Brand = {
 export const brand = $state<Brand>({ name: '', color: '', headline: '', tagline: '', login_style: '', logo: '', favicon: '', login_bg: '', hide_sso: false, hide_docs: false, whatsapp: '', email: '', terms_url: '', privacy_url: '' });
 
 export const DEFAULT_LOGO = '/logo.svg';
-export const appName = () => brand.name || 'Eraya HR';
+/** Nama aplikasi satu baris untuk judul tab dan teks; '' bila dikosongkan di Whitelabel. Yang terlihat memakai BrandName.svelte (boleh dua baris). */
+export const appName = () => brand.name.replace(/\s+/g, ' ');
 export const logo = () => brand.logo || DEFAULT_LOGO;
 
 function apply(b: Brand) {

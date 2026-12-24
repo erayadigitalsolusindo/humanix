@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import BrandName from '#lib/BrandName.svelte';
   import ThemeButton from '#lib/ThemeButton.svelte';
   import { ApiError, api } from '#lib/api';
-  import { appName, logo } from '#lib/brand.svelte.ts';
+  import { logo } from '#lib/brand.svelte.ts';
 
   // Tautan verifikasi email (HR-ORG-02): token di fragmen URL agar tidak terkirim ke log server.
   let status = $state<'busy' | 'ok' | 'error'>('busy');
@@ -22,7 +23,7 @@
 </script>
 
 <header class="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
-  <a href="/login" class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">{appName()}</span></a>
+  <a href="/login" class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><BrandName /></a>
   <ThemeButton />
 </header>
 <main class="grid place-items-center p-6 pt-16">

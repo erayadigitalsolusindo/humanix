@@ -67,6 +67,7 @@ paths:
               required: [refresh_token]
               properties:
                 refresh_token: { type: string }
+                idle: { type: boolean, description: "true = keluar otomatis karena tidak ada aktivitas. Sesi yang sedang membuka IAS tidak dicabut (IAS punya batas waktunya sendiri), hanya refresh token-nya yang dimatikan." }
       responses:
         "200": { description: OK }
   /api/v1/auth/sso/start:
@@ -97,7 +98,7 @@ paths:
     get: { summary: "Cara masuk yang tersedia, tanpa login {eraya_sso}", responses: { "200": { description: OK } } }
   /api/v1/auth/me:
     get:
-      summary: "Profil akun, perusahaan aktif, peran (role = kunci, role_label = nama tampilan), izin, security {email_verified, mfa_enabled, has_password}, apps [hr|ias] di perusahaan aktif, ias_enabled (false = HR berjalan tanpa IAS; web menyembunyikan menu, kolom, dan akses IAS), ias_web_url (kosong bila tanpa akses ias atau IAS_WEB_URL belum diatur), ias_sso (true = server OIDC HR aktif; buka <ias_web_url>/auth/eraya/start), dan companies [{id, name}] yang bisa dibuka akun ini"
+      summary: "Profil akun, perusahaan aktif, peran (role = kunci, role_label = nama tampilan), izin, security {email_verified, mfa_enabled, has_password, has_pin, idle_action lock|logout, idle_minutes}, apps [hr|ias] di perusahaan aktif, ias_enabled (false = HR berjalan tanpa IAS; web menyembunyikan menu, kolom, dan akses IAS), ias_web_url (kosong bila tanpa akses ias atau IAS_WEB_URL belum diatur), ias_sso (true = server OIDC HR aktif; buka <ias_web_url>/auth/eraya/start), dan companies [{id, name}] yang bisa dibuka akun ini"
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Profil }
@@ -106,6 +107,12 @@ paths:
     put:
       summary: "Ubah nama akun sendiri {name}. Email diganti lewat /auth/email-change."
       security: [{ bearerAuth: [] }]
+  /api/v1/auth/pin:
+    put: { summary: "Buat atau ganti PIN kunci layar web {old, new}; new = 6 angka, old wajib bila PIN sudah ada (400 HR-AUTH-030). Percobaan dibatasi 10 per 15 menit bersama /pin/verify (429 HR-AUTH-032).", security: [{ bearerAuth: [] }], responses: { "200": { description: "{status: ok}" }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/auth/pin/verify:
+    post: { summary: "Buka kunci layar dengan {pin}. Salah 400 HR-AUTH-030, belum dibuat 409 HR-AUTH-031, terlalu banyak percobaan 429 HR-AUTH-032.", security: [{ bearerAuth: [] }], responses: { "200": { description: "{status: ok}" }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/auth/idle:
+    put: { summary: "Atur batas tidak aktif web akun sendiri {action lock|logout, minutes 5-480}. Ditegakkan di peramban. Nilai sekarang di GET /auth/me → security.", security: [{ bearerAuth: [] }], responses: { "200": { description: "{status: ok}" }, "400": { $ref: "#/components/responses/Error" } } }
   /api/v1/auth/email-change:
     post:
       summary: "Minta kode 6 digit ke email baru {email, current_password}. Kode berlaku 15 menit, kirim ulang min. 1 menit (HR-AUTH-012). Kata sandi salah HR-AUTH-007, email dipakai HR-AUTH-008, SMTP belum diatur HR-AUTH-009, gagal kirim HR-AUTH-014."
@@ -892,6 +899,8 @@ paths:
     get: { summary: "Data karyawan sendiri (baca saja), termasuk photo (data URL, kosong bila belum ada)", security: [{ bearerAuth: [] }], responses: { "200": { description: Employee + photo }, "404": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/photo:
     put: { summary: "Ganti foto profil sendiri {photo: data URL gambar, maks 700 KB; kosong = hapus}", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/contact:
+    put: { summary: "Ubah kontak sendiri {phone maks 30, address maks 500}; dipakai Profil Saya di web. Data karyawan lain hanya diubah HR.", security: [{ bearerAuth: [] }], responses: { "204": { description: Tersimpan }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/a1:
     get: { summary: "Daftar bukti potong 1721-A1 milik sendiri yang sudah bernomor", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{tax_year, number}]}" } } }
   /api/mobile/v1/me/a1/{year}/pdf:

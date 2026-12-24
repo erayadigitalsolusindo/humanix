@@ -839,6 +839,28 @@ func (s *Service) SetMyPhoto(ctx context.Context, companyID, accountID uuid.UUID
 	})
 }
 
+// SetMyContact mengubah telepon dan alamat karyawan milik akun.
+func (s *Service) SetMyContact(ctx context.Context, companyID, accountID uuid.UUID, in ContactInput) error {
+	in.Phone, in.Address = strings.TrimSpace(in.Phone), strings.TrimSpace(in.Address)
+	e := validate.Errors{}
+	validate.MaxLen(e, "phone", in.Phone, 30)
+	validate.MaxLen(e, "address", in.Address, 500)
+	if !e.OK() {
+		return &InputError{Fields: e}
+	}
+	ref, err := s.ResolveForAccount(ctx, companyID, accountID)
+	if err != nil {
+		return err
+	}
+	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE employees SET phone=NULLIF($3,''), address=NULLIF($4,''), updated_at=now() WHERE company_id=$1 AND id=$2`,
+			companyID, ref.ID, in.Phone, in.Address); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, companyID, &accountID, "employee.contact", "employee", ref.ID.String(), map[string]any{})
+	})
+}
+
 // GetRef dipakai modul lain untuk membaca data karyawan lewat service (bukan query langsung).
 func (s *Service) GetRef(ctx context.Context, companyID, id uuid.UUID) (EmployeeRef, error) {
 	var ref EmployeeRef

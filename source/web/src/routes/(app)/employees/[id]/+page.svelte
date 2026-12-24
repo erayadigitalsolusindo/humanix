@@ -378,8 +378,6 @@
   <button data-noicon class="tab {tab === key ? 'active' : ''}" onclick={() => (tab = key)}><i class="icon-{icon}" aria-hidden="true"></i>{label}{#if count}<span class="badge badge-neutral">{count}</span>{/if}</button>
 {/snippet}
 
-<a href="/employees" class="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:underline"><i class="icon-chevron-left" aria-hidden="true"></i>Karyawan</a>
-
 {#if loading}
   <p class="mt-6 text-sm text-muted">Memuat…</p>
 {:else if !canView}
@@ -387,7 +385,7 @@
 {:else}
   {#if error}<p class="mt-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">{error}</p>{/if}
   {#if emp}
-  <section class="card card-pad mt-2">
+  <section class="card card-pad">
     <div class="flex flex-wrap items-start gap-4">
       <span class="avatar !h-14 !w-14 !text-lg">{initials(emp.name)}</span>
       <div class="min-w-0 flex-1">

@@ -29,9 +29,10 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees", h.list)
-		// ESS: data karyawan sendiri (baca saja), cukup login
+		// ESS: data karyawan sendiri, cukup login. Yang bisa diubah sendiri hanya foto dan kontak.
 		r.Get("/api/mobile/v1/me/profile", h.myProfile)
 		r.Put("/api/mobile/v1/me/photo", h.setMyPhoto)
+		r.Put("/api/mobile/v1/me/contact", h.setMyContact)
 		r.With(auth.Require("employees", "create")).Post("/api/v1/employees", h.create)
 		r.With(auth.Require("employees", "create")).Post("/api/v1/employees/import", h.importCSV)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/export", h.export)
@@ -385,6 +386,20 @@ func (h *Handler) setMyPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.SetMyPhoto(r.Context(), p.CompanyID, p.AccountID, in.Photo); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) setMyContact(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	var in ContactInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	if err := h.svc.SetMyContact(r.Context(), p.CompanyID, p.AccountID, in); err != nil {
 		writeErr(w, err)
 		return
 	}
