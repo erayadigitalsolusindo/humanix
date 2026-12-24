@@ -80,6 +80,7 @@ func (h *Handler) Routes(r chi.Router) {
 		// Izin dicek di service: penyetuju tahap alur, atau attendance:approve bila tanpa alur.
 		r.Post("/api/v1/attendance-corrections/{id}/approve", h.reviewCorrection(true))
 		r.Post("/api/v1/attendance-corrections/{id}/reject", h.reviewCorrection(false))
+		h.remoteRoutes(r)
 		// Time tracker dasar
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/time-entries", h.listTimers)
 		r.With(auth.Require("attendance", "create")).Post("/api/v1/time-entries", h.startTimer)
@@ -131,6 +132,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-ATT-015", "Mulai sesi live tracking terlebih dahulu.", nil)
 	case errors.Is(err, ErrVisitOpen):
 		httpx.Error(w, http.StatusConflict, "HR-ATT-016", "Masih ada kunjungan klien yang belum diakhiri.", nil)
+	case errors.Is(err, ErrRemoteActive):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-018", "Pengajuan yang masih menunggu atau izinnya baru/belum berakhir tidak bisa dihapus. Tolak atau cabut dulu.", nil)
+	case errors.Is(err, ErrRemoteOverlap):
+		httpx.Error(w, http.StatusConflict, "HR-ATT-017", "Sudah ada pengajuan WFH/WFA yang menunggu atau disetujui di rentang tanggal itu.", nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "HR-ATT-004", "Data tidak ditemukan.", nil)
 	case errors.Is(err, ErrInvalidState):
@@ -258,17 +263,25 @@ func (h *Handler) summary(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, sum)
 }
 
+// ownScope: id karyawan sendiri bila me, atau bila tanpa approve (dan bukan staf HR pemegang employees:view)
+// sehingga hanya boleh melihat pengajuan milik sendiri; nil = semua karyawan.
+func (h *Handler) ownScope(r *http.Request, p auth.Principal, me bool) (*uuid.UUID, error) {
+	if !me && (p.Can("attendance", "approve") || p.Can("employees", "view")) {
+		return nil, nil
+	}
+	id, err := h.svc.myEmployeeID(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
+}
+
 func (h *Handler) listCorrections(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
-	// Tanpa approve (dan bukan staf HR pemegang employees:view) hanya boleh melihat koreksi milik sendiri.
-	var own *uuid.UUID
-	if !p.Can("attendance", "approve") && !p.Can("employees", "view") {
-		id, err := h.svc.myEmployeeID(r.Context(), p.CompanyID, p.AccountID)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		own = &id
+	own, err := h.ownScope(r, p, false)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 	items, err := h.svc.ListCorrections(r.Context(), p.CompanyID, strings.TrimSpace(r.URL.Query().Get("status")), own)
 	if err != nil {

@@ -10,8 +10,9 @@
   import AttendanceMonthly from '#lib/AttendanceMonthly.svelte';
   import AttendanceSettings, { type Settings } from '#lib/AttendanceSettings.svelte';
   import { auth } from '#lib/auth.svelte';
+  import RemoteWork from '#lib/RemoteWork.svelte';
 
-  type Tab = 'daily' | 'monthly' | 'corrections' | 'log' | 'transfer' | 'settings';
+  type Tab = 'daily' | 'monthly' | 'corrections' | 'remote' | 'log' | 'transfer' | 'settings';
   const today = wibToday();
   let tab = $state<Tab>('daily');
   let date = $state(today);
@@ -30,7 +31,7 @@
   const canApprove = $derived(auth.can('attendance', 'approve'));
   const pending = $derived(corrections.filter((c) => c.status === 'pending').length);
   const tabs = $derived([
-    { id: 'daily', label: 'Harian' }, { id: 'monthly', label: 'Bulanan' }, { id: 'corrections', label: 'Koreksi' },
+    { id: 'daily', label: 'Harian' }, { id: 'monthly', label: 'Bulanan' }, { id: 'corrections', label: 'Koreksi' }, { id: 'remote', label: 'WFH / WFA' },
     { id: 'log', label: 'Catatan presensi' }, { id: 'transfer', label: canEdit ? 'Impor & ekspor' : 'Ekspor' }, ...(canEdit ? [{ id: 'settings', label: 'Pengaturan' }] : [])
   ] as { id: Tab; label: string }[]);
 
@@ -73,7 +74,9 @@
     {/if}
   {/key}
   <AttendanceCorrections visible={tab === 'corrections'} items={corrections} bind:seed {canEdit} {canApprove} onchanged={reload} />
-  {#if tab === 'transfer'}
+  {#if tab === 'remote'}
+    <RemoteWork {canEdit} {canApprove} />
+  {:else if tab === 'transfer'}
     <div class="mt-4 flex flex-wrap items-end gap-3">
       <div><label class="label" for="at-from">Ekspor dari</label><input class="input" id="at-from" type="date" bind:value={from} /></div>
       <div><label class="label" for="at-to">Sampai</label><input class="input" id="at-to" type="date" bind:value={to} /></div>

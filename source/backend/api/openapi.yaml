@@ -715,6 +715,18 @@ paths:
     post: { summary: "Setujui koreksi dan terapkan ke catatan presensi (attendance:approve bila tanpa alur). Bila jenis ini punya alur bertingkat: hanya penyetuju tahap aktif (atasan/peran/akun atau penerima delegasi; owner selalu boleh) yang boleh memutus; tahap non-akhir mengembalikan status tetap pending. 403 HR-APR-003 bukan penyetuju, HR-APR-004 pengajuan sendiri.", security: [{ bearerAuth: [] }], responses: { "200": { description: Disetujui } } }
   /api/v1/attendance-corrections/{id}/reject:
     post: { summary: "Tolak koreksi (attendance:approve)", security: [{ bearerAuth: [] }], responses: { "200": { description: Ditolak } } }
+  /api/v1/remote-work-requests:
+    get: { summary: "Pengajuan WFH/WFA terbaru, 50 per halaman (attendance:view); tanpa attendance:approve dan employees:view hanya milik sendiri", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, cancelled] } }, { name: search, in: query, schema: { type: string } }, { name: before, in: query, description: "id baris terakhir halaman sebelumnya", schema: { type: string, format: uuid } }], responses: { "200": { description: "{items, has_more}" } } }
+    post: { summary: "Ajukan WFH/WFA untuk karyawan (attendance:edit). Mulai paling cepat hari ini, maks 366 hari; bentrok dengan pengajuan pending/approved = 409 HR-ATT-017", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [employee_id, kind, start_date, end_date, reason], properties: { employee_id: { type: string, format: uuid }, kind: { type: string, enum: [wfh, wfa] }, start_date: { type: string, format: date }, end_date: { type: string, format: date }, reason: { type: string, maxLength: 500 } } } } } }, responses: { "201": { description: "Dibuat (pending)" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus massal pengajuan selesai (ditolak, dibatalkan, atau izin yang sudah berakhir) yang berakhir sebelum tanggal before (attendance:delete). Maks 5000 per panggilan; ulangi selama has_more", security: [{ bearerAuth: [] }], parameters: [{ name: before, in: query, required: true, schema: { type: string, format: date } }], responses: { "200": { description: "{deleted, has_more}" }, "400": { $ref: "#/components/responses/Error" } } }
+  /api/v1/remote-work-requests/{id}:
+    delete: { summary: "Hapus satu pengajuan selesai beserta tahap approval-nya; catatan presensi tetap (attendance:delete). Masih menunggu/berlaku = 409 HR-ATT-018", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/remote-work-requests/{id}/approve:
+    post: { summary: "Setujui; setelah tahap terakhir karyawan boleh presensi di luar radius selama rentang tanggal. Izin: penyetuju tahap aktif, atau attendance:approve bila tanpa alur. Body opsional {note}", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "200": { description: Pengajuan }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/remote-work-requests/{id}/reject:
+    post: { summary: "Tolak pengajuan WFH/WFA. Body opsional {note}", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "200": { description: Pengajuan }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/remote-work-requests/{id}/cancel:
+    post: { summary: "HR membatalkan pengajuan pending atau mencabut izin disetujui yang belum berakhir (attendance:approve); karyawan diberi notifikasi", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "200": { description: Pengajuan (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/v1/leave-types:
     get: { summary: "Daftar jenis cuti (leave:view); jenis bawaan dibuat otomatis", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post: { summary: "Buat jenis cuti (leave:edit) {code, name, annual_quota_days, requires_attachment, carry_over_max_days?, carry_over_expiry_months?}", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
@@ -885,6 +897,11 @@ paths:
     get: { summary: "Detail koreksi milik sendiri, termasuk lampiran", security: [{ bearerAuth: [] }], responses: { "200": { description: Koreksi }, "404": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/attendance-corrections/{id}/cancel:
     post: { summary: "Batalkan koreksi milik sendiri yang masih pending", security: [{ bearerAuth: [] }], responses: { "200": { description: Koreksi (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/remote-work-requests:
+    get: { summary: "Pengajuan WFH/WFA milik karyawan yang login", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, cancelled] } }, { name: search, in: query, schema: { type: string } }, { name: before, in: query, description: "id baris terakhir halaman sebelumnya", schema: { type: string, format: uuid } }], responses: { "200": { description: "{items, has_more}" } } }
+    post: { summary: "Ajukan WFH/WFA untuk diri sendiri", security: [{ bearerAuth: [] }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [kind, start_date, end_date, reason], properties: { kind: { type: string, enum: [wfh, wfa] }, start_date: { type: string, format: date }, end_date: { type: string, format: date }, reason: { type: string, maxLength: 500 } } } } } }, responses: { "201": { description: "Dibuat (pending)" }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/remote-work-requests/{id}/cancel:
+    post: { summary: "Batalkan pengajuan WFH/WFA milik sendiri yang masih pending", security: [{ bearerAuth: [] }], parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }], responses: { "200": { description: Pengajuan (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/leave-requests/{id}/cancel:
     post: { summary: "Batalkan cuti milik sendiri yang masih pending", security: [{ bearerAuth: [] }], responses: { "200": { description: Cuti (status cancelled) }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
   /api/mobile/v1/me/calendar:
@@ -1161,11 +1178,11 @@ paths:
   /api/mobile/v1/me/notifications/{id}/read:
     post: { summary: "Tandai satu notifikasi mobile sebagai terbaca", security: [{ bearerAuth: [] }], responses: { "204": { description: "Ditandai" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/approvals/inbox:
-    get: { summary: "Tahap approval aktif yang boleh diputus akun ini (langsung, per peran, lewat delegasi hari ini, atau tahap 'permission' = pengajuan tanpa alur bagi pemegang izin approve modulnya: leave→leave, attendance_correction→attendance, overtime→overtime, reimbursement→reimbursements, cash_advance→cash_advances). Putuskan lewat endpoint approve/reject modul masing-masing", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{request_type, request_id, employee_id, employee_name, summary, step_no, total_steps, created_at}]}" } } }
+    get: { summary: "Tahap approval aktif yang boleh diputus akun ini (langsung, per peran, lewat delegasi hari ini, atau tahap 'permission' = pengajuan tanpa alur bagi pemegang izin approve modulnya: leave→leave, attendance_correction→attendance, overtime→overtime, reimbursement→reimbursements, cash_advance→cash_advances, remote_work→attendance). Putuskan lewat endpoint approve/reject modul masing-masing", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{request_type, request_id, employee_id, employee_name, summary, step_no, total_steps, created_at}]}" } } }
   /api/v1/approvals/accounts:
     get: { summary: "Anggota perusahaan aktif (id, name) untuk memilih penerima delegasi; tanpa izin khusus", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{id, name}]}" } } }
   /api/v1/approvals/{type}/{id}:
-    get: { summary: "Riwayat tahap approval satu pengajuan; type = leave | attendance_correction | overtime | reimbursement. Kosong bila pengajuan tanpa alur", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{step_no, approver_kind, approver_role, approver_name, status, decided_by_name, decided_at, note}]}" } } }
+    get: { summary: "Riwayat tahap approval satu pengajuan; type = leave | attendance_correction | overtime | reimbursement | cash_advance | remote_work. Kosong bila pengajuan tanpa alur", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: [{step_no, approver_kind, approver_role, approver_name, status, decided_by_name, decided_at, note}]}" } } }
   /api/v1/approval-flows:
     get: { summary: "Daftar tahap alur approval per jenis & departemen (settings:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     put:
@@ -1179,7 +1196,7 @@ paths:
               type: object
               required: [request_type, steps]
               properties:
-                request_type: { type: string, enum: [leave, attendance_correction, overtime, reimbursement] }
+                request_type: { type: string, enum: [leave, attendance_correction, overtime, reimbursement, cash_advance, remote_work] }
                 department_id: { type: string, format: uuid, nullable: true }
                 steps:
                   type: array

@@ -10,6 +10,7 @@ import '../reimbursement/reimbursement_page.dart';
 import 'cash_advance_page.dart';
 import 'correction_page.dart';
 import 'overtime_page.dart';
+import 'remote_work_page.dart';
 import 'request_detail_page.dart';
 import 'requests_repository.dart';
 
@@ -58,6 +59,7 @@ class _RequestsPageState extends State<RequestsPage> {
       safe(_repo.myOvertime, ReqType.overtime),
       safe(_repo.myCorrections, ReqType.correction),
       safe(_repo.myAdvances, ReqType.cashAdvance),
+      safe(_repo.myRemoteWork, ReqType.remoteWork),
     ]);
     if (!mounted) return;
     setState(() {
@@ -88,6 +90,7 @@ class _RequestsPageState extends State<RequestsPage> {
       (Icons.receipt_long_outlined, 'Reimburse', const ReimbursementPage()),
       (Icons.payments_outlined, 'Kasbon', const CashAdvancePage()),
       (Icons.edit_calendar_outlined, 'Koreksi', const CorrectionPage()),
+      (Icons.home_work_outlined, 'WFH / WFA', const RemoteWorkPage()),
     ];
     return SafeArea(
       bottom: false,
@@ -217,6 +220,12 @@ class _RequestsPageState extends State<RequestsPage> {
         Icons.payments_outlined,
         'Kasbon ${rp(it['amount'] as num?)}',
         'Cicilan ${rp(it['monthly_deduction'] as num?)}/bulan',
+      );
+    case ReqType.remoteWork:
+      return (
+        Icons.home_work_outlined,
+        it['kind'] == 'wfa' ? 'Work From Anywhere' : 'Work From Home',
+        '${ymdShort(it['start_date'])} – ${ymdShort(it['end_date'])}',
       );
     default:
       return (

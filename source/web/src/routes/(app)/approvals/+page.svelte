@@ -12,8 +12,8 @@
   type Role = { name: string; label: string };
   type Department = { id: string; name: string };
 
-  const typeLabel: Record<string, string> = { leave: 'Cuti & izin', attendance_correction: 'Koreksi presensi', overtime: 'Lembur', reimbursement: 'Reimbursement', cash_advance: 'Kasbon' };
-  const decidePath: Record<string, string> = { leave: 'leave-requests', attendance_correction: 'attendance-corrections', overtime: 'overtime-requests', reimbursement: 'reimbursements', cash_advance: 'cash-advances' };
+  const typeLabel: Record<string, string> = { leave: 'Cuti & izin', attendance_correction: 'Koreksi presensi', overtime: 'Lembur', reimbursement: 'Reimbursement', cash_advance: 'Kasbon', remote_work: 'WFH / WFA' };
+  const decidePath: Record<string, string> = { leave: 'leave-requests', attendance_correction: 'attendance-corrections', overtime: 'overtime-requests', reimbursement: 'reimbursements', cash_advance: 'cash-advances', remote_work: 'remote-work-requests' };
   const kindLabel: Record<string, string> = { supervisor: 'Atasan langsung', role: 'Peran', account: 'Akun tertentu' };
 
   let loading = $state(true);

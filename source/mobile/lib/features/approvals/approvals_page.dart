@@ -90,17 +90,25 @@ class _ApprovalsPageState extends State<ApprovalsPage> {
       ),
       onRefresh: _load,
       children: [
-        Segmented<String>(
-          options: const [
-            ('', 'Semua'),
-            (ReqType.leave, 'Cuti'),
-            (ReqType.overtime, 'Lembur'),
-            (ReqType.reimbursement, 'Biaya'),
-            (ReqType.correction, 'Koreksi'),
-            (ReqType.cashAdvance, 'Kasbon'),
-          ],
-          value: _filter,
-          onChanged: (v) => setState(() => _filter = v),
+        // Tujuh pilihan tidak muat di layar ponsel: bisa digeser.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: 460,
+            child: Segmented<String>(
+              options: const [
+                ('', 'Semua'),
+                (ReqType.leave, 'Cuti'),
+                (ReqType.overtime, 'Lembur'),
+                (ReqType.reimbursement, 'Biaya'),
+                (ReqType.correction, 'Koreksi'),
+                (ReqType.cashAdvance, 'Kasbon'),
+                (ReqType.remoteWork, 'WFH'),
+              ],
+              value: _filter,
+              onChanged: (v) => setState(() => _filter = v),
+            ),
+          ),
         ),
         const SizedBox(height: 12),
         if (_error != null) Banner2(_error!),

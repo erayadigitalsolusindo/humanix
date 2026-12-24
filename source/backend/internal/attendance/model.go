@@ -96,7 +96,7 @@ type TodayInfo struct {
 	Date   string     `json:"date"`
 	Shift  *ShiftInfo `json:"shift,omitempty"`
 	Record *Record    `json:"record,omitempty"`
-	// WorkAnywhere: boleh presensi di luar radius lokasi (WFH).
+	// WorkAnywhere: boleh presensi di luar radius lokasi (izin tetap, atau pengajuan WFH/WFA yang disetujui hari ini).
 	WorkAnywhere bool `json:"work_anywhere"`
 	// FaceRequired: perusahaan mewajibkan verifikasi wajah.
 	FaceRequired bool       `json:"face_required"`

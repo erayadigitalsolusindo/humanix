@@ -165,6 +165,9 @@ func TestRLSF1TenantIsolation(t *testing.T) {
 		if _, err := tx.Exec(ctx, `INSERT INTO attendance_corrections (company_id, employee_id, date, reason) VALUES ($1,$2,'2026-12-01','lupa')`, coA, empID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO remote_work_requests (company_id, employee_id, kind, start_date, end_date, reason) VALUES ($1,$2,'wfh','2026-12-01','2026-12-02','uji')`, coA, empID); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO leave_types (company_id, code, name, annual_quota_days) VALUES ($1,'CT','Cuti Tahunan',12) RETURNING id`, coA).Scan(&leaveTypeID); err != nil {
 			return err
 		}
@@ -182,7 +185,7 @@ func TestRLSF1TenantIsolation(t *testing.T) {
 		t.Fatalf("insert F1 rows: %v", err)
 	}
 
-	tables := []string{"employees", "employee_contracts", "attendance_locations", "holidays", "attendance_records", "attendance_breaks", "location_pings", "face_templates", "attendance_settings", "attendance_corrections", "leave_types", "leave_requests", "leave_balance_adjustments", "time_entries"}
+	tables := []string{"employees", "employee_contracts", "attendance_locations", "holidays", "attendance_records", "attendance_breaks", "location_pings", "face_templates", "attendance_settings", "attendance_corrections", "remote_work_requests", "leave_types", "leave_requests", "leave_balance_adjustments", "time_entries"}
 	count := func(co uuid.UUID) map[string]int {
 		t.Helper()
 		out := map[string]int{}

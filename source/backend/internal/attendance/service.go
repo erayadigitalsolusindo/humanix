@@ -219,14 +219,18 @@ func (s *Service) CheckIn(ctx context.Context, companyID, accountID uuid.UUID, i
 	if err != nil {
 		return Record{}, err
 	}
-	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, ref.WorkAnywhere, punchIP(in))
-	if err != nil {
-		return Record{}, err
-	}
 	now, source := punchTime(in)
 	local := now.In(clock.Jakarta())
 	date := local.Format("2006-01-02")
 	sh, err := s.shiftInfo(ctx, companyID, ref.ShiftID)
+	if err != nil {
+		return Record{}, err
+	}
+	anywhere, err := s.canWorkAnywhere(ctx, companyID, ref, date, date)
+	if err != nil {
+		return Record{}, err
+	}
+	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, anywhere, punchIP(in))
 	if err != nil {
 		return Record{}, err
 	}
@@ -265,15 +269,24 @@ func (s *Service) CheckOut(ctx context.Context, companyID, accountID uuid.UUID, 
 	if err != nil {
 		return Record{}, err
 	}
-	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, ref.WorkAnywhere, punchIP(in))
-	if err != nil {
-		return Record{}, err
-	}
 	now, source := punchTime(in)
 	jak := clock.Jakarta()
 	local := now.In(jak)
 	date := local.Format("2006-01-02")
 	sh, err := s.shiftInfo(ctx, companyID, ref.ShiftID)
+	if err != nil {
+		return Record{}, err
+	}
+	// Shift malam yang mulai di hari terakhir izin WFH/WFA pulang setelah tanggalnya berganti.
+	since := date
+	if sh != nil && sh.CrossesMidnight {
+		since = local.AddDate(0, 0, -1).Format("2006-01-02")
+	}
+	anywhere, err := s.canWorkAnywhere(ctx, companyID, ref, since, date)
+	if err != nil {
+		return Record{}, err
+	}
+	locID, _, dist, err := s.checkGeofence(ctx, companyID, in.Latitude, in.Longitude, anywhere, punchIP(in))
 	if err != nil {
 		return Record{}, err
 	}
@@ -381,7 +394,7 @@ func (s *Service) Today(ctx context.Context, companyID, accountID uuid.UUID) (To
 	if err != nil {
 		return TodayInfo{}, err
 	}
-	info := TodayInfo{Date: clock.Now().In(clock.Jakarta()).Format("2006-01-02"), Locations: []Location{}, Breaks: []Break{}, WorkAnywhere: ref.WorkAnywhere}
+	info := TodayInfo{Date: clock.Now().In(clock.Jakarta()).Format("2006-01-02"), Locations: []Location{}, Breaks: []Break{}}
 	if set, err := s.GetSettings(ctx, companyID); err == nil {
 		info.FaceRequired = set.FaceRequired
 	}
@@ -413,6 +426,13 @@ func (s *Service) Today(ctx context.Context, companyID, accountID uuid.UUID) (To
 		}
 		return nil
 	})
+	since := info.Date
+	if info.Record != nil && info.Record.CheckOutAt == nil {
+		since = info.Record.Date // shift malam yang belum pulang: izin kemarin masih berlaku
+	}
+	if info.WorkAnywhere, err = s.canWorkAnywhere(ctx, companyID, ref, since, info.Date); err != nil {
+		return info, err
+	}
 	if info.Record != nil {
 		_ = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT id, to_char(date,'YYYY-MM-DD'), reason, COALESCE(note,''), started_at, ended_at

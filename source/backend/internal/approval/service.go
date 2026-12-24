@@ -21,11 +21,11 @@ import (
 var (
 	typeLabels = map[string]string{
 		TypeLeave: "Cuti & izin", TypeCorrection: "Koreksi presensi", TypeOvertime: "Lembur",
-		TypeReimbursement: "Reimbursement", TypeCashAdvance: "Kasbon",
+		TypeReimbursement: "Reimbursement", TypeCashAdvance: "Kasbon", TypeRemoteWork: "WFH / WFA",
 	}
 	typeLinks = map[string]string{
 		TypeLeave: "/leave", TypeCorrection: "/attendance", TypeOvertime: "/payroll",
-		TypeReimbursement: "/payroll", TypeCashAdvance: "/payroll",
+		TypeReimbursement: "/payroll", TypeCashAdvance: "/payroll", TypeRemoteWork: "/attendance",
 	}
 )
 

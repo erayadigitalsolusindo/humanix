@@ -8,6 +8,7 @@ class ReqType {
   static const overtime = 'overtime';
   static const reimbursement = 'reimbursement';
   static const cashAdvance = 'cash_advance';
+  static const remoteWork = 'remote_work';
 
   /// Path modul untuk approve/reject.
   static String decidePath(String type, String id, bool approve) {
@@ -16,6 +17,7 @@ class ReqType {
       correction => '/api/v1/attendance-corrections',
       overtime => '/api/v1/overtime-requests',
       cashAdvance => '/api/v1/cash-advances',
+      remoteWork => '/api/v1/remote-work-requests',
       _ => '/api/v1/reimbursements',
     };
     return '$base/$id/${approve ? 'approve' : 'reject'}';
@@ -26,6 +28,7 @@ class ReqType {
     correction => 'Koreksi',
     overtime => 'Lembur',
     cashAdvance => 'Kasbon',
+    remoteWork => 'WFH / WFA',
     _ => 'Biaya',
   };
 }
@@ -107,6 +110,18 @@ class RequestsRepository {
     );
   }
 
+  Future<List<Map<String, dynamic>>> myRemoteWork() async => itemsOf(await _api.get('$_me/remote-work-requests'));
+
+  Future<void> createRemoteWork({
+    required String kind,
+    required String start,
+    required String end,
+    required String reason,
+  }) async => _api.post(
+    '$_me/remote-work-requests',
+    body: {'kind': kind, 'start_date': start, 'end_date': end, 'reason': reason},
+  );
+
   /// Batalkan pengajuan pending milik sendiri.
   Future<Map<String, dynamic>> cancel(String type, String id) async {
     final path = switch (type) {
@@ -114,6 +129,7 @@ class RequestsRepository {
       ReqType.correction => 'attendance-corrections',
       ReqType.overtime => 'overtime-requests',
       ReqType.cashAdvance => 'cash-advances',
+      ReqType.remoteWork => 'remote-work-requests',
       _ => 'reimbursements',
     };
     return asMap(await _api.post('$_me/$path/$id/cancel'));

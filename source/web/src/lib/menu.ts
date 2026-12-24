@@ -21,7 +21,7 @@ export const menu: { icon: string; label: string; desc: string; items: MenuItem[
   {
     icon: 'clock', label: 'Kehadiran', desc: 'Presensi, pelacakan lapangan, dan cuti.',
     items: [
-      { href: '/attendance', icon: 'clock', label: 'Rekap Kehadiran', desc: 'Kehadiran harian dan koreksi presensi.', perm: ['attendance:view'] },
+      { href: '/attendance', icon: 'clock', label: 'Rekap Kehadiran', desc: 'Kehadiran harian, koreksi presensi, dan pengajuan WFH / WFA.', perm: ['attendance:view'] },
       { href: '/tracking', icon: 'map', label: 'Live Tracking', desc: 'Posisi, rute, dan kunjungan klien.', perm: ['tracking:view'] },
       { href: '/leave', icon: 'calendar-days', label: 'Cuti & Izin', desc: 'Pengajuan, saldo, dan carry-over cuti.', perm: ['leave:view'] },
       // Persetujuan selalu tampil: atasan langsung & penerima delegasi bisa menyetujui tanpa izin approve.

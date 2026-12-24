@@ -5,6 +5,7 @@ import '../../core/ui/format.dart';
 import '../../core/ui/theme.dart';
 import '../../core/ui/widgets.dart';
 import '../requests/correction_page.dart';
+import '../requests/remote_work_page.dart';
 import '../timesheet/timesheet_page.dart';
 import 'attendance_history_page.dart';
 import 'attendance_repository.dart';
@@ -184,6 +185,14 @@ class _HistoryPageState extends State<HistoryPage> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 10),
+            RowCard(
+              leading: const IconTile(Icons.home_work_outlined),
+              title: 'Ajukan WFH / WFA',
+              subtitle: 'Presensi di luar kantor pada tanggal tertentu',
+              trailing: Icon(Icons.chevron_right_rounded, color: t.muted),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RemoteWorkPage())),
             ),
             if (_selected != null) SectionLabel(dateLong(DateTime.parse(_selected!))),
             if (_selected != null && sel == null)

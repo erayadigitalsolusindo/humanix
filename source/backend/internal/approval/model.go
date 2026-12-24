@@ -20,10 +20,11 @@ const (
 	TypeOvertime      = "overtime"
 	TypeReimbursement = "reimbursement"
 	TypeCashAdvance   = "cash_advance"
+	TypeRemoteWork    = "remote_work"
 )
 
 var (
-	Types = []string{TypeLeave, TypeCorrection, TypeOvertime, TypeReimbursement, TypeCashAdvance}
+	Types = []string{TypeLeave, TypeCorrection, TypeOvertime, TypeReimbursement, TypeCashAdvance, TypeRemoteWork}
 	Kinds = []string{"supervisor", "role", "account"}
 
 	ErrNotFound     = errors.New("data tidak ditemukan")
@@ -42,6 +43,7 @@ var Modules = map[string]string{
 	TypeOvertime:      "overtime",
 	TypeReimbursement: "reimbursements",
 	TypeCashAdvance:   "cash_advances",
+	TypeRemoteWork:    "attendance",
 }
 
 // Actor adalah pemutus approval. CanApprove = izin modul:approve untuk tahap 'permission' (pengajuan tanpa alur).
