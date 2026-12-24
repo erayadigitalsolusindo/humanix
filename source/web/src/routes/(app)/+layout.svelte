@@ -11,6 +11,7 @@
   import { enterFull } from '#lib/fullscreen.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { menu } from '#lib/menu.ts';
+  import { theme, toggleTheme } from '#lib/theme.svelte.ts';
   import ThemeButton from '#lib/ThemeButton.svelte';
   import { consumeHashTokens, embedded, getAccessToken } from '#lib/tokens';
   import { restoreWins, type Mode, type Win } from '#lib/wins.ts';
@@ -50,6 +51,7 @@
   let mode = $state<Mode>(saved?.mode ?? 'free');
   let layoutOpen = $state(false);
   let menuOpen = $state(false);
+  let meOpen = $state(false); // panel akun di header
   let q = $state('');
   let searchEl = $state<HTMLInputElement>();
   $effect(() => { if (menuOpen) searchEl?.focus(); else q = ''; });
@@ -73,7 +75,7 @@
   function focusWin(w: Win) { w.min = false; activeId = w.id; if (w.z !== top) w.z = ++top; }
   const focusFront = () => { const w = wins.filter((x) => !x.min).sort((a, b) => b.z - a.z)[0]; if (w) focusWin(w); else activeId = -1; };
   function openWin(i: { href: string; label: string; icon: string }, src?: string) {
-    menuOpen = false;
+    menuOpen = meOpen = false;
     let w = wins.find((x) => x.href === i.href);
     if (!w) {
       const n = wins.length % 4; // bertingkat, supaya jendela di belakangnya tetap kelihatan
@@ -157,6 +159,7 @@
     if (embedded) (window.parent as HostWindow).__hrEsc?.();
     else if (tabMenu) tabMenu = null;
     else if (layoutOpen) layoutOpen = false;
+    else if (meOpen) meOpen = false;
     else if (menuOpen) menuOpen = false;
     else if (document.fullscreenElement) exitFull();
   }
@@ -268,32 +271,40 @@
   <main>{#if ready}<div class="mx-auto max-w-7xl">{@render children()}</div>{:else}<p class="p-8">Memuat…</p>{/if}</main>
 {:else if ready && auth.me}
   <div class="flex h-screen flex-col bg-primary-50">
-    <header class="relative z-30 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-200 bg-white px-4 py-1.5">
-      <a href="/" class="flex shrink-0 items-center gap-2"><img src={logo()} alt="" class="logo h-10 w-auto max-w-40 object-contain" /><span class="max-w-60 truncate text-[17px] font-bold text-primary-900">{appName()}</span></a>
-      <div class="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-1 pl-2 pr-1.5">
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-800 text-base text-white"><i class="icon-building-2"></i></span>
-        <select class="h-8 w-48 max-w-full truncate border border-slate-200 pl-2 text-sm font-semibold text-slate-800" aria-label="Perusahaan aktif" value={auth.me.company_id} onchange={changeCompany}>
+    <header class="relative z-30 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5 lg:gap-4 lg:px-4">
+      <a href="/" aria-label={appName()} class="flex shrink-0 items-center gap-2"><img src={logo()} alt="" class="logo h-10 w-auto max-w-20 object-contain lg:max-w-40" /><span class="hidden max-w-36 truncate text-[17px] font-bold text-primary-900 lg:inline xl:max-w-60">{appName()}</span></a>
+      <div class="flex min-w-0 max-w-sm flex-1 items-center gap-2 lg:max-w-none lg:flex-initial lg:rounded-xl lg:border lg:border-slate-200 lg:bg-slate-50 lg:py-1 lg:pl-2 lg:pr-1.5">
+        <span class="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-800 text-base text-white lg:flex"><i class="icon-building-2"></i></span>
+        <select class="h-10 w-full min-w-0 truncate lg:h-8 lg:w-48 border border-slate-200 pl-2 text-sm font-semibold text-slate-800" aria-label="Perusahaan aktif" value={auth.me.company_id} onchange={changeCompany}>
           {#each auth.companies as c (c.id)}<option class="bg-white" value={c.id}>{companyLabel(c)}</option>{/each}
         </select>
-        {#if auth.canCreateCompany}<button type="button" aria-label="Tambah Perusahaan" onclick={() => openWin(COMPANIES, `/companies?new=${Date.now()}`)} class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-medium text-primary-900 hover:bg-primary-50"><i class="icon-plus"></i><span class="hidden lg:inline">Tambah Perusahaan</span></button>{/if}
+        {#if auth.canCreateCompany}<button type="button" aria-label="Tambah Perusahaan" onclick={() => openWin(COMPANIES, `/companies?new=${Date.now()}`)} class="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-medium text-primary-900 hover:bg-primary-50 lg:flex"><i class="icon-plus"></i><span class="hidden xl:inline">Tambah Perusahaan</span></button>{/if}
       </div>
-      <div class="flex-1"></div>
-      <div class="flex items-center gap-2 text-sm">
-        <ThemeButton />
-        <div class="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1 shadow-sm">
+      <div class="ml-auto flex shrink-0 items-center gap-2 text-sm">
+        <div class="hidden lg:block"><ThemeButton /></div>
+        <div class="flex items-center gap-2 lg:gap-1 lg:rounded-full lg:border lg:border-slate-200 lg:bg-slate-50 lg:p-1 lg:shadow-sm">
           <button class="flex h-10 w-10 items-center justify-center rounded-full text-lg {menuOpen ? 'bg-primary-800 text-white' : 'bg-primary-100 text-primary-900'} hover:opacity-80" title="Menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}><i class="icon-{menuOpen ? 'x' : 'layout-grid'}"></i></button>
-          {#if auth.ias}<a href="/portal" class="flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80" title="Portal: pindah aplikasi" aria-label="Portal: pindah aplikasi"><i class="icon-app-window"></i></a>{/if}
+          {#if auth.ias}<a href="/portal" class="hidden h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80 lg:flex" title="Portal: pindah aplikasi" aria-label="Portal: pindah aplikasi"><i class="icon-app-window"></i></a>{/if}
           <button class="relative flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80" title="Notifikasi" aria-label="Notifikasi{unread > 0 ? `, ${unread} belum dibaca` : ''}" onclick={() => openWin(NOTIF)}><i class="icon-bell"></i>{#if unread > 0}<span class="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-[#fff]">{unread > 99 ? '99+' : unread}</span>{/if}</button>
-          <button class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-600 hover:opacity-80" title="Layar penuh" aria-label="Layar penuh" onclick={toggleFull}><i class={full ? 'icon-minimize' : 'icon-maximize'}></i></button>
+          <button class="hidden h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-600 hover:opacity-80 lg:flex" title="Layar penuh" aria-label="Layar penuh" onclick={toggleFull}><i class={full ? 'icon-minimize' : 'icon-maximize'}></i></button>
         </div>
-        <details class="relative">
-          <summary class="flex cursor-pointer list-none items-center gap-2 rounded-full bg-slate-100 py-1 pl-1 pr-3 hover:opacity-90">
+        {#if meOpen}<div class="fixed inset-0" aria-hidden="true" onpointerdown={() => (meOpen = false)}></div>{/if}
+        <details class="relative" bind:open={meOpen}>
+          <summary aria-label={auth.me.account.name} class="flex cursor-pointer list-none items-center gap-2 rounded-full hover:opacity-90 lg:bg-slate-100 lg:py-1 lg:pl-1 lg:pr-3">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-800 text-sm font-bold text-[#fff]" aria-hidden="true">{initials}</span>
-            <span class="hidden max-w-48 text-left leading-tight sm:block"><span class="block truncate text-sm font-semibold">{auth.me.account.name}</span><span class="block truncate text-xs capitalize text-slate-500">{auth.me.role_label}</span></span>
-            <i class="icon-chevron-down text-slate-500"></i>
+            <span class="hidden max-w-48 text-left leading-tight lg:block"><span class="block truncate text-sm font-semibold">{auth.me.account.name}</span><span class="block truncate text-xs capitalize text-slate-500">{auth.me.role_label}</span></span>
+            <i class="icon-chevron-down hidden text-slate-500 lg:inline"></i>
           </summary>
-          <div class="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
-            <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); openWin(PROFILE); }}><i class="icon-circle-user text-base text-primary-900"></i>Profil Saya</button>
+          <div class="absolute right-0 z-50 mt-2 max-h-[calc(100dvh-5rem)] w-60 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl lg:w-52">
+            <!-- Layar sempit: header satu baris, tombol yang jarang dipakai pindah ke sini. -->
+            <div class="mb-1 border-b border-slate-200 pb-1 lg:hidden">
+              <div class="px-3 py-2 leading-tight"><span class="block truncate text-sm font-semibold">{auth.me.account.name}</span><span class="block truncate text-xs capitalize text-slate-500">{auth.me.role_label}</span></div>
+              {#if auth.canCreateCompany}<button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={() => openWin(COMPANIES, `/companies?new=${Date.now()}`)}><i class="icon-plus text-base text-primary-900"></i>Tambah Perusahaan</button>{/if}
+              {#if auth.ias}<a href="/portal" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50"><i class="icon-app-window text-base text-primary-900"></i>Portal: pindah aplikasi</a>{/if}
+              <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={() => { meOpen = false; toggleTheme(); }}><i class="{theme.dark ? 'icon-sun' : 'icon-moon'} text-base text-primary-900"></i>{theme.dark ? 'Mode terang' : 'Mode gelap'}</button>
+              <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={() => { meOpen = false; toggleFull(); }}><i class="{full ? 'icon-minimize' : 'icon-maximize'} text-base text-primary-900"></i>Layar penuh</button>
+            </div>
+            <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={() => openWin(PROFILE)}><i class="icon-circle-user text-base text-primary-900"></i>Profil Saya</button>
             {#if brand.whatsapp}<a href="https://wa.me/{brand.whatsapp}" target="_blank" rel="noopener" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-primary-50"><i class="icon-message-circle text-base text-primary-900"></i>Bantuan WhatsApp</a>{/if}
             {#if brand.email}<a href="mailto:{brand.email}" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-primary-50"><i class="icon-mail text-base text-primary-900"></i>Bantuan email</a>{/if}
             <button class="mt-1 flex w-full items-center gap-2.5 border-t border-slate-200 px-3 pb-1.5 pt-2.5 text-left text-red-600 hover:opacity-80" onclick={logout}><i class="icon-log-out text-base"></i>Keluar</button>
