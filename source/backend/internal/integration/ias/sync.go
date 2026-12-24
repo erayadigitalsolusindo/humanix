@@ -131,6 +131,7 @@ type Syncer struct {
 	pool   *pgxpool.Pool
 	store  *Store
 	issuer string
+	hr     *Client // nil = perusahaan tidak bisa dibuat dari HR
 }
 
 func NewSyncer(pool *pgxpool.Pool, store *Store, webBaseURL string) *Syncer {
@@ -139,6 +140,7 @@ func NewSyncer(pool *pgxpool.Pool, store *Store, webBaseURL string) *Syncer {
 
 // Run mengirim semua yang tertunda, dibatasi satu perusahaan dan/atau satu akun (uuid.Nil = semua).
 func (s *Syncer) Run(ctx context.Context, companyID, accountID uuid.UUID) {
+	s.runCompanies(ctx, companyID)
 	down := map[uuid.UUID]bool{} // perusahaan yang IAS-nya tidak menjawab: sisanya menunggu putaran berikutnya
 	type member struct{ Company, Account uuid.UUID }
 	rows, err := s.pool.Query(ctx, `SELECT company_id, account_id FROM company_members
@@ -223,12 +225,18 @@ func (s *Syncer) pushMember(ctx context.Context, companyID, accountID uuid.UUID)
 	if err != nil {
 		return err
 	}
+	return s.locked(ctx, "ias-member "+companyID.String()+" "+accountID.String(), func(conn *pgxpool.Conn) error {
+		return s.sendMember(ctx, conn, c, companyID, accountID)
+	})
+}
+
+// locked menjalankan fn sambil memegang kunci sesi PostgreSQL bernama key.
+func (s *Syncer) locked(ctx context.Context, key string, fn func(*pgxpool.Conn) error) error {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Release()
-	key := "ias-member " + companyID.String() + " " + accountID.String()
 	lockCtx, cancel := context.WithTimeout(ctx, 2*callTimeout)
 	_, err = conn.Exec(lockCtx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, key)
 	cancel()
@@ -242,12 +250,15 @@ func (s *Syncer) pushMember(ctx context.Context, companyID, accountID uuid.UUID)
 			_ = conn.Conn().Close(ctx) // koneksi ditutup = kunci lepas
 		}
 	}()
+	return fn(conn)
+}
 
+func (s *Syncer) sendMember(ctx context.Context, conn *pgxpool.Conn, c *Client, companyID, accountID uuid.UUID) error {
 	var apps []string
 	var role string
 	var pending, verified bool
 	in := MemberInput{Issuer: s.issuer}
-	err = conn.QueryRow(ctx, `SELECT cm.apps, COALESCE(cm.ias_role, ''), cm.ias_sync_pending, a.email, a.name,
+	err := conn.QueryRow(ctx, `SELECT cm.apps, COALESCE(cm.ias_role, ''), cm.ias_sync_pending, a.email, a.name,
 			a.email_verified_at IS NOT NULL OR lower(a.email) LIKE '%' || $3
 		FROM company_members cm JOIN accounts a ON a.id = cm.account_id
 		WHERE cm.company_id = $1 AND cm.account_id = $2`, companyID, accountID, auth.PlaceholderDomain).
@@ -315,14 +326,15 @@ func Reason(err error) string {
 	}
 	for code, msg := range map[string]string{
 		"invalid_credentials": "Kunci API IAS salah atau sudah dicabut.",
-		"insufficient_scope":  "Kunci API IAS belum punya scope members:write. Centang scope itu di IAS, menu Pengaturan > API.",
+		"insufficient_scope":  "Kunci API IAS belum punya scope yang dibutuhkan (members:write, master:read). Centang di IAS, menu Pengaturan > API.",
 		"ip_not_allowed":      "Alamat IP server HR tidak ada di daftar IP kunci API IAS.",
 		"issuer_mismatch":     "SSO_ISSUER di server IAS bukan alamat Eraya HR ini.",
 		"owner_protected":     "Akun ini pemilik (owner) di IAS; perannya hanya bisa diatur di IAS.",
 		"identity_taken":      "Email ini di IAS sudah tertaut ke akun HR lain.",
 		"account_disabled":    "Akun ini dinonaktifkan di IAS.",
 		"role_not_found":      "Peran yang dipilih tidak ada di IAS.",
-		"PLAN_LIMIT":          "Batas jumlah pengguna paket IAS sudah penuh.",
+		"PLAN_LIMIT":          "Batas pengguna atau perusahaan paket IAS sudah penuh.",
+		"company_linked":      "Perusahaan IAS ini sudah tertaut ke perusahaan HR lain.",
 		"PLAN_EXPIRED":        "Langganan IAS sudah berakhir.",
 		"COMPANY_SUSPENDED":   "Perusahaan ini ditangguhkan di IAS.",
 	} {

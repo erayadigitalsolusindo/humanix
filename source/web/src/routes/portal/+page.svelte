@@ -3,8 +3,8 @@
   import { goto } from '$app/navigation';
   import { notify } from '#lib/alerts.svelte.ts';
   import { ApiError } from '#lib/api';
-  import { auth } from '#lib/auth.svelte';
-  import { brand } from '#lib/brand.svelte.ts';
+  import { auth, companyLabel } from '#lib/auth.svelte';
+  import { appName, logo } from '#lib/brand.svelte.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
   import ThemeButton from '#lib/ThemeButton.svelte';
 
@@ -37,7 +37,7 @@
   }
 </script>
 
-<svelte:head><title>Portal · {brand.name}</title></svelte:head>
+<svelte:head><title>Portal · {appName()}</title></svelte:head>
 
 {#snippet body(icon: string, name: string, desc: string)}
   <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary-800 text-xl text-white"><i class="icon-{icon}" aria-hidden="true"></i></span>
@@ -46,10 +46,10 @@
 
 {#if ready && auth.me}
   <header class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
-    <span class="flex items-center gap-2"><img src={brand.logo || '/logo.webp'} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">Portal Eraya</span></span>
+    <span class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">{appName()}</span></span>
     {#if auth.companies.length > 1}
       <select class="input w-56 max-w-full" aria-label="Perusahaan aktif" value={auth.me.company_id} onchange={changeCompany}>
-        {#each auth.companies as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+        {#each auth.companies as c (c.id)}<option value={c.id}>{companyLabel(c)}</option>{/each}
       </select>
     {/if}
     <span class="flex-1"></span>

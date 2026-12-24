@@ -5,7 +5,7 @@ import {
 	AmbientLight, BoxGeometry, CanvasTexture, CapsuleGeometry, CircleGeometry, Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
 	MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Scene, ShaderMaterial, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three';
-import { brand } from '#lib/brand.svelte.ts';
+import { logo as brandLogo } from '#lib/brand.svelte.ts';
 
 // Pemandangan kota di jendela: dua lapis gedung; siang langit biru, malam jendela gedung menyala acak.
 const UV_VERT = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
@@ -139,7 +139,7 @@ function chartScreen(dark: boolean) {
 			c.filter = 'drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 0 24px rgba(120,180,255,.6))';
 			c.drawImage(img, 512 - w / 2, 288 - h / 2, w, h); c.filter = 'none'; tex.needsUpdate = true;
 		};
-		img.src = brand.logo || '/logo.webp';
+		img.src = brandLogo();
 	}
 	if (dark) logo(); else draw(0);
 	const g = new Group();

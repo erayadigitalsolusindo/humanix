@@ -81,8 +81,22 @@ func (s *Store) ClientFor(ctx context.Context, companyID uuid.UUID) (*Client, er
 			}
 			return New(Config{BaseURL: base, KeyID: keyID, Secret: string(secret)}), nil
 		}
+		if ok, err := s.envAllowed(ctx, companyID); err != nil {
+			return nil, err
+		} else if !ok {
+			return New(Config{}), nil
+		}
 	}
 	return New(s.env), nil
+}
+
+// envAllowed: kredensial environment menunjuk satu perusahaan IAS, jadi tidak berlaku untuk perusahaan yang ditambah kemudian.
+func (s *Store) envAllowed(ctx context.Context, companyID uuid.UUID) (ok bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT ias_env FROM companies WHERE id = $1`, companyID).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return
 }
 
 // Status mengembalikan status kredensial aktif tanpa membuka secret.
@@ -102,6 +116,9 @@ func (s *Store) Status(ctx context.Context, companyID uuid.UUID) (Status, error)
 				EnvConfigured: s.env.BaseURL != "" && s.env.KeyID != "" && s.env.Secret != "",
 				UpdatedAt:     &updatedAt,
 			}, nil
+		}
+		if ok, err := s.envAllowed(ctx, companyID); err != nil || !ok {
+			return Status{Source: "none"}, err
 		}
 	}
 	st := Status{BaseURL: s.env.BaseURL, KeyID: s.env.KeyID, HasSecret: s.env.Secret != "", Source: "none"}
@@ -152,6 +169,10 @@ func (s *Store) Save(ctx context.Context, companyID, accountID uuid.UUID, in Cre
 			companyID, base, keyID, enc, accountID); err != nil {
 			return err
 		}
+		// Kredensial bisa menunjuk perusahaan IAS lain: tautannya diperiksa ulang.
+		if _, err := tx.Exec(ctx, `UPDATE companies SET ias_sync_pending = true WHERE id = $1 AND ias_id IS NOT NULL`, companyID); err != nil {
+			return err
+		}
 		return activity.Log(ctx, tx, companyID, &accountID, "integration.ias.save", "ias_credentials", companyID.String(), map[string]any{"base_url": base, "key_id": keyID, "secret_changed": secret != ""})
 	})
 	if err != nil {
@@ -176,6 +197,10 @@ func (s *Store) Delete(ctx context.Context, companyID, accountID uuid.UUID) (Sta
 		}
 		if tag.RowsAffected() == 0 {
 			return nil
+		}
+		// Putus dari IAS. Bukunya tetap ada dan tertaut lagi ke perusahaan yang sama bila IAS diaktifkan ulang.
+		if _, err := tx.Exec(ctx, `UPDATE companies SET ias_id = NULL, ias_sync_pending = false, ias_sync_error = NULL WHERE id = $1`, companyID); err != nil {
+			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "integration.ias.delete", "ias_credentials", companyID.String(), nil)
 	})

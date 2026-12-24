@@ -22,6 +22,8 @@ type Service struct {
 	pool       *pgxpool.Pool
 	send       SendFunc // nil = SMTP nonaktif, undangan ditolak
 	webBaseURL string
+
+	iasCompanies bool
 }
 
 func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
@@ -79,8 +81,12 @@ func (s *Service) Bootstrap(ctx context.Context, in BootstrapInput) (Company, er
 	if _, err := tx.Exec(ctx, `INSERT INTO memberships (organization_id, account_id, role) VALUES ($1, $2, 'owner')`, orgID, accountID); err != nil {
 		return Company{}, err
 	}
-	co, err := insertCompany(ctx, tx, orgID, in.Company, "", "")
+	co, err := insertCompany(ctx, tx, orgID, CompanyInput{Name: in.Company})
 	if err != nil {
+		return Company{}, err
+	}
+	// Kredensial IAS dari environment dipakai perusahaan pertama instalasi ini saja (migrasi 0067).
+	if _, err := tx.Exec(ctx, `UPDATE companies SET ias_env = true WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM companies WHERE ias_env)`, co.ID); err != nil {
 		return Company{}, err
 	}
 	// RLS: pasang perusahaan aktif untuk transaksi ini sebelum menulis tabel bertenant.
@@ -105,16 +111,8 @@ func (s *Service) Bootstrap(ctx context.Context, in BootstrapInput) (Company, er
 
 // CreateCompany menambah perusahaan baru di organisasi milik akun; akun menjadi pemiliknya.
 func (s *Service) CreateCompany(ctx context.Context, accountID uuid.UUID, in CompanyInput) (Company, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	in.LegalName = strings.TrimSpace(in.LegalName)
-	in.NPWP = strings.TrimSpace(in.NPWP)
-	e := validate.Errors{}
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "name", in.Name, 200)
-	validate.MaxLen(e, "legal_name", in.LegalName, 200)
-	validate.MaxLen(e, "npwp", in.NPWP, 32)
-	if !e.OK() {
-		return Company{}, &InputError{Fields: e}
+	if err := s.checkCompany(&in); err != nil {
+		return Company{}, err
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -124,14 +122,14 @@ func (s *Service) CreateCompany(ctx context.Context, accountID uuid.UUID, in Com
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op setelah commit
 
 	var orgID uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT organization_id FROM memberships WHERE account_id = $1 ORDER BY created_at LIMIT 1`, accountID).Scan(&orgID)
+	err = tx.QueryRow(ctx, `SELECT organization_id FROM memberships WHERE account_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1`, accountID).Scan(&orgID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Company{}, ErrNoOrganization
+		return Company{}, ErrNotOrgOwner
 	}
 	if err != nil {
 		return Company{}, err
 	}
-	co, err := insertCompany(ctx, tx, orgID, in.Name, in.LegalName, in.NPWP)
+	co, err := insertCompany(ctx, tx, orgID, in)
 	if err != nil {
 		return Company{}, err
 	}
@@ -145,8 +143,13 @@ func (s *Service) CreateCompany(ctx context.Context, accountID uuid.UUID, in Com
 	if _, err := tx.Exec(ctx, `INSERT INTO company_members (company_id, account_id, role_id) VALUES ($1, $2, $3)`, co.ID, accountID, ownerRoleID); err != nil {
 		return Company{}, err
 	}
-	if err := activity.Log(ctx, tx, co.ID, &accountID, "company.create", "company", co.ID.String(), map[string]any{"name": co.Name}); err != nil {
+	if err := activity.Log(ctx, tx, co.ID, &accountID, "company.create", "company", co.ID.String(), map[string]any{"name": co.Name, "ias": in.IAS != nil}); err != nil {
 		return Company{}, err
+	}
+	if in.IAS != nil {
+		if err := requestIAS(ctx, tx, co.ID, accountID, *in.IAS); err != nil {
+			return Company{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Company{}, err
@@ -156,7 +159,9 @@ func (s *Service) CreateCompany(ctx context.Context, accountID uuid.UUID, in Com
 
 // ListCompanies mengembalikan perusahaan tempat akun menjadi anggota.
 func (s *Service) ListCompanies(ctx context.Context, accountID uuid.UUID) ([]Company, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.organization_id, c.name, COALESCE(c.legal_name, ''), COALESCE(c.npwp, ''), c.timezone, c.created_at
+	rows, err := s.pool.Query(ctx, `SELECT c.id, c.organization_id, c.name, COALESCE(c.legal_name, ''), COALESCE(c.npwp, ''), c.timezone, c.created_at,
+			c.code, c.ias_id IS NOT NULL, c.ias_sync_pending, COALESCE(c.ias_sync_error, ''),
+			EXISTS (SELECT 1 FROM memberships m WHERE m.organization_id = c.organization_id AND m.account_id = $1 AND m.role = 'owner')
 		FROM company_members cm
 		JOIN companies c ON c.id = cm.company_id
 		WHERE cm.account_id = $1
@@ -168,7 +173,8 @@ func (s *Service) ListCompanies(ctx context.Context, accountID uuid.UUID) ([]Com
 	out := []Company{}
 	for rows.Next() {
 		var c Company
-		if err := rows.Scan(&c.ID, &c.OrganizationID, &c.Name, &c.LegalName, &c.NPWP, &c.Timezone, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.OrganizationID, &c.Name, &c.LegalName, &c.NPWP, &c.Timezone, &c.CreatedAt,
+			&c.Code, &c.IASLinked, &c.IASSyncPending, &c.IASSyncError, &c.CanEdit); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -253,11 +259,11 @@ func (s *Service) ListMembers(ctx context.Context, companyID uuid.UUID) ([]Membe
 	return out, err
 }
 
-func insertCompany(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, name, legalName, npwp string) (Company, error) {
-	co := Company{OrganizationID: orgID, Name: name, LegalName: legalName, NPWP: npwp}
-	err := tx.QueryRow(ctx, `INSERT INTO companies (organization_id, name, legal_name, npwp)
-		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''))
-		RETURNING id, timezone, created_at`, orgID, name, legalName, npwp).
+func insertCompany(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, in CompanyInput) (Company, error) {
+	co := Company{OrganizationID: orgID, Name: in.Name, LegalName: in.LegalName, NPWP: in.NPWP, Code: in.Code, CanEdit: true}
+	err := tx.QueryRow(ctx, `INSERT INTO companies (organization_id, name, legal_name, npwp, code)
+		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5)
+		RETURNING id, timezone, created_at`, orgID, in.Name, in.LegalName, in.NPWP, in.Code).
 		Scan(&co.ID, &co.Timezone, &co.CreatedAt)
 	return co, err
 }

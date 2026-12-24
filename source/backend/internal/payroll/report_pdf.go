@@ -165,7 +165,7 @@ func reportPDFBytes(company, title, year string, header []string, rows [][]strin
 		pdf.CellFormat(0, 6, fitText(pdf, heading, usable), "", 1, "L", false, 0, "")
 		pdf.SetFont("Helvetica", "", 8)
 		pdf.SetTextColor(110, 110, 110)
-		printed := "Dicetak " + time.Now().In(time.FixedZone("WIB", 7*3600)).Format("02-01-2006 15:04") + " WIB oleh Eraya HR"
+		printed := "Dicetak " + time.Now().In(time.FixedZone("WIB", 7*3600)).Format("02-01-2006 15:04") + " WIB"
 		pdf.CellFormat(0, 4, printed, "", 1, "L", false, 0, "")
 		pdf.Ln(2)
 	}

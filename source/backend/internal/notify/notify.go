@@ -24,6 +24,9 @@ type Mailer struct {
 	from string
 	user string
 	pass string
+
+	// AppName: nama whitelabel; nil = nama bawaan. Teks email di semua modul menulis "Eraya HR" dan diganti di Send.
+	AppName func(context.Context) string
 }
 
 // NewMailer membaca konfigurasi SMTP dari environment (lihat komentar paket).
@@ -66,6 +69,12 @@ func (m *Mailer) Send(ctx context.Context, to, subject, body string) error {
 		return errors.New("alamat tujuan kosong")
 	}
 	fromName, fromAddr := m.fromParts()
+	if m.AppName != nil {
+		name := m.AppName(ctx)
+		for _, s := range []*string{&fromName, &subject, &body} {
+			*s = strings.ReplaceAll(*s, "Eraya HR", name)
+		}
+	}
 	msg := buildMessage(fromName, fromAddr, to, subject, body)
 	deadline, ok := ctx.Deadline()
 	if !ok {

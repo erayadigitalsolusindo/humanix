@@ -1,5 +1,5 @@
 // Command worker menjalankan job latar Eraya HR per perusahaan: presensi pulang otomatis (tiap 5 menit),
-// pengiriman ulang akses dan logout yang belum diterima IAS (tiap 5 menit),
+// pengiriman ulang akses, logout, dan whitelabel yang belum diterima IAS (tiap 5 menit),
 // pengingat kontrak berakhir lewat email dan carry-over sisa cuti (sepanjang Januari) sekali per hari WIB.
 package main
 
@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"eraya-hr/backend/internal/attendance"
+	"eraya-hr/backend/internal/brand"
 	"eraya-hr/backend/internal/config"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/employee"
@@ -45,17 +46,20 @@ func main() {
 	}
 	defer pool.Close()
 	w := newWorker(pool)
+	w.mailer.AppName = func(ctx context.Context) string { return brand.Name(ctx, pool) }
 	w.ias = ias.NewSyncer(pool, ias.NewStore(pool, cfg.SecretKey, ias.Config{
 		BaseURL: os.Getenv("IAS_BASE_URL"),
 		KeyID:   os.Getenv("IAS_API_KEY_ID"),
 		Secret:  os.Getenv("IAS_API_SECRET"),
 	}), cfg.WebBaseURL)
+	w.ias.EnableCompanies(cfg.IASAPIURL(), cfg.IASSSOClientSecret)
 
 	slog.Info("worker started")
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
 		w.tick(ctx, clock.Now())
+		w.ias.RunBrand(ctx)
 		select {
 		case <-ctx.Done():
 			slog.Info("worker stopped")

@@ -1,6 +1,7 @@
 package kpi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,16 +11,23 @@ import (
 	"github.com/google/uuid"
 
 	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/platform/httpx"
 )
+
+// EmployeeResolver: karyawan milik akun login (ESS /me).
+type EmployeeResolver interface {
+	ResolveForAccount(ctx context.Context, companyID, accountID uuid.UUID) (employee.EmployeeRef, error)
+}
 
 type Handler struct {
 	svc  *Service
 	auth *auth.Service
+	emp  EmployeeResolver
 }
 
-func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
-	return &Handler{svc: svc, auth: authSvc}
+func NewHandler(svc *Service, authSvc *auth.Service, emp EmployeeResolver) *Handler {
+	return &Handler{svc: svc, auth: authSvc, emp: emp}
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -29,12 +37,35 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("kpi", "edit")).Post("/api/v1/kpi/indicators", h.createIndicator)
 		r.With(auth.Require("kpi", "edit")).Put("/api/v1/kpi/indicators/{id}", h.updateIndicator)
 		r.With(auth.Require("kpi", "delete")).Delete("/api/v1/kpi/indicators/{id}", h.deleteIndicator)
+		r.With(auth.Require("kpi", "view")).Get("/api/v1/kpi/summary", h.monitor)
+		r.With(auth.Require("kpi", "edit")).Get("/api/v1/kpi/form", h.form)
 		r.With(auth.Require("kpi", "view")).Get("/api/v1/kpi/evaluations", h.listEvaluations)
 		r.With(auth.Require("kpi", "edit")).Post("/api/v1/kpi/evaluations", h.createEvaluation)
 		r.With(auth.Require("kpi", "view")).Get("/api/v1/kpi/evaluations/{id}", h.getEvaluation)
 		r.With(auth.Require("kpi", "edit")).Put("/api/v1/kpi/evaluations/{id}", h.updateEvaluation)
 		r.With(auth.Require("kpi", "delete")).Delete("/api/v1/kpi/evaluations/{id}", h.deleteEvaluation)
+		// ESS "KPI saya": cukup login; karyawan dari token.
+		r.Get("/api/mobile/v1/me/kpi", h.myEvaluations)
 	})
+}
+
+func (h *Handler) myEvaluations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	ref, err := h.emp.ResolveForAccount(r.Context(), p.CompanyID, p.AccountID)
+	if errors.Is(err, employee.ErrNotLinked) {
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-004", "Akun Anda belum tertaut ke data karyawan. Hubungi admin HR.", nil)
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	items, err := h.svc.MyEvaluations(r.Context(), p.CompanyID, ref.ID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func writeErr(w http.ResponseWriter, err error) {

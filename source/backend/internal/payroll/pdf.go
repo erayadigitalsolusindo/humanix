@@ -193,7 +193,7 @@ func renderPayslipPDF(companyName string, it Item, layout PayslipLayout) ([]byte
 		tableRowH  = 6.0
 		totalRowH  = 8.0
 		payLabelW  = 70.0
-		footerText = "Slip gaji ini dibuat otomatis oleh Eraya HR. PPh 21 dihitung dengan tarif efektif rata-rata (PP 58/2023) untuk masa Januari-November dan tarif Pasal 17 UU PPh untuk masa Desember."
+		footerText = "Slip gaji ini dibuat otomatis. PPh 21 dihitung dengan tarif efektif rata-rata (PP 58/2023) untuk masa Januari-November dan tarif Pasal 17 UU PPh untuk masa Desember."
 	)
 	pdf.SetFont("Helvetica", "B", 10)
 	pdf.SetFillColor(235, 238, 245)

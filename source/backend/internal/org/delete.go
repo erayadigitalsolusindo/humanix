@@ -49,20 +49,24 @@ var (
 		{"jabatan", "positions", "department_id=$2"},
 		{"tahap alur persetujuan", "approval_flow_steps", "department_id=$2"},
 		{"lowongan", "recruitment_vacancies", "department_id=$2"},
+		{"indikator KPI", "kpi_indicators", "department_id=$2"},
 		{"riwayat jabatan", "employee_career_history", "$2 IN (from_department_id, to_department_id)"},
 	}, []usage{
 		{"karyawan aktif", "employees", "department_id=$2 AND status='active'"},
 		{"sub-departemen aktif", "departments", "parent_id=$2 AND is_active"},
 		{"jabatan aktif", "positions", "department_id=$2 AND is_active"},
 		{"lowongan belum ditutup", "recruitment_vacancies", "department_id=$2 AND status<>'closed'"},
+		{"indikator KPI aktif", "kpi_indicators", "department_id=$2 AND is_active"},
 	}}
 	positionDel = deletable{"positions", "position", []usage{
 		{"karyawan", "employees", "position_id=$2"},
 		{"lowongan", "recruitment_vacancies", "position_id=$2"},
+		{"indikator KPI", "kpi_indicators", "position_id=$2"},
 		{"riwayat jabatan", "employee_career_history", "$2 IN (from_position_id, to_position_id)"},
 	}, []usage{
 		{"karyawan aktif", "employees", "position_id=$2 AND status='active'"},
 		{"lowongan belum ditutup", "recruitment_vacancies", "position_id=$2 AND status<>'closed'"},
+		{"indikator KPI aktif", "kpi_indicators", "position_id=$2 AND is_active"},
 	}}
 	shiftDel = deletable{"shifts", "shift", []usage{
 		{"karyawan", "employees", "shift_id=$2"},

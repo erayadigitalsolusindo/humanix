@@ -18,6 +18,7 @@ import (
 
 	"eraya-hr/backend/internal/auth"
 	"eraya-hr/backend/internal/db"
+	"eraya-hr/backend/internal/employee"
 	"eraya-hr/backend/internal/platform/crypto"
 )
 
@@ -239,10 +240,12 @@ func TestKPIDB(t *testing.T) {
 		t.Fatalf("hapus indikator setelah penilaian dihapus: %v", err)
 	}
 
+	testTargets(ctx, t, svc, app, co, adminAcc, emp1, emp2)
+
 	// HTTP.
 	authSvc := auth.New(app, []byte("0123456789abcdef0123456789abcdef"), time.Hour, 24*time.Hour)
 	router := chi.NewRouter()
-	NewHandler(svc, authSvc).Routes(router)
+	NewHandler(svc, authSvc, employee.New(app)).Routes(router)
 	var email string
 	if err := owner.QueryRow(ctx, `SELECT email FROM accounts WHERE id=$1`, adminAcc).Scan(&email); err != nil {
 		t.Fatal(err)
@@ -283,6 +286,26 @@ func TestKPIDB(t *testing.T) {
 	if rec := call(http.MethodPut, "/api/v1/kpi/evaluations/"+mk.ID.String(),
 		`{"note":"revisi","items":[{"indicator_id":"`+indB.ID.String()+`","score":92}]}`); rec.Code != http.StatusOK {
 		t.Fatalf("PUT penilaian = %d: %s", rec.Code, rec.Body.String())
+	}
+	// ESS: belum tertaut = 403; tertaut ke emp1 tidak melihat nilai emp2; tertaut ke emp2 melihat rinciannya.
+	mine := func(emp *uuid.UUID) (int, []Evaluation) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, `UPDATE employees SET account_id=CASE WHEN id=$2 THEN $3::uuid END WHERE company_id=$1`, co, emp, adminAcc); err != nil {
+			t.Fatal(err)
+		}
+		rec := call(http.MethodGet, "/api/mobile/v1/me/kpi", "")
+		var res struct{ Items []Evaluation }
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec.Code, res.Items
+	}
+	if code, _ := mine(nil); code != http.StatusForbidden {
+		t.Fatalf("akun tanpa karyawan harus 403, dapat %d", code)
+	}
+	if code, items := mine(&emp1); code != http.StatusOK || len(items) != 0 {
+		t.Fatalf("nilai karyawan lain tidak boleh terlihat: %d %+v", code, items)
+	}
+	if code, items := mine(&emp2); code != http.StatusOK || len(items) != 1 || items[0].ID != mk.ID || len(items[0].Items) != 1 {
+		t.Fatalf("KPI saya salah: %d %+v", code, items)
 	}
 	if rec := call(http.MethodDelete, "/api/v1/kpi/evaluations/"+mk.ID.String(), ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE penilaian = %d: %s", rec.Code, rec.Body.String())

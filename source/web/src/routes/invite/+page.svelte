@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import ThemeButton from '#lib/ThemeButton.svelte';
   import { ApiError, api } from '#lib/api';
+  import { appName, logo } from '#lib/brand.svelte.ts';
 
   // Terima undangan anggota (HR-ORG-05) tanpa login.
   type Info = { company_name: string; email: string; role: string; account_exists: boolean };
@@ -39,12 +40,12 @@
 </script>
 
 <header class="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
-  <a href="/login" class="flex items-center gap-2"><img src="/logo.webp" alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">Eraya HR</span></a>
+  <a href="/login" class="flex items-center gap-2"><img src={logo()} alt="" class="logo h-9 w-auto max-w-40 object-contain" /><span class="font-bold text-primary-900">{appName()}</span></a>
   <ThemeButton />
 </header>
 <main class="grid place-items-center p-6 pt-16">
   <div class="card card-pad w-full max-w-sm">
-    <p class="card-title">Undangan Eraya HR</p>
+    <p class="card-title">Undangan {appName()}</p>
     {#if done}
       <p class="mt-3 text-sm text-success">Undangan diterima. Silakan masuk dengan email {info?.email}.</p>
       <a class="btn btn-primary mt-5 w-full" href="/login">Masuk</a>

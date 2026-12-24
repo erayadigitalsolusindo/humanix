@@ -28,6 +28,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/login", h.login)
 		r.Post("/refresh", h.refresh)
 		r.Post("/logout", h.logout)
+		r.Get("/config", func(w http.ResponseWriter, _ *http.Request) {
+			httpx.JSON(w, http.StatusOK, map[string]bool{"eraya_sso": h.sso.Enabled()})
+		})
 		r.Get("/sso/start", h.ssoStart)
 		r.Get("/sso/callback", h.ssoCallback)
 		r.Post("/verify-email", h.verifyEmail)
@@ -353,6 +356,12 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
 	}
+	iasOn, err := h.svc.iasEnabled(r.Context(), p.CompanyID)
+	if err != nil {
+		slog.Error("me ias", "err", err)
+		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+		return
+	}
 	apps, iasURL := p.Apps, ""
 	if apps == nil {
 		apps = []string{}
@@ -362,6 +371,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"apps":        apps,
+		"ias_enabled": iasOn,
 		"ias_web_url": iasURL,
 		"ias_sso":     iasURL != "" && h.svc.iasSSO,
 		"companies":   companies,

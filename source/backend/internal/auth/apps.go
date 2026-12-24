@@ -196,6 +196,21 @@ func ResendIAS(ctx context.Context, tx pgx.Tx, accountID uuid.UUID) error {
 
 // ---- data portal di /auth/me ----
 
+// SetIASOn: environment server memuat alamat IAS.
+func (s *Service) SetIASOn(on bool) { s.iasOn = on }
+
+// iasEnabled: false = HR dijual tanpa IAS, jadi web menyembunyikan semua yang menyangkut IAS. Kredensial yang sudah tersimpan
+// di perusahaan ini juga berarti IAS dipakai, walau environment-nya kosong.
+func (s *Service) iasEnabled(ctx context.Context, companyID uuid.UUID) (on bool, err error) {
+	if s.iasOn || companyID == uuid.Nil {
+		return s.iasOn, nil
+	}
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ias_credentials WHERE company_id = $1)`, companyID).Scan(&on)
+	})
+	return
+}
+
 // SetIASWebURL: alamat web IAS untuk kartu portal; kosong = belum diatur. sso = server OIDC HR aktif, jadi kartu langsung
 // memulai login lewat HR; tanpa itu kartu membuka halaman login IAS.
 func (s *Service) SetIASWebURL(u string, sso bool) {
@@ -205,6 +220,7 @@ func (s *Service) SetIASWebURL(u string, sso bool) {
 type companyRef struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+	Code string    `json:"code"`
 }
 
 // roleLabel: nama tampilan peran pemanggil di perusahaan aktif; kosong bila belum ada perusahaan.
@@ -221,7 +237,7 @@ func (s *Service) roleLabel(ctx context.Context, p Principal) (label string, err
 
 // myCompanies: perusahaan akun ini, agar portal bisa ganti perusahaan tanpa akses HR.
 func (s *Service) myCompanies(ctx context.Context, accountID uuid.UUID) ([]companyRef, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.name FROM company_members cm JOIN companies c ON c.id = cm.company_id
+	rows, err := s.pool.Query(ctx, `SELECT c.id, c.name, c.code FROM company_members cm JOIN companies c ON c.id = cm.company_id
 		WHERE cm.account_id = $1 AND cm.apps <> '{}' ORDER BY c.created_at, c.name`, accountID)
 	if err != nil {
 		return nil, err

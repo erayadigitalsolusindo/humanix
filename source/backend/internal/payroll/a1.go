@@ -271,7 +271,7 @@ func renderA1PDF(companyName, companyNPWP, year string, s A1Slip) ([]byte, error
 	pdf.Ln(10)
 	pdf.SetFont("Helvetica", "", 8)
 	pdf.SetTextColor(110, 110, 110)
-	pdf.MultiCell(0, 4, "Dokumen ini dibuat otomatis oleh Eraya HR berdasarkan payroll final tahun pajak "+year+" pada "+time.Now().In(time.FixedZone("WIB", 7*3600)).Format("02-01-2006")+". Pastikan angka cocok dengan perhitungan pajak resmi sebelum dilaporkan ke DJP.", "", "L", false)
+	pdf.MultiCell(0, 4, "Dokumen ini dibuat otomatis berdasarkan payroll final tahun pajak "+year+" pada "+time.Now().In(time.FixedZone("WIB", 7*3600)).Format("02-01-2006")+". Pastikan angka cocok dengan perhitungan pajak resmi sebelum dilaporkan ke DJP.", "", "L", false)
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, err

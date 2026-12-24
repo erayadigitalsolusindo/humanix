@@ -59,10 +59,12 @@
   };
 
   const leaf = (key: string, label: string) => ({ key, label, acts: moduleActions[key] ?? actions });
+  const hidden = $derived(auth.iasOn ? [] : ['app_access', 'ias']); // tidak berarti tanpa IAS
   const tree = $derived.by<MatrixGroup[]>(() => {
-    const known = GROUPS.map((g) => ({ key: g.key, label: g.label, leaves: Object.entries(g.items).filter(([k]) => modules.includes(k)).map(([k, v]) => leaf(k, v)) }));
+    const mods = modules.filter((m) => !hidden.includes(m));
+    const known = GROUPS.map((g) => ({ key: g.key, label: g.label, leaves: Object.entries(g.items).filter(([k]) => mods.includes(k)).map(([k, v]) => leaf(k, v)) }));
     // Modul baru di server yang belum diberi label di sini tetap bisa diatur.
-    const rest = modules.filter((m) => !GROUPS.some((g) => m in g.items)).map((m) => leaf(m, m));
+    const rest = mods.filter((m) => !GROUPS.some((g) => m in g.items)).map((m) => leaf(m, m));
     return [...known, { key: 'g-other', label: 'Lainnya', leaves: rest }].filter((g) => g.leaves.length);
   });
 
@@ -95,6 +97,8 @@
 
   async function save(id: string, permissions: string[], label: string) {
     error = notice = '';
+    // Matriks hanya mengirim izin yang tampil; yang disembunyikan dipertahankan.
+    permissions = [...permissions, ...(roles.find((r) => r.id === id)?.permissions ?? []).filter((p) => hidden.includes(p.split(':')[0]))];
     try {
       const res = await api<Role>(`/api/v1/roles/${id}`, { method: 'PUT', body: JSON.stringify({ label, permissions }) });
       roles = roles.map((r) => (r.id === id ? { ...r, label: res.label, permissions: res.permissions } : r));

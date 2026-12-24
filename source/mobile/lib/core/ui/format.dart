@@ -72,8 +72,10 @@ String ymdShort(Object? s) {
   return d == null ? '${s ?? '-'}' : dateShort(d);
 }
 
-/// "2026-11" → "Nov 2026".
+/// "2026-11" → "Nov 2026"; periode KPI "2026-Q4" → "Triwulan 4 2026", "2026-S2" → "Semester 2 2026".
 String periodLabel(Object? p) {
+  final kpi = RegExp(r'^(\d{4})-([QS])(\d)$').firstMatch('${p ?? ''}');
+  if (kpi != null) return '${kpi[2] == 'Q' ? 'Triwulan' : 'Semester'} ${kpi[3]} ${kpi[1]}';
   final parts = '${p ?? ''}'.split('-');
   final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
   if (m == null || m < 1 || m > 12) return '${p ?? '-'}';

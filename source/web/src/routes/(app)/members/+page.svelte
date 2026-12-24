@@ -61,7 +61,7 @@
   const iasRoleLabel = (k = '') => IAS_ROLE[k] ?? k;
   // Peran yang benar-benar berlaku di IAS: pemilik IAS tetap pemilik apa pun pilihan yang tersimpan di HR.
   const iasRoleOf = (m: Member) => (iasOwner(m) ? 'owner' : (m.ias_role ?? ''));
-  const canApps = $derived(auth.can('app_access', 'view'));
+  const canApps = $derived(auth.iasOn && auth.can('app_access', 'view'));
   const shown = $derived(members.filter((m) => `${m.name} ${noEmail(m) ? '' : m.email} ${m.username ?? ''} ${roleLabel(m.role)}`.toLowerCase().includes(find.trim().toLowerCase())));
   const TONE: Record<string, string> = { owner: 'bg-amber-100 text-amber-800', admin_hr: 'bg-violet-100 text-violet-800' };
 
@@ -334,7 +334,8 @@
                     </td>
                   {/if}
                   <td class="whitespace-nowrap px-3 py-2.5 text-right">
-                    {#if auth.can('app_access', 'edit')}<button class="ic-btn" title="Atur akses aplikasi" aria-label="Atur akses aplikasi {m.name}" onclick={() => openApps(m)}><i class="icon-app-window" aria-hidden="true"></i></button>{/if}
+                    <!-- Tanpa IAS hanya perlu untuk mengembalikan akses HR yang pernah dicabut. -->
+                    {#if auth.can('app_access', 'edit') && (auth.iasOn || !m.apps?.includes('hr'))}<button class="ic-btn" title="Atur akses aplikasi" aria-label="Atur akses aplikasi {m.name}" onclick={() => openApps(m)}><i class="icon-app-window" aria-hidden="true"></i></button>{/if}
                     {#if auth.can('members', 'edit') && m.role !== 'owner'}<button class="ic-btn" title="Ganti kata sandi" aria-label="Ganti kata sandi {m.name}" onclick={() => { pwFor = m; newPass = ''; error = ''; }}><i class="icon-key-round" aria-hidden="true"></i></button>{/if}
                   </td>
                 </tr>
@@ -361,7 +362,7 @@
                   {#each assignable as r (r.id)}<option value={r.name}>{r.label}</option>{/each}
                 </select>
               </div>
-              {#if auth.can('app_access', 'edit')}
+              {#if auth.iasOn && auth.can('app_access', 'edit')}
                 <div>
                   <label class="label" for="m-access">Akses aplikasi</label>
                   <select class="input" id="m-access" bind:value={newAccess} onchange={() => { if (newAccess !== 'hr' && !iasRoles) loadIasRoles(); }}>
@@ -405,9 +406,9 @@
         <p class="text-sm text-slate-500">{appsFor.name}</p>
       </div>
       {@render alertBox()}
-      {@render appCard('hr', 'users', appsFor.role === 'owner' ? 'Wajib untuk Pemilik agar pengaturan perusahaan tidak terkunci.' : 'Hilangkan centang bila orang ini cukup membuka IAS saja, misalnya akuntan.', appsFor.role === 'owner' && appsForm.hr)}
-      {@render appCard('ias', 'calculator', 'Tidak aktif otomatis; pilih perannya di bawah.', false)}
-      {#if appsForm.ias}
+      {@render appCard('hr', 'users', appsFor.role === 'owner' ? 'Wajib untuk Pemilik agar pengaturan perusahaan tidak terkunci.' : auth.iasOn ? 'Hilangkan centang bila orang ini cukup membuka IAS saja, misalnya akuntan.' : 'Membuka aplikasi HR di perusahaan ini.', appsFor.role === 'owner' && appsForm.hr)}
+      {#if auth.iasOn}{@render appCard('ias', 'calculator', 'Tidak aktif otomatis; pilih perannya di bawah.', false)}{/if}
+      {#if auth.iasOn && appsForm.ias}
         <div>
           <label class="label" for="m-iasrole">Peran di Keuangan (IAS)</label>
           <select class="input" id="m-iasrole" bind:value={appsForm.ias_role} required disabled={!iasRoles}>
@@ -427,7 +428,7 @@
           </p>
         {/if}
       {/if}
-      <p class="text-xs text-slate-500">Perubahan langsung dikirim ke IAS. Mencabut akses IAS juga mengeluarkan orang ini dari IAS.</p>
+      {#if auth.iasOn}<p class="text-xs text-slate-500">Perubahan langsung dikirim ke IAS. Mencabut akses IAS juga mengeluarkan orang ini dari IAS.</p>{/if}
       <div class="flex justify-end gap-2">
         <button type="button" class="btn btn-outline" disabled={appsBusy} onclick={() => (appsFor = null)}>Batal</button>
         <button class="btn btn-primary" disabled={appsBusy}>{appsBusy ? 'Menyimpan…' : 'Simpan akses'}</button>

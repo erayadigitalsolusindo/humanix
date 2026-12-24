@@ -22,6 +22,7 @@ import (
 	"eraya-hr/backend/internal/asset"
 	"eraya-hr/backend/internal/attendance"
 	"eraya-hr/backend/internal/auth"
+	"eraya-hr/backend/internal/brand"
 	"eraya-hr/backend/internal/config"
 	"eraya-hr/backend/internal/dashboard"
 	"eraya-hr/backend/internal/db"
@@ -96,6 +97,7 @@ func run() error {
 	slog.Info("oidc server for IAS", "enabled", oidcH.Enabled())
 	dirSvc := directory.New(pool)
 	mailer := notify.NewMailer()
+	mailer.AppName = func(ctx context.Context) string { return brand.Name(ctx, pool) }
 	dirSvc.SetInviteMailer(mailer.Send, mailer.Enabled(), cfg.WebBaseURL)
 	dirH := directory.NewHandler(dirSvc, authSvc)
 	iasEnv := ias.Config{
@@ -105,7 +107,11 @@ func run() error {
 	}
 	iasClient := ias.New(iasEnv)
 	iasStore := ias.NewStore(pool, cfg.SecretKey, iasEnv)
-	authSvc.SetIASPush(ias.NewSyncer(pool, iasStore, cfg.WebBaseURL).Run)
+	iasSync := ias.NewSyncer(pool, iasStore, cfg.WebBaseURL)
+	iasSync.EnableCompanies(cfg.IASAPIURL(), cfg.IASSSOClientSecret)
+	authSvc.SetIASPush(iasSync.Run)
+	dirSvc.SetIASCompanies(iasSync.CompaniesEnabled())
+	dirH.SetIASBrand(iasSync)
 	iasH := ias.NewHandler(iasClient, iasStore, authSvc)
 	orgSvc := org.New(pool)
 	orgH := org.NewHandler(orgSvc, authSvc)
@@ -116,6 +122,7 @@ func run() error {
 	attH := attendance.NewHandler(attSvc, authSvc)
 	authSvc.SetEmailVerifier(rdb, mailer)
 	authSvc.SetWebBaseURL(cfg.WebBaseURL)
+	authSvc.SetIASOn(cfg.IASWebURL != "" || iasEnv.BaseURL != "")
 	authSvc.SetIASWebURL(cfg.IASWebURL, oidcH.Enabled())
 	leaveSvc := leave.New(pool, empSvc)
 	leaveSvc.SetMailer(mailer)
@@ -126,7 +133,7 @@ func run() error {
 	notificationH := notification.NewHandler(notification.New(pool), authSvc)
 	announcementH := announcement.NewHandler(announcement.New(pool), authSvc)
 	assetH := asset.NewHandler(asset.New(pool), authSvc)
-	kpiH := kpi.NewHandler(kpi.New(pool), authSvc)
+	kpiH := kpi.NewHandler(kpi.New(pool), authSvc, empSvc)
 	recruitmentH := recruitment.NewHandler(recruitment.New(pool, empSvc), authSvc)
 	extH := extapi.NewHandler(extapi.New(pool, cfg.SecretKey), rdb, authSvc, empSvc, attSvc, orgSvc, leaveSvc)
 	dashH := dashboard.NewHandler(attSvc, leaveSvc, empSvc, authSvc)

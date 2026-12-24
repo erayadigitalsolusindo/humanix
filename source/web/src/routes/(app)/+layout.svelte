@@ -4,9 +4,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError, api } from '#lib/api';
-  import { auth } from '#lib/auth.svelte';
+  import { auth, companyLabel } from '#lib/auth.svelte';
   import { ask, notify } from '#lib/alerts.svelte.ts';
-  import { brand } from '#lib/brand.svelte.ts';
+  import { appName, brand, logo } from '#lib/brand.svelte.ts';
   import EmptyBg from '#lib/EmptyBg.svelte';
   import { enterFull } from '#lib/fullscreen.ts';
   import { t } from '#lib/i18n/index.svelte.ts';
@@ -24,6 +24,7 @@
 
   const PROFILE = { href: '/profile', icon: 'circle-user', label: 'Profil Saya' };
   const NOTIF = { href: '/notifications', icon: 'bell', label: 'Notifikasi' };
+  const COMPANIES = menu.flatMap((g) => g.items).find((i) => i.href === '/companies')!;
   const winItems = [...menu.flatMap((g) => g.items), PROFILE, NOTIF];
   // Jendela tersemat diingat di peramban ini (hanya alamatnya) dan dibuka lagi saat halaman dimuat ulang.
   const pinned: string[] = (() => { try { const v = JSON.parse(localStorage.getItem('pinnedWins') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })();
@@ -54,7 +55,7 @@
   $effect(() => { if (menuOpen) searchEl?.focus(); else q = ''; });
   let cat = $state('');
   // Menu yang boleh dilihat; pencarian mencakup judul dan keterangan di semua kelompok.
-  const allowed = $derived(menu.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || i.perm.some((p) => auth.me?.permissions.includes(p))) })).filter((g) => g.items.length));
+  const allowed = $derived(menu.map((g) => ({ ...g, items: g.items.filter((i) => (!i.owner || auth.canCreateCompany) && (!i.ias || auth.iasOn) && (!i.perm || i.perm.some((p) => auth.me?.permissions.includes(p)))) })).filter((g) => g.items.length));
   const shown = $derived.by(() => {
     const s = q.trim().toLowerCase();
     if (!s) return allowed.filter((g) => !cat || g.label === cat);
@@ -174,7 +175,7 @@
 
   function toLogin() {
     if (embedded) window.top!.location.assign('/login'); // sesi habis: jangan tampilkan halaman masuk di dalam jendela
-    else goto('/login', { replaceState: true });
+    else goto('/login' + (page.url.pathname === '/' ? '' : `?next=${encodeURIComponent(page.url.pathname + page.url.search)}`), { replaceState: true });
   }
 
   onMount(() => {
@@ -247,7 +248,7 @@
   }
 
   const initials = $derived((auth.me?.account.name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join(''));
-  const title = $derived([wins.find((x) => x.id === activeId && !x.min)?.label, brand.name].filter(Boolean).join(' · '));
+  const title = $derived([wins.find((x) => x.id === activeId && !x.min)?.label, appName()].filter(Boolean).join(' · '));
 </script>
 
 <svelte:window onpagehide={saveWins} onblur={() => (away = true)} onfocus={() => (away = false)} />
@@ -268,12 +269,13 @@
 {:else if ready && auth.me}
   <div class="flex h-screen flex-col bg-primary-50">
     <header class="relative z-30 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-200 bg-white px-4 py-1.5">
-      <a href="/" class="flex shrink-0 items-center gap-2"><img src={brand.logo || '/logo.webp'} alt="" class="logo h-10 w-auto max-w-40 object-contain" /><span class="max-w-60 truncate text-[17px] font-bold text-primary-900">{brand.name}</span></a>
+      <a href="/" class="flex shrink-0 items-center gap-2"><img src={logo()} alt="" class="logo h-10 w-auto max-w-40 object-contain" /><span class="max-w-60 truncate text-[17px] font-bold text-primary-900">{appName()}</span></a>
       <div class="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-1 pl-2 pr-1.5">
         <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-800 text-base text-white"><i class="icon-building-2"></i></span>
         <select class="h-8 w-48 max-w-full truncate border border-slate-200 pl-2 text-sm font-semibold text-slate-800" aria-label="Perusahaan aktif" value={auth.me.company_id} onchange={changeCompany}>
-          {#each auth.companies as c (c.id)}<option class="bg-white" value={c.id}>{c.name}</option>{/each}
+          {#each auth.companies as c (c.id)}<option class="bg-white" value={c.id}>{companyLabel(c)}</option>{/each}
         </select>
+        {#if auth.canCreateCompany}<button type="button" aria-label="Tambah Perusahaan" onclick={() => openWin(COMPANIES, `/companies?new=${Date.now()}`)} class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-medium text-primary-900 hover:bg-primary-50"><i class="icon-plus"></i><span class="hidden lg:inline">Tambah Perusahaan</span></button>{/if}
       </div>
       <div class="flex-1"></div>
       <div class="flex items-center gap-2 text-sm">
@@ -292,6 +294,8 @@
           </summary>
           <div class="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
             <button class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-primary-50" onclick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); openWin(PROFILE); }}><i class="icon-circle-user text-base text-primary-900"></i>Profil Saya</button>
+            {#if brand.whatsapp}<a href="https://wa.me/{brand.whatsapp}" target="_blank" rel="noopener" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-primary-50"><i class="icon-message-circle text-base text-primary-900"></i>Bantuan WhatsApp</a>{/if}
+            {#if brand.email}<a href="mailto:{brand.email}" class="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-primary-50"><i class="icon-mail text-base text-primary-900"></i>Bantuan email</a>{/if}
             <button class="mt-1 flex w-full items-center gap-2.5 border-t border-slate-200 px-3 pb-1.5 pt-2.5 text-left text-red-600 hover:opacity-80" onclick={logout}><i class="icon-log-out text-base"></i>Keluar</button>
           </div>
         </details>

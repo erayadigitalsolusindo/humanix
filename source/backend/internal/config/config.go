@@ -77,6 +77,14 @@ func Load() (Config, error) {
 	return c, nil
 }
 
+// IASAPIURL: alamat API IAS untuk membuat perusahaan; kosong bila IAS_WEB_URL belum diatur. Web IAS meneruskan /api ke server API-nya.
+func (c Config) IASAPIURL() string {
+	if c.IASWebURL == "" {
+		return ""
+	}
+	return get("IAS_BASE_URL", c.IASWebURL)
+}
+
 func get(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v

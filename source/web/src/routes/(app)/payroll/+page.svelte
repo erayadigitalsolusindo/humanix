@@ -172,7 +172,7 @@
   }
 
   async function cancelRun(r: Run) {
-    const reason = await askText(`Batalkan payroll ${r.period} ${r.run_no}? Kasbon & reimbursement dikembalikan, slip ditarik${r.ias_status === 'none' ? '' : ', dan jurnal balik dikirim ke IAS'}.`, 'Alasan pembatalan');
+    const reason = await askText(`Batalkan payroll ${r.period} ${r.run_no}? Kasbon & reimbursement dikembalikan, slip ditarik${r.ias_status === 'none' || !auth.iasOn ? '' : ', dan jurnal balik dikirim ke IAS'}.`, 'Alasan pembatalan');
     if (!reason?.trim()) return;
     const recreate = await ask('Buat run koreksi (draft) untuk periode yang sama sekarang?');
     return act(async () => {
@@ -339,7 +339,7 @@
 <div class="flex flex-wrap items-end justify-between gap-4">
   <div>
     <h1 class="text-2xl font-semibold">Payroll</h1>
-    <p class="mt-1 text-sm text-muted">Hitung gaji dari absensi, PPh 21 TER/Pasal 17, lembur, kasbon, THR, slip gaji, dan kirim jurnal ke IAS. Mapping akun jurnal diatur di <a class="text-primary underline" href="/settings/ias#ias-mapping">Pengaturan → Integrasi IAS</a>.</p>
+    <p class="mt-1 text-sm text-muted">Hitung gaji dari absensi, PPh 21 TER/Pasal 17, lembur, kasbon, THR, dan slip gaji.{#if auth.iasOn}{' '}Jurnalnya dikirim ke IAS; mapping akun diatur di <a class="text-primary underline" href="/settings/ias#ias-mapping">Pengaturan → Integrasi IAS</a>.{/if}</p>
   </div>
 </div>
 
@@ -374,7 +374,7 @@
     {/if}
     <div class="table-wrap mt-4">
       <table class="table">
-        <thead><tr><th>Periode</th><th>Jenis</th><th>Status</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th><th>IAS</th><th>Aksi</th></tr></thead>
+        <thead><tr><th>Periode</th><th>Jenis</th><th>Status</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th>{#if auth.iasOn}<th>IAS</th>{/if}<th>Aksi</th></tr></thead>
         <tbody>
           {#each runs as r (r.id)}
             <tr>
@@ -390,12 +390,12 @@
               <td>{rp(r.deduction_total)}</td>
               <td>{rp(r.pph_total)}</td>
               <td class="font-semibold">{rp(r.net_total)}</td>
-              <td>
+              {#if auth.iasOn}<td>
                 <span class="badge {r.ias_status === 'posted' ? 'badge-success' : r.ias_status === 'failed' ? 'badge-danger' : 'badge-neutral'}">{iasLabel[r.ias_status] ?? r.ias_status}</span>
                 {#if r.ias_number}<br /><span class="text-xs text-muted">{r.ias_number}</span>{/if}
                 {#if r.ias_error}<br /><span class="text-xs text-danger">{r.ias_error}</span>{/if}
                 {#if r.status === 'cancelled' && r.reversal_ias_status !== 'none'}<br /><span class="text-xs {r.reversal_ias_status === 'failed' ? 'text-danger' : 'text-muted'}">Jurnal balik: {iasLabel[r.reversal_ias_status] ?? r.reversal_ias_status}{r.reversal_ias_error ? ` (${r.reversal_ias_error})` : ''}</span>{/if}
-              </td>
+              </td>{/if}
               <td class="space-x-1 whitespace-nowrap">
                 {#if r.status === 'draft' && canEdit}
                   <button class="btn btn-outline" onclick={() => calcRun(r.id)} disabled={busy}>Hitung</button>
@@ -403,16 +403,16 @@
                 {#if r.status === 'draft' && canApprove && r.item_count}
                   <button class="btn btn-primary" onclick={() => finalizeRun(r.id)} disabled={busy}>Finalisasi</button>
                 {/if}
-                {#if r.status === 'finalized' && canApprove && r.ias_status !== 'posted' && r.ias_status !== 'reversed'}
+                {#if auth.iasOn && r.status === 'finalized' && canApprove && r.ias_status !== 'posted' && r.ias_status !== 'reversed'}
                   <button class="btn btn-outline" onclick={() => postIAS(r.id)} disabled={busy}>Kirim ke IAS</button>
                 {/if}
-                {#if r.ias_status !== 'none' && canView}
+                {#if auth.iasOn && r.ias_status !== 'none' && canView}
                   <button class="btn btn-ghost" onclick={() => refreshIAS(r.id)} disabled={busy}>Cek status IAS</button>
                 {/if}
                 {#if r.status === 'finalized' && canApprove}
                   <button class="btn btn-ghost text-danger" onclick={() => cancelRun(r)} disabled={busy} title="Batalkan payroll final dan buat run koreksi">Batalkan</button>
                 {/if}
-                {#if r.status === 'cancelled' && r.reversal_ias_status === 'failed' && canApprove}
+                {#if auth.iasOn && r.status === 'cancelled' && r.reversal_ias_status === 'failed' && canApprove}
                   <button class="btn btn-outline" onclick={() => retryReversal(r.id)} disabled={busy}>Kirim jurnal balik</button>
                 {/if}
                 {#if r.status === 'finalized' && canView}
@@ -423,7 +423,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="10" class="text-center text-muted">Belum ada periode payroll.</td></tr>
+            <tr><td colspan={auth.iasOn ? 10 : 9} class="text-center text-muted">Belum ada periode payroll.</td></tr>
           {/each}
         </tbody>
       </table>

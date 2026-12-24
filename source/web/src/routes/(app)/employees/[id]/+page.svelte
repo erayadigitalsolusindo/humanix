@@ -297,8 +297,8 @@
     if (!emp) return;
     const off = emp.status === 'active';
     if (!(await ask(off
-      ? `Nonaktifkan ${emp.name}? Semua datanya tetap tersimpan. Data wajah, ikatan perangkat, dan akses IAS dicabut.`
-      : `Aktifkan kembali ${emp.name}? Akses IAS dan data wajah harus diberikan ulang.`))) return;
+      ? `Nonaktifkan ${emp.name}? Semua datanya tetap tersimpan. Data wajah${auth.iasOn ? ', ikatan perangkat, dan akses IAS' : ' dan ikatan perangkat'} dicabut.`
+      : `Aktifkan kembali ${emp.name}? ${auth.iasOn ? 'Akses IAS dan data' : 'Data'} wajah harus diberikan ulang.`))) return;
     run(
       () => (off ? api(`/api/v1/employees/${id}`, { method: 'DELETE' }) : api(`/api/v1/employees/${id}/activate`, { method: 'POST' })),
       `${emp.name} ${off ? 'dinonaktifkan' : 'diaktifkan kembali'}.`,
@@ -319,7 +319,7 @@
         x.subordinates > 0 && `- ${x.subordinates} bawahan menjadi tanpa atasan langsung.`
       ].filter(Boolean);
       const typed = await askText(
-        `HAPUS PERMANEN ${name}\n\nPresensi, cuti, gaji, dokumen, akun login, dan akses IAS dihapus dan tidak bisa dikembalikan.\n${notes.join('\n')}\n\nKetik nomor karyawan ${employee_no} untuk melanjutkan.`,
+        `HAPUS PERMANEN ${name}\n\nPresensi, cuti, gaji, dokumen, ${auth.iasOn ? 'akun login, dan akses IAS' : 'dan akun login'} dihapus dan tidak bisa dikembalikan.\n${notes.join('\n')}\n\nKetik nomor karyawan ${employee_no} untuk melanjutkan.`,
         'Nomor karyawan',
         { kind: 'danger' }
       );

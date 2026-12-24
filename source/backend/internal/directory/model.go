@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"eraya-hr/backend/internal/integration/ias"
 )
 
 // InputError membawa galat validasi per field (dipetakan ke details.fields).
@@ -15,7 +17,9 @@ func (e *InputError) Error() string { return "input tidak valid" }
 
 var (
 	ErrEmailTaken     = errors.New("email sudah terdaftar")
-	ErrNoOrganization = errors.New("akun belum terhubung ke organisasi")
+	ErrNotOrgOwner    = errors.New("bukan pemilik organisasi")
+	ErrBrandOwner     = errors.New("bukan pemilik organisasi utama")
+	ErrIASOff         = errors.New("IAS belum dihubungkan di server")
 	ErrOwnerRole      = errors.New("peran owner tidak bisa diberikan atau diubah")
 	ErrOwnerApp       = errors.New("akses HR owner tidak bisa dicabut")
 	ErrSelfRole       = errors.New("tidak boleh mengubah peran sendiri")
@@ -57,6 +61,9 @@ type CompanyInput struct {
 	Name      string `json:"name"`
 	LegalName string `json:"legal_name"`
 	NPWP      string `json:"npwp"`
+	Code      string `json:"code"`
+	// Terisi = perusahaan juga dibuat (atau ditautkan bila kredensialnya sudah ada) di IAS.
+	IAS *ias.CompanySetup `json:"ias"`
 }
 
 type Company struct {
@@ -67,6 +74,11 @@ type Company struct {
 	NPWP           string    `json:"npwp,omitempty"`
 	Timezone       string    `json:"timezone"`
 	CreatedAt      time.Time `json:"created_at"`
+	Code           string    `json:"code"`
+	CanEdit        bool      `json:"can_edit"` // pemanggil pemilik organisasinya
+	IASLinked      bool      `json:"ias_linked"`
+	IASSyncPending bool      `json:"ias_sync_pending"`
+	IASSyncError   string    `json:"ias_sync_error,omitempty"`
 }
 
 type Member struct {

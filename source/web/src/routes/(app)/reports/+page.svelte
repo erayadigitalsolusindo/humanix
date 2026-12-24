@@ -211,12 +211,12 @@
     </div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Periode</th><th>Jenis</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th><th>IAS</th></tr></thead>
+        <thead><tr><th>Periode</th><th>Jenis</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>PPh 21</th><th>Bersih</th>{#if auth.iasOn}<th>IAS</th>{/if}</tr></thead>
         <tbody>
           {#each summary as r (`${r.period}-${r.run_type}-${r.run_no}`)}
-            <tr><td class="font-mono text-xs">{r.period}</td><td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td><td>{r.items}</td><td>{rp(r.gross)}</td><td>{rp(r.deduction)}</td><td>{rp(r.pph)}{#if r.pph26}<span class="block text-xs text-muted">PPh 26 {rp(r.pph26)}</span>{/if}</td><td class="font-semibold">{rp(r.net)}</td><td>{r.ias_status}</td></tr>
+            <tr><td class="font-mono text-xs">{r.period}</td><td>{r.run_type === 'thr' ? 'THR' : 'Bulanan'}</td><td>{r.items}</td><td>{rp(r.gross)}</td><td>{rp(r.deduction)}</td><td>{rp(r.pph)}{#if r.pph26}<span class="block text-xs text-muted">PPh 26 {rp(r.pph26)}</span>{/if}</td><td class="font-semibold">{rp(r.net)}</td>{#if auth.iasOn}<td>{r.ias_status}</td>{/if}</tr>
           {:else}
-            <tr><td colspan="8" class="text-center text-muted">Belum ada payroll final di tahun ini.</td></tr>
+            <tr><td colspan={auth.iasOn ? 8 : 7} class="text-center text-muted">Belum ada payroll final di tahun ini.</td></tr>
           {/each}
         </tbody>
       </table>

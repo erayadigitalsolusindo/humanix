@@ -57,6 +57,7 @@ type Service struct {
 	rdb        *redis.Client // kode verifikasi ganti email; nil = fitur nonaktif
 	mail       Mailer
 	webBaseURL string // dasar tautan email verifikasi
+	iasOn      bool   // server disiapkan untuk IAS; lihat iasEnabled
 	iasWebURL  string // alamat web IAS untuk portal; kosong = belum diatur
 	iasSSO     bool   // server OIDC HR aktif: IAS dibuka tanpa login ulang
 	iasPush    func(ctx context.Context, companyID, accountID uuid.UUID)

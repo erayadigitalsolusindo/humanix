@@ -159,7 +159,7 @@ func (o *OIDC) discovery(w http.ResponseWriter, _ *http.Request) {
 		"scopes_supported":                      []string{"openid", "profile", "email"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_post"},
 		"code_challenge_methods_supported":      []string{"S256"},
-		"claims_supported":                      []string{"iss", "sub", "aud", "exp", "iat", "nonce", "sid", "email", "email_verified", "name"},
+		"claims_supported":                      []string{"iss", "sub", "aud", "exp", "iat", "nonce", "sid", "email", "email_verified", "name", "hr_company"},
 	})
 }
 
@@ -190,8 +190,7 @@ type oidcUser struct {
 }
 
 // oidcUser memeriksa akun aktif, sesi belum dicabut/kedaluwarsa, akses ias, dan email terverifikasi. Perusahaan
-// companyID didahulukan; bila tidak punya ias dipakai perusahaan lain yang punya, karena IAS menentukan sendiri
-// perusahaan yang dibuka dan id_token tidak membawa perusahaan.
+// companyID didahulukan; bila tidak punya ias dipakai perusahaan lain yang punya.
 func (s *Service) oidcUser(ctx context.Context, accountID, sessionID, companyID uuid.UUID) (oidcUser, error) {
 	var u oidcUser
 	var active, verified, session bool
@@ -326,6 +325,7 @@ type idTokenClaims struct {
 	Email         string `json:"email"`
 	EmailVerified bool   `json:"email_verified"`
 	Name          string `json:"name"`
+	HRCompany     string `json:"hr_company"` // perusahaan aktif di HR; IAS membuka perusahaan yang tertaut dengannya
 	jwt.RegisteredClaims
 }
 
@@ -364,7 +364,7 @@ func (o *OIDC) exchange(ctx context.Context, code, redirectURI, verifier string)
 		return nil, ErrInvalidSession
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, idTokenClaims{
-		Nonce: c.Nonce, SID: c.SessionID.String(), Email: u.Email, EmailVerified: true, Name: u.Name,
+		Nonce: c.Nonce, SID: c.SessionID.String(), Email: u.Email, EmailVerified: true, Name: u.Name, HRCompany: u.CompanyID.String(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: o.issuer, Subject: c.AccountID.String(), Audience: jwt.ClaimStrings{c.ClientID},
 			IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(oidcIDTokenTTL)),

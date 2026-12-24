@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="356" viewBox="0 0 1600 356" role="img" aria-labelledby="title desc">
+  <title id="title">Rumah Sakit Umum Banyumanik 2</title>
+  <desc id="desc">Logo rumah sakit dengan simbol palang hijau dan huruf B, serta tulisan Rumah Sakit Umum Banyumanik 2.</desc>
+  <g transform="translate(20 12)">
+    <path d="M104 0 H250 V104 H354 V250 H250 V354 H104 V250 H0 V104 H104 Z"
+          fill="#ffffff" stroke="#171717" stroke-width="12" stroke-linejoin="miter"/>
+    <path d="M118 17 H236 V118 H337 V236 H236 V337 H118 V236 H17 V118 H118 Z"
+          fill="#08722b" stroke="#ffffff" stroke-width="9" stroke-linejoin="miter"/>
+    <circle cx="177" cy="177" r="75" fill="#ffffff"/>
+    <text x="177" y="207" text-anchor="middle"
+          font-family="Arial, Helvetica, sans-serif" font-size="108" font-weight="700"
+          fill="#111111">B</text>
+  </g>
+  <g fill="#292d30" font-family="Arial, Helvetica, sans-serif" font-weight="700">
+    <text x="420" y="143" font-size="91" letter-spacing="0.5">RUMAH SAKIT UMUM</text>
+    <text x="420" y="259" font-size="91" letter-spacing="0.5">BANYUMANIK 2</text>
+  </g>
+</svg>

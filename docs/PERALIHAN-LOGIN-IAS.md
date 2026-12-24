@@ -61,6 +61,14 @@ Hasil kosong = semua siap. Selain itu, samakan emailnya, verifikasi email di HR,
 
 Baru setelah itu umumkan ke semua pengguna.
 
+### Satukan perusahaan
+
+Sejak `SSO_PROVIDER=hr`, perusahaan ditambah dan diubah di HR (menu **Perusahaan**); tombol Tambah Perusahaan di IAS membuka halaman itu. Perbarui IAS dulu, lalu HR.
+
+1. Tautkan dulu perusahaan yang sudah punya buku di IAS: pastikan kunci API-nya terisi di `/settings/ias`, lalu **Perusahaan → Ubah → Hubungkan ke IAS**. Pembukuannya tidak berubah, tetapi **nama di IAS mengikuti nama di HR**. Tanpa kunci API, buku baru yang dibuat.
+2. Setelah itu perusahaan baru cukup ditambah di HR.
+3. Akun yang membuat perusahaan dari HR menjadi owner di IAS tetapi belum punya sandi lokal di sana. Buat di IAS → Keamanan untuk keadaan HR mati.
+
 ## 5. Membatalkan
 
 1. IAS: kosongkan `SSO_PROVIDER` dan kembalikan `SSO_*` yang lama, lalu mulai ulang API.

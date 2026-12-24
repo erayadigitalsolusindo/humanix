@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/skip2/go-qrcode"
 
+	"eraya-hr/backend/internal/brand"
 	"eraya-hr/backend/internal/platform/crypto"
 )
 
@@ -186,8 +187,9 @@ func (s *Service) SetupMFA(ctx context.Context, accountID uuid.UUID) (MFASetup, 
 		return MFASetup{}, err
 	}
 	sec := b32.EncodeToString(secret)
-	u := url.URL{Scheme: "otpauth", Host: "totp", Path: "/Eraya HR:" + email,
-		RawQuery: url.Values{"secret": {sec}, "issuer": {"Eraya HR"}, "digits": {"6"}, "period": {"30"}}.Encode()}
+	app := brand.Name(ctx, s.pool)
+	u := url.URL{Scheme: "otpauth", Host: "totp", Path: "/" + app + ":" + email,
+		RawQuery: url.Values{"secret": {sec}, "issuer": {app}, "digits": {"6"}, "period": {"30"}}.Encode()}
 	png, err := qrcode.Encode(u.String(), qrcode.Medium, 256)
 	if err != nil {
 		return MFASetup{}, err

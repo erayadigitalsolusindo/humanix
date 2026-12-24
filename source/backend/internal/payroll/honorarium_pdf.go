@@ -97,7 +97,7 @@ func renderHonorariumPDF(companyName, companyNPWP string, layout PayslipLayout, 
 	pdf.Ln(12)
 	pdf.SetFont("Helvetica", "", 8)
 	pdf.SetTextColor(110, 110, 110)
-	pdf.MultiCell(0, 4, "Dokumen ini dibuat otomatis oleh Eraya HR pada "+time.Now().In(time.FixedZone("WIB", 7*3600)).Format("02-01-2006")+
+	pdf.MultiCell(0, 4, "Dokumen ini dibuat otomatis pada "+time.Now().In(time.FixedZone("WIB", 7*3600)).Format("02-01-2006")+
 		". Bukti potong resmi diterbitkan melalui aplikasi DJP (Coretax); pastikan angka sama sebelum dilaporkan.", "", "L", false)
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {

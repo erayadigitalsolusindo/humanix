@@ -93,9 +93,11 @@ paths:
           schema: { type: string }
       responses:
         "302": { description: "Redirect ke web (#access_token, #refresh_token, #expires_in) atau /login?sso_error=..." }
+  /api/v1/auth/config:
+    get: { summary: "Cara masuk yang tersedia, tanpa login {eraya_sso}", responses: { "200": { description: OK } } }
   /api/v1/auth/me:
     get:
-      summary: "Profil akun, perusahaan aktif, peran (role = kunci, role_label = nama tampilan), izin, security {email_verified, mfa_enabled, has_password}, apps [hr|ias] di perusahaan aktif, ias_web_url (kosong bila tanpa akses ias atau IAS_WEB_URL belum diatur), ias_sso (true = server OIDC HR aktif; buka <ias_web_url>/auth/eraya/start), dan companies [{id, name}] yang bisa dibuka akun ini"
+      summary: "Profil akun, perusahaan aktif, peran (role = kunci, role_label = nama tampilan), izin, security {email_verified, mfa_enabled, has_password}, apps [hr|ias] di perusahaan aktif, ias_enabled (false = HR berjalan tanpa IAS; web menyembunyikan menu, kolom, dan akses IAS), ias_web_url (kosong bila tanpa akses ias atau IAS_WEB_URL belum diatur), ias_sso (true = server OIDC HR aktif; buka <ias_web_url>/auth/eraya/start), dan companies [{id, name}] yang bisa dibuka akun ini"
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: Profil }
@@ -246,7 +248,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Company" }
     post:
-      summary: Buat perusahaan baru (akun menjadi owner)
+      summary: "Buat perusahaan baru (pemilik organisasi, HR-DIR-017; akun menjadi owner). ias terisi = dibuat juga di IAS atau ditautkan bila kredensialnya sudah ada; server belum dihubungkan 503 HR-DIR-018. IAS mati = tetap 201 dengan ias_sync_pending dan ias_sync_error, diulang otomatis"
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -256,12 +258,32 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string }
+                name: { type: string, maxLength: 150 }
+                code: { type: string, maxLength: 10 }
                 legal_name: { type: string }
-                npwp: { type: string }
+                npwp: { type: string, description: 15 atau 16 angka }
+                ias:
+                  type: object
+                  nullable: true
+                  properties:
+                    is_pkp: { type: boolean }
+                    fiscal_year_start_month: { type: integer, minimum: 1, maximum: 12 }
+                    company_type: { type: string, enum: [single, group] }
+                    group_company_name: { type: string }
       responses:
-        "201": { description: Perusahaan dibuat }
+        "201": { description: Company }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/companies/{id}:
+    put: { summary: "Ubah perusahaan (pemilik organisasi, HR-DIR-017); body sama dengan POST. Yang tertaut ikut diubah di IAS; ias terisi = hubungkan ke IAS bila belum tertaut", security: [{ bearerAuth: [] }], responses: { "200": { description: "Company" }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } }
+  /api/v1/brand:
+    get: { summary: "Whitelabel instalasi, tanpa login {name, color, headline, tagline, login_style ('' umum | hospital), hide_sso, hide_docs, whatsapp, email, terms_url, privacy_url, logo, favicon, login_bg}; gambar = alamat, kosong = bawaan", responses: { "200": { description: "Brand" } } }
+    put: { summary: "Simpan whitelabel (pemilik organisasi utama, HR-DIR-019), lalu kirim ke IAS. logo & favicon PNG base64 (maks 600 px, 600 KB), login_bg JPEG base64 (maks 1920 px, 1 MB); null = tidak diubah, kosong = hapus. IAS mati = tetap 200 dengan ias_sync_pending dan ias_sync_error, diulang otomatis. Log brand.update", security: [{ bearerAuth: [] }], responses: { "200": { description: "{ias_available, ias_sync_pending, ias_sync_error}" }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/v1/brand/status:
+    get: { summary: "Keadaan pengiriman whitelabel ke IAS (pemilik organisasi utama, HR-DIR-019)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{ias_available, ias_sync_pending, ias_sync_error}" }, "403": { $ref: "#/components/responses/Error" } } }
+  /api/v1/brand/{image}:
+    get: { summary: "Gambar whitelabel, tanpa login: logo, favicon, atau login-bg; memakai bawaan = 404 HR-DIR-020", responses: { "200": { description: "PNG atau JPEG" }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/roles:
     post: { summary: "Buat peran dinamis {name 2–50, permissions: ['modul:aksi']}; modul katalog per menu, aksi harus termasuk module_actions modul itu (GET /api/v1/roles memuat modules, actions, module_actions; modul tanpa entri = semua aksi); nama ganda 409 HR-DIR-010; izin yang tidak dimiliki pembuat 403 HR-DIR-014 (members:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: "Role" }, "403": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
     get:
@@ -864,29 +886,46 @@ paths:
     put: { summary: "Ubah pengumuman (settings:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Hapus pengumuman (settings:edit)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/kpi/indicators:
-    get: { summary: "Daftar indikator KPI (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
+    get: { summary: "Daftar indikator KPI (kpi:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items}" } } }
     post:
-      summary: "Buat indikator KPI (employees:edit); bobot 1–100, default 1"
+      summary: "Buat indikator KPI (kpi:edit); bobot 1–100, default 1"
       security: [{ bearerAuth: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code, name], properties: { code: { type: string, maxLength: 30 }, name: { type: string, maxLength: 100 }, unit: { type: string, maxLength: 20 }, weight: { type: integer, minimum: 1, maximum: 100 }, is_active: { type: boolean } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code, name], properties: { code: { type: string, maxLength: 30 }, name: { type: string, maxLength: 100 }, unit: { type: string, maxLength: 20 }, weight: { type: integer, minimum: 1, maximum: 100 }, is_active: { type: boolean }, target: { type: number, nullable: true, description: "null = skor 0–100 diisi manual" }, direction: { type: string, enum: [higher, lower] }, source: { type: string, enum: [manual, attendance, punctuality, tasks], description: "selain manual: realisasi persen dihitung server, target bawaan 100" }, department_id: { type: string, format: uuid, nullable: true }, position_id: { type: string, format: uuid, nullable: true } } } } } }
       responses: { "201": { description: Indikator }, "400": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error", description: "Kode indikator sudah dipakai (HR-KPI-003)" } }
   /api/v1/kpi/indicators/{id}:
     put:
-      summary: "Ubah indikator KPI (employees:edit); is_active=false menonaktifkan tanpa menghapus riwayat"
+      summary: "Ubah indikator KPI (kpi:edit); is_active=false menonaktifkan tanpa menghapus riwayat"
       security: [{ bearerAuth: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code, name], properties: { code: { type: string }, name: { type: string }, unit: { type: string }, weight: { type: integer, minimum: 1, maximum: 100 }, is_active: { type: boolean } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code, name], properties: { code: { type: string }, name: { type: string }, unit: { type: string }, weight: { type: integer, minimum: 1, maximum: 100 }, is_active: { type: boolean }, target: { type: number, nullable: true, description: "null = skor 0–100 diisi manual" }, direction: { type: string, enum: [higher, lower] }, source: { type: string, enum: [manual, attendance, punctuality, tasks], description: "selain manual: realisasi persen dihitung server, target bawaan 100" }, department_id: { type: string, format: uuid, nullable: true }, position_id: { type: string, format: uuid, nullable: true } } } } } }
       responses: { "200": { description: Indikator }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
-    delete: { summary: "Hapus indikator KPI (employees:delete); ditolak 409 HR-KPI-004 bila masih dipakai penilaian", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus indikator KPI (kpi:delete); ditolak 409 HR-KPI-004 bila masih dipakai penilaian", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } } }
+  /api/v1/kpi/summary:
+    get:
+      summary: "Pemantauan KPI satu periode (kpi:view): karyawan aktif beserta skor (null = belum dinilai), skor periode sebelumnya, tren 6 periode, rata-rata per indikator; period kosong = penilaian terakhir"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: period, in: query, schema: { type: string, example: "2026-12" } }
+        - { name: department_id, in: query, schema: { type: string, format: uuid } }
+        - { name: format, in: query, schema: { type: string, enum: [csv, xlsx] } }
+      responses: { "200": { description: "{period, periods, departments, positions, employees, trend, indicators}" }, "400": { $ref: "#/components/responses/Error" } }
+  /api/v1/kpi/form:
+    get:
+      summary: "Indikator aktif yang berlaku untuk karyawan pada periode itu, dengan realisasi otomatis bila ada datanya (kpi:edit)"
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: employee_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: period, in: query, required: true, schema: { type: string, example: "2026-12" } }
+      responses: { "200": { description: "{items}" }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } }
   /api/v1/kpi/evaluations:
     get:
-      summary: "Daftar penilaian KPI per periode tanpa rincian indikator (employees:view)"
+      summary: "Daftar penilaian KPI per periode tanpa rincian indikator (kpi:view)"
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: employee_id, in: query, schema: { type: string, format: uuid } }
         - { name: period, in: query, schema: { type: string, example: "2026-Q4" } }
       responses: { "200": { description: "{items}" } }
     post:
-      summary: "Buat penilaian KPI karyawan untuk satu periode (employees:edit); skor akhir = rata-rata berbobot (0–100), grade A ≥ 90, B ≥ 80, C ≥ 70, D < 70; satu penilaian per karyawan per periode"
+      summary: "Buat penilaian KPI karyawan untuk satu periode (kpi:edit); skor akhir = rata-rata berbobot (0–100), grade A ≥ 90, B ≥ 80, C ≥ 70, D < 70; satu penilaian per karyawan per periode"
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -905,10 +944,11 @@ paths:
                   maxItems: 50
                   items:
                     type: object
-                    required: [indicator_id, score]
+                    required: [indicator_id]
                     properties:
                       indicator_id: { type: string, format: uuid }
-                      score: { type: integer, minimum: 0, maximum: 100 }
+                      score: { type: integer, minimum: 0, maximum: 100, description: "hanya untuk indikator tanpa target" }
+                      actual: { type: number, description: "realisasi; wajib untuk indikator bertarget yang diisi manual" }
                       note: { type: string, maxLength: 200 }
       responses:
         "201": { description: Penilaian dengan rincian indikator }
@@ -916,13 +956,13 @@ paths:
         "404": { $ref: "#/components/responses/Error", description: "Karyawan tidak ditemukan (HR-KPI-007)" }
         "409": { $ref: "#/components/responses/Error", description: "Periode sudah dinilai (HR-KPI-006)" }
   /api/v1/kpi/evaluations/{id}:
-    get: { summary: "Detail penilaian KPI beserta rincian indikator (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Penilaian }, "404": { $ref: "#/components/responses/Error" } } }
+    get: { summary: "Detail penilaian KPI beserta rincian indikator (kpi:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: Penilaian }, "404": { $ref: "#/components/responses/Error" } } }
     put:
-      summary: "Ubah catatan dan rincian penilaian KPI (employees:edit); total dan grade dihitung ulang, periode tetap. Indikator nonaktif yang sudah tercatat di penilaian ini tetap boleh disimpan."
+      summary: "Ubah catatan dan rincian penilaian KPI (kpi:edit); total dan grade dihitung ulang, periode tetap. Indikator nonaktif yang sudah tercatat di penilaian ini tetap boleh disimpan."
       security: [{ bearerAuth: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [items], properties: { note: { type: string, maxLength: 500 }, items: { type: array, minItems: 1, items: { type: object, required: [indicator_id, score], properties: { indicator_id: { type: string, format: uuid }, score: { type: integer, minimum: 0, maximum: 100 }, note: { type: string, maxLength: 200 } } } } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [items], properties: { note: { type: string, maxLength: 500 }, items: { type: array, minItems: 1, items: { type: object, required: [indicator_id], properties: { indicator_id: { type: string, format: uuid }, score: { type: integer, minimum: 0, maximum: 100 }, actual: { type: number }, note: { type: string, maxLength: 200 } } } } } } } } }
       responses: { "200": { description: Penilaian }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } }
-    delete: { summary: "Hapus penilaian KPI (employees:delete)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
+    delete: { summary: "Hapus penilaian KPI (kpi:delete)", security: [{ bearerAuth: [] }], responses: { "204": { description: Dihapus }, "404": { $ref: "#/components/responses/Error" } } }
   /api/v1/recruitment/vacancies:
     get:
       summary: "Daftar lowongan rekrutmen; ?status=draft|open|closed&search= (employees:view)"
@@ -998,6 +1038,8 @@ paths:
     post: { summary: "Tambah tugas dengan status/tenggat/klien/penanggung jawab (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "201": { description: Dibuat } } }
   /api/v1/tasks/{id}:
     put: { summary: "Ubah tugas (status/tenggat/klien/penanggung jawab) (attendance:edit)", security: [{ bearerAuth: [] }], responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } } }
+  /api/mobile/v1/me/kpi:
+    get: { summary: "KPI saya: 12 penilaian terbaru karyawan milik akun beserta rincian indikator dan catatan (cukup login)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{items: Penilaian[]}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
   /api/mobile/v1/me/tasks:
     get: { summary: "HR-TT-03 Tugas saya: tugas yang ditugaskan ke karyawan milik akun (cukup login); ?status=todo|in_progress|done", security: [{ bearerAuth: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [todo, in_progress, done] } }], responses: { "200": { description: "{items: Task[]}" }, "403": { description: "Akun belum tertaut ke karyawan (HR-EMP-004)" } } }
   /api/mobile/v1/me/tasks/{id}/status:
@@ -1448,3 +1490,8 @@ components:
         npwp: { type: string }
         timezone: { type: string }
         created_at: { type: string, format: date-time }
+        code: { type: string }
+        can_edit: { type: boolean }
+        ias_linked: { type: boolean }
+        ias_sync_pending: { type: boolean }
+        ias_sync_error: { type: string }

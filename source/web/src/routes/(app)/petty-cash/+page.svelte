@@ -147,8 +147,8 @@
   <div>
     <h1 class="text-2xl font-semibold">Kas Kecil</h1>
     <p class="mt-1 text-sm text-muted">
-      Catat saldo awal, top up, dan pengeluaran kas kecil per dompet atau pemegang kas. Jurnal ke IAS memakai mapping akun di
-      <a class="font-semibold hover:underline" href="/settings/ias#ias-mapping">Integrasi IAS</a>.
+      Catat saldo awal, top up, dan pengeluaran kas kecil per dompet atau pemegang kas.
+      {#if auth.iasOn}Jurnal ke IAS memakai mapping akun di <a class="font-semibold hover:underline" href="/settings/ias#ias-mapping">Integrasi IAS</a>.{/if}
     </p>
   </div>
   {#if canView}
@@ -234,7 +234,7 @@
   </div>
   <div class="table-wrap mt-3">
     <table class="table">
-      <thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th>Jumlah</th><th>Jurnal IAS</th></tr></thead>
+      <thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th>Jumlah</th>{#if auth.iasOn}<th>Jurnal IAS</th>{/if}</tr></thead>
       <tbody>
         {#each filteredTxns as t (t.id)}
           <tr>
@@ -244,7 +244,7 @@
             <td>{t.category || '—'}</td>
             <td>{t.description}</td>
             <td class="font-semibold">{t.type === 'topup' ? '+' : '−'} {rp(t.amount)}</td>
-            <td class="whitespace-nowrap">
+            {#if auth.iasOn}<td class="whitespace-nowrap">
               {#if t.ias_status !== 'none'}
                 <span class="badge {t.ias_status === 'failed' ? 'badge-danger' : t.ias_status === 'posted' ? 'badge-success' : 'badge-neutral'}" title={t.ias_error ?? ''}>
                   {iasLabels[t.ias_status] ?? t.ias_status}
@@ -253,10 +253,10 @@
               {#if canPost && (t.ias_status === 'none' || t.ias_status === 'failed' || t.ias_status === 'reversed')}
                 <button class="btn btn-ghost px-2 py-1 text-xs" disabled={busy} onclick={() => postToIAS(t)}>Kirim ke IAS</button>
               {/if}
-            </td>
+            </td>{/if}
           </tr>
         {:else}
-          <tr><td colspan="7" class="text-center text-muted">Belum ada mutasi kas kecil.</td></tr>
+          <tr><td colspan={auth.iasOn ? 7 : 6} class="text-center text-muted">Belum ada mutasi kas kecil.</td></tr>
         {/each}
       </tbody>
     </table>

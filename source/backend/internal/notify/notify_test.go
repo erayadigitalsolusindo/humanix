@@ -66,15 +66,15 @@ func fakeSMTP(t *testing.T) (addr string, got chan string, stop func()) {
 func TestSendEmail(t *testing.T) {
 	addr, got, stop := fakeSMTP(t)
 	defer stop()
-	m := &Mailer{addr: addr, from: "Eraya HR <noreply@contoh.id>"}
+	m := &Mailer{addr: addr, from: "Eraya HR <noreply@contoh.id>", AppName: func(context.Context) string { return "RS Contoh" }}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := m.Send(ctx, "karyawan@contoh.id", "Status cuti", "Halo Karyawan,\nCuti disetujui."); err != nil {
+	if err := m.Send(ctx, "karyawan@contoh.id", "Status cuti", "Halo Karyawan,\nCuti disetujui.\n— Eraya HR"); err != nil {
 		t.Fatalf("kirim gagal: %v", err)
 	}
 	select {
 	case msg := <-got:
-		for _, want := range []string{"To: karyawan@contoh.id", "Subject: Status cuti", "Cuti disetujui.", "From: \"Eraya HR\" <noreply@contoh.id>"} {
+		for _, want := range []string{"To: karyawan@contoh.id", "Subject: Status cuti", "Cuti disetujui.", "— RS Contoh", "From: \"RS Contoh\" <noreply@contoh.id>"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("email tidak memuat %q:\n%s", want, msg)
 			}

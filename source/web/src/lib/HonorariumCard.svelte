@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ask } from '#lib/alerts.svelte.ts';
   import { ApiError, api } from '#lib/api';
+  import { auth } from '#lib/auth.svelte';
   import MoneyInput from '#lib/MoneyInput.svelte';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
@@ -75,7 +76,7 @@
   {/if}
   <div class="table-wrap mt-4">
     <table class="table">
-      <thead><tr><th>Tanggal</th><th>Penerima</th><th>Keterangan</th><th>Bruto</th><th>DPP</th><th>PPh 21</th><th>Dibayar</th><th>IAS</th><th></th></tr></thead>
+      <thead><tr><th>Tanggal</th><th>Penerima</th><th>Keterangan</th><th>Bruto</th><th>DPP</th><th>PPh 21</th><th>Dibayar</th>{#if auth.iasOn}<th>IAS</th>{/if}<th></th></tr></thead>
       <tbody>
         {#each items as h (h.id)}
           <tr>
@@ -83,18 +84,18 @@
             <td><p class="font-medium">{h.payee_name}</p><p class="font-mono text-xs text-muted">{h.payee_nik}</p></td>
             <td>{h.description}</td>
             <td>{rp(h.gross)}</td><td>{rp(h.dpp)}</td><td>{rp(h.pph21)}</td><td class="font-semibold">{rp(h.net)}</td>
-            <td>
+            {#if auth.iasOn}<td>
               <span class="badge {h.ias_status === 'failed' ? 'badge-danger' : h.ias_status === 'none' ? 'badge-neutral' : 'badge-success'}">{iasLabel[h.ias_status] ?? h.ias_status}</span>
               {#if h.ias_error}<p class="text-xs text-danger">{h.ias_error}</p>{/if}
-            </td>
+            </td>{/if}
             <td class="whitespace-nowrap">
               <button class="btn btn-ghost btn-sm" onclick={() => download(`/api/v1/honorarium/${h.id}/pdf`, `bukti-potong-${h.bp_no.replaceAll('/', '-')}.pdf`)}>Bukti potong</button>
-              {#if canApprove && (h.ias_status === 'none' || h.ias_status === 'failed')}<button class="btn btn-outline btn-sm" onclick={() => run(() => api(`/api/v1/honorarium/${h.id}/post-to-ias`, { method: 'POST' }))} disabled={busy}>Kirim ke IAS</button>{/if}
+              {#if auth.iasOn && canApprove && (h.ias_status === 'none' || h.ias_status === 'failed')}<button class="btn btn-outline btn-sm" onclick={() => run(() => api(`/api/v1/honorarium/${h.id}/post-to-ias`, { method: 'POST' }))} disabled={busy}>Kirim ke IAS</button>{/if}
               {#if canEdit && (h.ias_status === 'none' || h.ias_status === 'failed' || h.ias_status === 'reversed')}<button class="btn btn-ghost btn-sm text-danger" onclick={async () => (await ask('Hapus pembayaran ini?')) && run(() => api(`/api/v1/honorarium/${h.id}`, { method: 'DELETE' }))} disabled={busy}>Hapus</button>{/if}
             </td>
           </tr>
         {:else}
-          <tr><td colspan="9" class="text-center text-muted">Belum ada honorarium di tahun ini.</td></tr>
+          <tr><td colspan={auth.iasOn ? 9 : 8} class="text-center text-muted">Belum ada honorarium di tahun ini.</td></tr>
         {/each}
       </tbody>
     </table>

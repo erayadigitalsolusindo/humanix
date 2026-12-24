@@ -16,6 +16,8 @@ import (
 type Handler struct {
 	svc  *Service
 	auth *auth.Service
+
+	iasBrand IASBrand // nil = whitelabel tidak dikirim ke IAS
 }
 
 func NewHandler(svc *Service, authSvc *auth.Service) *Handler {
@@ -27,6 +29,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.Get("/api/v1/companies", h.listCompanies)
 		r.Post("/api/v1/companies", h.createCompany)
+		r.Put("/api/v1/companies/{id}", h.updateCompany)
+		r.Get("/api/v1/brand/status", h.brandStatus)
+		r.Put("/api/v1/brand", h.saveBrand)
 		r.With(auth.Require("members", "view")).Get("/api/v1/roles", h.listRoles)
 		r.With(auth.Require("members", "edit")).Post("/api/v1/roles", h.createRole)
 		r.With(auth.Require("members", "edit")).Put("/api/v1/roles/{id}", h.updateRole)
@@ -41,33 +46,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("members", "create")).Post("/api/v1/members/invitations", h.invite)
 		r.With(auth.Require("members", "create")).Delete("/api/v1/members/invitations/{id}", h.revokeInvitation)
 	})
+	r.Get("/api/v1/brand", h.getBrand)
+	r.Get("/api/v1/brand/{image:logo|favicon|login-bg}", h.brandImage)
 	r.Post("/api/v1/invitations/lookup", h.invitationInfo)
 	r.Post("/api/v1/invitations/accept", h.acceptInvitation)
-}
-
-func (h *Handler) listCompanies(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.From(r.Context())
-	companies, err := h.svc.ListCompanies(r.Context(), p.AccountID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": companies})
-}
-
-func (h *Handler) createCompany(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.From(r.Context())
-	var in CompanyInput
-	if err := httpx.Decode(r, &in); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
-		return
-	}
-	co, err := h.svc.CreateCompany(r.Context(), p.AccountID, in)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	httpx.JSON(w, http.StatusCreated, co)
 }
 
 func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request) {
@@ -254,8 +236,12 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-002", "Input tidak valid.", map[string]any{"fields": ie.Fields})
 	case errors.Is(err, ErrEmailTaken):
 		httpx.Error(w, http.StatusConflict, "HR-DIR-001", "Email sudah terdaftar.", nil)
-	case errors.Is(err, ErrNoOrganization):
-		httpx.Error(w, http.StatusConflict, "HR-DIR-002", "Akun belum terhubung ke organisasi.", nil)
+	case errors.Is(err, ErrNotOrgOwner):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-017", "Hanya pemilik organisasi yang bisa menambah atau mengubah perusahaan.", nil)
+	case errors.Is(err, ErrBrandOwner):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-019", "Hanya pemilik organisasi utama yang bisa mengubah whitelabel.", nil)
+	case errors.Is(err, ErrIASOff):
+		httpx.Error(w, http.StatusServiceUnavailable, "HR-DIR-018", "IAS belum dihubungkan di server. Isi IAS_WEB_URL dan IAS_SSO_CLIENT_SECRET.", nil)
 	case errors.Is(err, ErrOwnerRole):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-003", "Peran owner tidak bisa diberikan atau diubah.", nil)
 	case errors.Is(err, auth.ErrAppAccess):

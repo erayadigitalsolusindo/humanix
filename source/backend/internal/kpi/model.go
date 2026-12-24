@@ -3,6 +3,7 @@ package kpi
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,19 +21,30 @@ var (
 	ErrEmployeeNotFound = errors.New("karyawan tidak ditemukan")
 )
 
+// maxValue: batas target/realisasi, sesuai numeric(14,2).
+const maxValue = 999_999_999_999
+
 type InputError struct{ Fields map[string]string }
 
 func (e *InputError) Error() string { return "input tidak valid" }
 
 type Indicator struct {
-	ID        uuid.UUID `json:"id"`
-	Code      string    `json:"code"`
-	Name      string    `json:"name"`
-	Unit      string    `json:"unit"`
-	Weight    int       `json:"weight"`
-	IsActive  bool      `json:"is_active"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID       uuid.UUID `json:"id"`
+	Code     string    `json:"code"`
+	Name     string    `json:"name"`
+	Unit     string    `json:"unit"`
+	Weight   int       `json:"weight"`
+	IsActive bool      `json:"is_active"`
+	// Target nil = skor 0–100 diisi manual; terisi = skor dihitung dari realisasi.
+	Target         *float64   `json:"target"`
+	Direction      string     `json:"direction"` // higher | lower
+	Source         string     `json:"source"`    // manual | attendance | punctuality | tasks
+	DepartmentID   *uuid.UUID `json:"department_id"`
+	DepartmentName string     `json:"department_name"`
+	PositionID     *uuid.UUID `json:"position_id"`
+	PositionName   string     `json:"position_name"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 type IndicatorInput struct {
@@ -41,13 +53,29 @@ type IndicatorInput struct {
 	Unit     string `json:"unit"`
 	Weight   int    `json:"weight"`
 	IsActive *bool  `json:"is_active"`
+
+	Target       *float64   `json:"target"`
+	Direction    string     `json:"direction"`
+	Source       string     `json:"source"`
+	DepartmentID *uuid.UUID `json:"department_id"`
+	PositionID   *uuid.UUID `json:"position_id"`
+}
+
+// item: salinan definisi indikator untuk rincian penilaian.
+func (x Indicator) item() EvaluationItem {
+	return EvaluationItem{IndicatorID: &x.ID, IndicatorName: x.Name, Unit: x.Unit, Weight: x.Weight, Target: x.Target, Direction: x.Direction, Source: x.Source}
 }
 
 type EvaluationItem struct {
 	ID            uuid.UUID  `json:"id"`
 	IndicatorID   *uuid.UUID `json:"indicator_id"`
 	IndicatorName string     `json:"indicator_name"`
+	Unit          string     `json:"unit"`
 	Weight        int        `json:"weight"`
+	Target        *float64   `json:"target"`
+	Actual        *float64   `json:"actual"`
+	Direction     string     `json:"direction"`
+	Source        string     `json:"source"`
 	Score         int        `json:"score"`
 	Note          string     `json:"note"`
 }
@@ -75,7 +103,8 @@ type EvaluationInput struct {
 
 type EvaluationItemInput struct {
 	IndicatorID uuid.UUID `json:"indicator_id"`
-	Score       int       `json:"score"`
+	Score       int       `json:"score"`  // dipakai hanya bila indikator tanpa target
+	Actual      *float64  `json:"actual"` // realisasi; diabaikan untuk indikator otomatis yang ada datanya
 	Note        string    `json:"note"`
 }
 
@@ -85,6 +114,19 @@ func normalizeIndicator(in *IndicatorInput) {
 	in.Unit = strings.TrimSpace(in.Unit)
 	if in.Weight == 0 {
 		in.Weight = 1
+	}
+	if in.Direction == "" {
+		in.Direction = "higher"
+	}
+	if in.Source == "" {
+		in.Source = "manual"
+	}
+	if in.Source != "manual" { // sumber otomatis selalu persentase, makin tinggi makin baik
+		in.Unit, in.Direction = "%", "higher"
+		if in.Target == nil {
+			full := 100.0
+			in.Target = &full
+		}
 	}
 }
 
@@ -100,6 +142,22 @@ func validateIndicator(in IndicatorInput) validate.Errors {
 	validate.MaxLen(e, "unit", in.Unit, 20)
 	if in.Weight < 1 || in.Weight > 100 {
 		e.Add("weight", "pilih 1–100")
+	}
+	if in.Direction != "higher" && in.Direction != "lower" {
+		e.Add("direction", "pilih higher atau lower")
+	}
+	if !slices.Contains([]string{"manual", "attendance", "punctuality", "tasks"}, in.Source) {
+		e.Add("source", "sumber tidak dikenal")
+	}
+	if t := in.Target; t != nil {
+		switch {
+		case *t < 0 || *t > maxValue:
+			e.Add("target", "di luar rentang")
+		case in.Direction != "lower" && *t < 0.01:
+			e.Add("target", "harus lebih dari 0")
+		case in.Source != "manual" && *t > 100:
+			e.Add("target", "maksimal 100%")
+		}
 	}
 	return e
 }

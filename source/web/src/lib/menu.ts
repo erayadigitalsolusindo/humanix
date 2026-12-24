@@ -1,7 +1,8 @@
 // Menu per kelompok untuk peluncur menu dan judul jendela.
 // perm = izin yang dibutuhkan agar menu tampil (salah satu cukup); tanpa perm = selalu tampil.
+// owner = hanya pemilik organisasi. ias = hanya bila instalasi memakai IAS.
 // Server tetap menolak akses tanpa izin; ini hanya menyembunyikan menu.
-export type MenuItem = { href: string; icon: string; label: string; desc: string; perm?: string[] };
+export type MenuItem = { href: string; icon: string; label: string; desc: string; perm?: string[]; owner?: boolean; ias?: boolean };
 export const menu: { icon: string; label: string; desc: string; items: MenuItem[] }[] = [
   {
     icon: 'house', label: 'Dashboard', desc: 'Ringkasan karyawan dan kehadiran.',
@@ -13,7 +14,7 @@ export const menu: { icon: string; label: string; desc: string; items: MenuItem[
       { href: '/employees', icon: 'users', label: 'Karyawan', desc: 'Data karyawan, kontrak, dan impor.', perm: ['employees:view'] },
       { href: '/org', icon: 'building-2', label: 'Organisasi', desc: 'Cabang, departemen, jabatan, shift, tim, dan lokasi presensi.', perm: ['organization:view'] },
       { href: '/recruitment', icon: 'briefcase', label: 'Rekrutmen', desc: 'Lowongan dan pelamar.', perm: ['recruitment:view'] },
-      { href: '/kpi', icon: 'target', label: 'KPI', desc: 'Indikator dan penilaian kinerja per periode.', perm: ['kpi:view'] },
+      { href: '/kpi', icon: 'target', label: 'KPI', desc: 'Pantau kinerja karyawan terhadap target tiap periode.', perm: ['kpi:view'] },
       { href: '/assets', icon: 'package', label: 'Inventaris Aset', desc: 'Aset perusahaan dan serah terima ke karyawan.', perm: ['assets:view'] }
     ]
   },
@@ -40,10 +41,12 @@ export const menu: { icon: string; label: string; desc: string; items: MenuItem[
   {
     icon: 'settings', label: 'Pengaturan', desc: 'Anggota, pengumuman, dan integrasi.',
     items: [
+      { href: '/companies', icon: 'building', label: 'Perusahaan', desc: 'Tambah dan ubah perusahaan.' },
+      { href: '/settings/whitelabel', icon: 'palette', label: 'Whitelabel', desc: 'Nama, logo, warna, dan halaman login.', owner: true },
       { href: '/members', icon: 'shield-check', label: 'Anggota & Peran', desc: 'Undang anggota dan atur hak akses.', perm: ['members:view'] },
       { href: '/announcements', icon: 'megaphone', label: 'Pengumuman', desc: 'Pengumuman untuk karyawan.', perm: ['announcements:view'] },
       { href: '/settings/fields', icon: 'text-cursor-input', label: 'Field Karyawan', desc: 'Kolom tambahan data karyawan.', perm: ['employee_fields:create', 'employee_fields:edit', 'employee_fields:delete'] },
-      { href: '/settings/ias', icon: 'plug', label: 'Integrasi IAS', desc: 'Kredensial IAS dan mapping akun jurnal.', perm: ['ias:view'] },
+      { href: '/settings/ias', icon: 'plug', label: 'Integrasi IAS', desc: 'Kredensial IAS dan mapping akun jurnal.', perm: ['ias:view'], ias: true },
       { href: '/settings/api', icon: 'code-xml', label: 'REST API', desc: 'Kredensial aplikasi eksternal.', perm: ['api_clients:view'] }
     ]
   }

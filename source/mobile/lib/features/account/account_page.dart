@@ -30,6 +30,7 @@ import '../reimbursement/reimbursement_page.dart';
 import '../team/live_tracking_page.dart';
 import '../team/team_attendance_page.dart';
 import '../tracking/visits_page.dart';
+import '../kpi/kpi_page.dart';
 import '../tasks/tasks_page.dart';
 import '../timesheet/timesheet_page.dart';
 
@@ -338,6 +339,7 @@ class _AccountPageState extends State<AccountPage> {
           (Icons.receipt_long_outlined, 'Reimbursement', null, () => _push(const ReimbursementPage())),
           (Icons.timer_outlined, 'Timesheet', null, () => _push(const TimesheetPage())),
           (Icons.task_alt_rounded, 'Tugas saya', null, () => _push(const TasksPage())),
+          (Icons.insights_rounded, 'KPI saya', null, () => _push(const KpiPage())),
           (Icons.dark_mode_outlined, 'Tema', null, _pickTheme),
         ], themeRow: true),
         if (Session.isApprover) ...[
