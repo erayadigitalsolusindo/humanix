@@ -40,6 +40,7 @@ type BranchInput struct {
 	Latitude        *float64 `json:"latitude"`
 	Longitude       *float64 `json:"longitude"`
 	GeofenceRadiusM *int     `json:"geofence_radius_m"`
+	IsActive        *bool    `json:"is_active"` // hanya dibaca saat mengubah; kosong = tetap
 }
 
 type Department struct {
@@ -57,11 +58,13 @@ type DepartmentInput struct {
 	ParentID *uuid.UUID `json:"parent_id"`
 	Code     string     `json:"code"`
 	Name     string     `json:"name"`
+	IsActive *bool      `json:"is_active"` // hanya dibaca saat mengubah; kosong = tetap
 }
 
 type Position struct {
 	ID           uuid.UUID  `json:"id"`
 	DepartmentID *uuid.UUID `json:"department_id"`
+	ParentID     *uuid.UUID `json:"parent_id"` // jabatan atasan di departemen yang sama
 	Code         string     `json:"code"`
 	Name         string     `json:"name"`
 	IsActive     bool       `json:"is_active"`
@@ -70,8 +73,10 @@ type Position struct {
 
 type PositionInput struct {
 	DepartmentID *uuid.UUID `json:"department_id"`
+	ParentID     *uuid.UUID `json:"parent_id"`
 	Code         string     `json:"code"`
 	Name         string     `json:"name"`
+	IsActive     *bool      `json:"is_active"` // hanya dibaca saat mengubah; kosong = tetap
 }
 
 type Shift struct {
@@ -94,6 +99,7 @@ type ShiftInput struct {
 	BreakMinutes         int    `json:"break_minutes"`
 	LateToleranceMinutes int    `json:"late_tolerance_minutes"`
 	WorkDays             []int  `json:"work_days"` // kosong = Senin–Jumat
+	IsActive             *bool  `json:"is_active"` // hanya dibaca saat mengubah; kosong = tetap
 }
 
 // DefaultWorkDays dipakai bila karyawan tanpa shift (Senin–Jumat).
@@ -146,8 +152,8 @@ type Location struct {
 	RadiusM   int        `json:"radius_m"`
 	IsActive  bool       `json:"is_active"`
 	// AllowedIPs: HR-ATT-15, IP/CIDR jaringan kantor; kosong = tidak dicek.
-	AllowedIPs []string `json:"allowed_ips"`
-	CreatedAt time.Time  `json:"created_at"`
+	AllowedIPs []string  `json:"allowed_ips"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type LocationInput struct {
@@ -156,4 +162,5 @@ type LocationInput struct {
 	Latitude  float64    `json:"latitude"`
 	Longitude float64    `json:"longitude"`
 	RadiusM   int        `json:"radius_m"`
+	IsActive  *bool      `json:"is_active"` // hanya dibaca saat mengubah; kosong = tetap
 }

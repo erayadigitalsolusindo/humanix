@@ -60,11 +60,13 @@ var (
 	}}
 	positionDel = deletable{"positions", "position", []usage{
 		{"karyawan", "employees", "position_id=$2"},
+		{"jabatan bawahan", "positions", "parent_id=$2"},
 		{"lowongan", "recruitment_vacancies", "position_id=$2"},
 		{"indikator KPI", "kpi_indicators", "position_id=$2"},
 		{"riwayat jabatan", "employee_career_history", "$2 IN (from_position_id, to_position_id)"},
 	}, []usage{
 		{"karyawan aktif", "employees", "position_id=$2 AND status='active'"},
+		{"jabatan bawahan aktif", "positions", "parent_id=$2 AND is_active"},
 		{"lowongan belum ditutup", "recruitment_vacancies", "position_id=$2 AND status<>'closed'"},
 		{"indikator KPI aktif", "kpi_indicators", "position_id=$2 AND is_active"},
 	}}

@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,7 +12,6 @@ import (
 
 	"eraya-hr/backend/internal/activity"
 	"eraya-hr/backend/internal/db"
-	"eraya-hr/backend/internal/platform/validate"
 )
 
 type Service struct{ pool *pgxpool.Pool }
@@ -51,20 +48,8 @@ func (s *Service) ListBranches(ctx context.Context, companyID uuid.UUID) ([]Bran
 }
 
 func (s *Service) CreateBranch(ctx context.Context, companyID, accountID uuid.UUID, in BranchInput) (Branch, error) {
-	in.Code, in.Name = strings.TrimSpace(in.Code), strings.TrimSpace(in.Name)
-	e := validate.Errors{}
-	validate.Required(e, "code", in.Code)
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "code", in.Code, 40)
-	validate.MaxLen(e, "name", in.Name, 150)
-	if in.GeofenceRadiusM != nil && *in.GeofenceRadiusM <= 0 {
-		e.Add("geofence_radius_m", "harus lebih dari 0")
-	}
-	if !e.OK() {
-		return Branch{}, &InputError{Fields: e}
-	}
-	if in.Timezone == "" {
-		in.Timezone = "Asia/Jakarta"
+	if err := in.check(); err != nil {
+		return Branch{}, err
 	}
 	var b Branch
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
@@ -106,25 +91,13 @@ func (s *Service) ListDepartments(ctx context.Context, companyID uuid.UUID) ([]D
 }
 
 func (s *Service) CreateDepartment(ctx context.Context, companyID, accountID uuid.UUID, in DepartmentInput) (Department, error) {
-	in.Code, in.Name = strings.TrimSpace(in.Code), strings.TrimSpace(in.Name)
-	e := validate.Errors{}
-	validate.Required(e, "code", in.Code)
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "code", in.Code, 40)
-	validate.MaxLen(e, "name", in.Name, 150)
-	if !e.OK() {
-		return Department{}, &InputError{Fields: e}
+	if err := in.check(); err != nil {
+		return Department{}, err
 	}
 	var d Department
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		if in.ParentID != nil {
-			var ok bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM departments WHERE company_id = $1 AND id = $2)`, companyID, *in.ParentID).Scan(&ok); err != nil {
-				return err
-			}
-			if !ok {
-				return ErrNotFound
-			}
+		if err := refExists(ctx, tx, "departments", companyID, in.ParentID); err != nil {
+			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO departments (company_id, parent_id, code, name) VALUES ($1,$2,$3,$4)
 			RETURNING id, parent_id, code, name, is_active, work_anywhere, created_at`, companyID, in.ParentID, in.Code, in.Name).
@@ -162,14 +135,14 @@ func (s *Service) SetDepartmentWorkAnywhere(ctx context.Context, companyID, acco
 func (s *Service) ListPositions(ctx context.Context, companyID uuid.UUID) ([]Position, error) {
 	out := []Position{}
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, department_id, code, name, is_active, created_at FROM positions WHERE company_id = $1 ORDER BY name`, companyID)
+		rows, err := tx.Query(ctx, `SELECT id, department_id, parent_id, code, name, is_active, created_at FROM positions WHERE company_id = $1 ORDER BY name`, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var p Position
-			if err := rows.Scan(&p.ID, &p.DepartmentID, &p.Code, &p.Name, &p.IsActive, &p.CreatedAt); err != nil {
+			if err := rows.Scan(&p.ID, &p.DepartmentID, &p.ParentID, &p.Code, &p.Name, &p.IsActive, &p.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, p)
@@ -180,29 +153,20 @@ func (s *Service) ListPositions(ctx context.Context, companyID uuid.UUID) ([]Pos
 }
 
 func (s *Service) CreatePosition(ctx context.Context, companyID, accountID uuid.UUID, in PositionInput) (Position, error) {
-	in.Code, in.Name = strings.TrimSpace(in.Code), strings.TrimSpace(in.Name)
-	e := validate.Errors{}
-	validate.Required(e, "code", in.Code)
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "code", in.Code, 40)
-	validate.MaxLen(e, "name", in.Name, 150)
-	if !e.OK() {
-		return Position{}, &InputError{Fields: e}
+	if err := in.check(); err != nil {
+		return Position{}, err
 	}
 	var p Position
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		if in.DepartmentID != nil {
-			var ok bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM departments WHERE company_id = $1 AND id = $2)`, companyID, *in.DepartmentID).Scan(&ok); err != nil {
-				return err
-			}
-			if !ok {
-				return ErrNotFound
-			}
+		if err := refExists(ctx, tx, "departments", companyID, in.DepartmentID); err != nil {
+			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO positions (company_id, department_id, code, name) VALUES ($1,$2,$3,$4)
-			RETURNING id, department_id, code, name, is_active, created_at`, companyID, in.DepartmentID, in.Code, in.Name).
-			Scan(&p.ID, &p.DepartmentID, &p.Code, &p.Name, &p.IsActive, &p.CreatedAt); err != nil {
+		if err := checkPositionParent(ctx, tx, companyID, in); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO positions (company_id, department_id, code, name, parent_id) VALUES ($1,$2,$3,$4,$5)
+			RETURNING id, department_id, parent_id, code, name, is_active, created_at`, companyID, in.DepartmentID, in.Code, in.Name, in.ParentID).
+			Scan(&p.ID, &p.DepartmentID, &p.ParentID, &p.Code, &p.Name, &p.IsActive, &p.CreatedAt); err != nil {
 			return err
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "org.position.create", "position", p.ID.String(), map[string]any{"code": p.Code})
@@ -262,35 +226,15 @@ func (s *Service) ListShifts(ctx context.Context, companyID uuid.UUID) ([]Shift,
 }
 
 func (s *Service) CreateShift(ctx context.Context, companyID, accountID uuid.UUID, in ShiftInput) (Shift, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	e := validate.Errors{}
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "name", in.Name, 100)
-	if !hhmm.MatchString(in.StartTime) {
-		e.Add("start_time", "format HH:MM")
-	}
-	if !hhmm.MatchString(in.EndTime) {
-		e.Add("end_time", "format HH:MM")
-	}
-	if in.BreakMinutes < 0 {
-		e.Add("break_minutes", "tidak boleh negatif")
-	}
-	if in.LateToleranceMinutes < 0 {
-		e.Add("late_tolerance_minutes", "tidak boleh negatif")
-	}
-	days, ok := normalizeWorkDays(in.WorkDays)
-	if !ok {
-		e.Add("work_days", "berisi angka 1 (Senin) sampai 7 (Minggu)")
-	}
-	if !e.OK() {
-		return Shift{}, &InputError{Fields: e}
+	if err := in.check(); err != nil {
+		return Shift{}, err
 	}
 	var sh Shift
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO shifts (company_id, name, start_time, end_time, break_minutes, late_tolerance_minutes, work_days)
 			VALUES ($1,$2,$3::time,$4::time,$5,$6,$7::smallint[])
 			RETURNING `+shiftCols,
-			companyID, in.Name, in.StartTime, in.EndTime, in.BreakMinutes, in.LateToleranceMinutes, days).
+			companyID, in.Name, in.StartTime, in.EndTime, in.BreakMinutes, in.LateToleranceMinutes, in.WorkDays).
 			Scan(shiftDest(&sh)...); err != nil {
 			return err
 		}
@@ -339,15 +283,8 @@ func (s *Service) ListHolidays(ctx context.Context, companyID uuid.UUID, year in
 }
 
 func (s *Service) CreateHoliday(ctx context.Context, companyID, accountID uuid.UUID, in HolidayInput) (Holiday, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	e := validate.Errors{}
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "name", in.Name, 150)
-	if _, err := time.Parse("2006-01-02", in.Date); err != nil {
-		e.Add("date", "format YYYY-MM-DD")
-	}
-	if !e.OK() {
-		return Holiday{}, &InputError{Fields: e}
+	if err := in.check(); err != nil {
+		return Holiday{}, err
 	}
 	var h Holiday
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
@@ -386,32 +323,13 @@ func (s *Service) ListLocations(ctx context.Context, companyID uuid.UUID) ([]Loc
 }
 
 func (s *Service) CreateLocation(ctx context.Context, companyID, accountID uuid.UUID, in LocationInput) (Location, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	e := validate.Errors{}
-	validate.Required(e, "name", in.Name)
-	validate.MaxLen(e, "name", in.Name, 150)
-	if in.Latitude < -90 || in.Latitude > 90 {
-		e.Add("latitude", "harus antara -90 dan 90")
-	}
-	if in.Longitude < -180 || in.Longitude > 180 {
-		e.Add("longitude", "harus antara -180 dan 180")
-	}
-	if in.RadiusM <= 0 {
-		in.RadiusM = 100
-	}
-	if !e.OK() {
-		return Location{}, &InputError{Fields: e}
+	if err := in.check(); err != nil {
+		return Location{}, err
 	}
 	var l Location
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		if in.BranchID != nil {
-			var ok bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE company_id = $1 AND id = $2)`, companyID, *in.BranchID).Scan(&ok); err != nil {
-				return err
-			}
-			if !ok {
-				return ErrNotFound
-			}
+		if err := refExists(ctx, tx, "branches", companyID, in.BranchID); err != nil {
+			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO attendance_locations (company_id, branch_id, name, latitude, longitude, radius_m)
 			VALUES ($1,$2,$3,$4,$5,$6)

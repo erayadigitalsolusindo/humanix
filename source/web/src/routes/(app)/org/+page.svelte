@@ -5,16 +5,17 @@
   import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
   import { fmtDate } from '#lib/employee';
+  import OrgChart from '#lib/OrgChart.svelte';
   import TeamsPanel from '#lib/TeamsPanel.svelte';
 
-  type Branch = { id: string; code: string; name: string; timezone: string; is_active: boolean };
+  type Branch = { id: string; code: string; name: string; timezone: string; address?: string; latitude?: number; longitude?: number; geofence_radius_m?: number; is_active: boolean };
   type Department = { id: string; code: string; name: string; parent_id: string | null; work_anywhere: boolean; is_active: boolean };
-  type Position = { id: string; code: string; name: string; department_id: string | null; is_active: boolean };
-  type Shift = { id: string; name: string; start_time: string; end_time: string; late_tolerance_minutes: number; work_days: number[]; is_active: boolean };
+  type Position = { id: string; code: string; name: string; department_id: string | null; parent_id: string | null; is_active: boolean };
+  type Shift = { id: string; name: string; start_time: string; end_time: string; break_minutes: number; late_tolerance_minutes: number; work_days: number[]; is_active: boolean };
   // Hari kerja ISO: 1=Senin .. 7=Minggu.
   const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
   type Holiday = { id: string; date: string; name: string };
-  type Location = { id: string; name: string; latitude: number; longitude: number; radius_m: number; allowed_ips?: string[]; is_active: boolean };
+  type Location = { id: string; branch_id: string | null; name: string; latitude: number; longitude: number; radius_m: number; allowed_ips?: string[]; is_active: boolean };
 
   type Tab = 'branches' | 'departments' | 'positions' | 'shifts' | 'holidays' | 'locations' | 'teams';
 
@@ -51,7 +52,8 @@
   let search = $state('');
   let status = $state(''); // '' | 'active' | 'inactive'
   let year = $state('');
-  let adding = $state(false);
+  let editing = $state<string | null>(null); // id data, '' = data baru, null = form tertutup
+  let chart = $state(false);
   let formError = $state('');
   const modal = (el: HTMLDialogElement) => el.showModal();
   const years = $derived([...new Set(holidays.map((h) => h.date.slice(0, 4)))].sort().reverse());
@@ -63,19 +65,25 @@
     tab = id;
     search = status = year = '';
   }
-  function openAdd() {
-    f = { ...blank };
+  // Baris lengkap disalin supaya isian yang tidak ada di form (mis. alamat cabang) ikut terkirim kembali.
+  function open(row: Row | null) {
+    f = { ...blank, ...row, parent_id: (row as Department | Position)?.parent_id ?? '', department_id: (row as Position)?.department_id ?? '' };
     formError = '';
-    adding = true;
+    editing = row?.id ?? '';
   }
 
-  // Isian dialog tambah, dipakai bersama semua jenis data.
-  const blank = {
-    code: '', name: '', timezone: 'Asia/Jakarta', parent_id: '', department_id: '',
-    start_time: '08:00', end_time: '16:00', late_tolerance_minutes: 15, work_days: [1, 2, 3, 4, 5] as number[],
-    date: '', latitude: '', longitude: '', radius_m: 100
+  // Isian dialog tambah & ubah, dipakai bersama semua jenis data.
+  type Row = Branch | Department | Position | Shift | Holiday | Location;
+  type Form = Pick<Branch, 'address' | 'geofence_radius_m'> & { break_minutes: number; branch_id: string | null; is_active: boolean } & {
+    code: string; name: string; timezone: string; parent_id: string; department_id: string; start_time: string; end_time: string;
+    late_tolerance_minutes: number; work_days: number[]; date: string; latitude?: number; longitude?: number; radius_m: number;
   };
-  let f = $state({ ...blank });
+  const blank: Form = {
+    break_minutes: 0, branch_id: null, is_active: true, code: '', name: '', timezone: 'Asia/Jakarta', parent_id: '', department_id: '',
+    start_time: '08:00', end_time: '16:00', late_tolerance_minutes: 15, work_days: [1, 2, 3, 4, 5],
+    date: '', radius_m: 100
+  };
+  let f = $state<Form>({ ...blank });
 
   async function load() {
     loading = true;
@@ -154,19 +162,11 @@
     return id ? (departments.find((d) => d.id === id)?.name ?? '—') : '—';
   }
 
-  // Nonaktif = tidak bisa dipilih lagi; riwayat tetap. Server menolak bila masih dipakai karyawan aktif.
-  async function toggleActive(path: string, x: { id: string; name: string; is_active: boolean }) {
-    const last = path === 'attendance-locations' && x.is_active && locations.filter((l) => l.is_active).length === 1;
-    if (last && !(await ask(`Nonaktifkan ${x.name}? Ini lokasi aktif terakhir: setelah itu presensi diterima dari mana saja.`, 'danger'))) return;
-    busy = true;
-    try {
-      await api(`/api/v1/${path}/${x.id}/active`, { method: 'PUT', body: JSON.stringify({ is_active: !x.is_active }) });
-      await load();
-    } catch (err) {
-      notify('danger', errText(err, 'Gagal mengubah status.'));
-    } finally {
-      busy = false;
-    }
+  // Induk baru tidak boleh data itu sendiri atau turunannya (server juga menolak).
+  type Nested = { id: string; parent_id: string | null };
+  function isUnder(list: Nested[], d: Nested, root: string): boolean {
+    for (let x: Nested | undefined = d, i = 0; x && i <= list.length; x = list.find((y) => y.id === x!.parent_id), i++) if (x.id === root) return true;
+    return false;
   }
 
   // Server menolak (HR-ORG-004) bila data masih dipakai; note = akibat yang tidak dicegah server.
@@ -184,42 +184,33 @@
     }
   }
 
-  async function create() {
+  function payload(): [path: string, body: object] {
+    if (tab === 'branches') {
+      const { code, name, timezone, address, latitude, longitude, geofence_radius_m } = f;
+      return ['branches', { code, name, timezone, address, latitude, longitude, geofence_radius_m }];
+    }
+    if (tab === 'departments') return ['departments', { code: f.code, name: f.name, parent_id: f.parent_id || null }];
+    if (tab === 'positions') return ['positions', { code: f.code, name: f.name, department_id: f.department_id || null, parent_id: f.parent_id || null }];
+    if (tab === 'shifts') {
+      const { name, start_time, end_time, break_minutes, work_days } = f;
+      return ['shifts', { name, start_time, end_time, break_minutes, work_days, late_tolerance_minutes: Number(f.late_tolerance_minutes) || 0 }];
+    }
+    if (tab === 'holidays') return ['holidays', { date: f.date, name: f.name }];
+    return ['attendance-locations', { name: f.name, branch_id: f.branch_id, latitude: Number(f.latitude), longitude: Number(f.longitude), radius_m: Number(f.radius_m) || 100 }];
+  }
+
+  async function save() {
+    const active = locations.filter((l) => l.is_active);
+    if (tab === 'locations' && !f.is_active && active.length === 1 && active[0].id === editing
+      && !(await ask(`Nonaktifkan ${f.name}? Ini lokasi aktif terakhir: setelah itu presensi diterima dari mana saja.`, 'danger'))) return;
     busy = true;
     formError = '';
     try {
-      if (tab === 'branches') {
-        await api('/api/v1/branches', { method: 'POST', body: JSON.stringify({ code: f.code, name: f.name, timezone: f.timezone }) });
-      } else if (tab === 'departments') {
-        await api('/api/v1/departments', { method: 'POST', body: JSON.stringify({ code: f.code, name: f.name, parent_id: f.parent_id || null }) });
-      } else if (tab === 'positions') {
-        await api('/api/v1/positions', { method: 'POST', body: JSON.stringify({ code: f.code, name: f.name, department_id: f.department_id || null }) });
-      } else if (tab === 'shifts') {
-        await api('/api/v1/shifts', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: f.name,
-            start_time: f.start_time,
-            end_time: f.end_time,
-            late_tolerance_minutes: Number(f.late_tolerance_minutes) || 0,
-            work_days: f.work_days
-          })
-        });
-      } else if (tab === 'holidays') {
-        await api('/api/v1/holidays', { method: 'POST', body: JSON.stringify({ date: f.date, name: f.name }) });
-      } else {
-        await api('/api/v1/attendance-locations', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: f.name,
-            latitude: Number(f.latitude),
-            longitude: Number(f.longitude),
-            radius_m: Number(f.radius_m) || 100
-          })
-        });
-      }
-      notify('success', `${f.name} ditambahkan.`);
-      adding = false;
+      const [path, body] = payload();
+      if (editing) await api(`/api/v1/${path}/${editing}`, { method: 'PUT', body: JSON.stringify(tab === 'holidays' ? body : { ...body, is_active: f.is_active }) });
+      else await api(`/api/v1/${path}`, { method: 'POST', body: JSON.stringify(body) });
+      notify('success', `${f.name} ${editing ? 'disimpan' : 'ditambahkan'}.`);
+      editing = null;
       await load();
     } catch (err) {
       formError = errText(err, 'Gagal menyimpan data.');
@@ -233,11 +224,11 @@
   <td><span class="badge {x.is_active ? 'badge-success' : 'badge-neutral'}">{x.is_active ? 'Aktif' : 'Nonaktif'}</span></td>
 {/snippet}
 
-{#snippet actions(path: string, row: { id: string; name: string; is_active: boolean } | null, id: string, name: string, note = '')}
+{#snippet actions(path: string, row: Row, name = row.name, note = '')}
   {#if canEdit}
     <td class="w-px whitespace-nowrap text-right">
-      {#if row}<button class="btn btn-ghost" disabled={busy} onclick={() => toggleActive(path, row)}>{row.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>{/if}
-      <button class="btn btn-ghost !text-red-600" disabled={busy} onclick={() => remove(path, id, name, note)}>Hapus</button>
+      <button class="btn btn-ghost" disabled={busy} onclick={() => open(row)}>Ubah</button>
+      <button class="btn btn-ghost !text-red-600" disabled={busy} onclick={() => remove(path, row.id, name, note)}>Hapus</button>
     </td>
   {/if}
 {/snippet}
@@ -258,18 +249,33 @@
   <div><label class="label" for={id}>{label}</label><input class="input" {id} {type} {placeholder} required={key !== 'timezone'} bind:value={f[key]} /></div>
 {/snippet}
 
-{#snippet deptPick(id: string, label: string, key: 'parent_id' | 'department_id')}
-  <div>
-    <label class="label" for={id}>{label}</label>
-    <select class="input" {id} bind:value={f[key]}>
-      <option value="">Tidak ada</option>
-      {#each departments.filter((x) => x.is_active) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+{#snippet bossPick()}
+  <div class="sm:col-span-2">
+    <label class="label" for="o-boss">Jabatan atasan</label>
+    <select class="input" id="o-boss" bind:value={f.parent_id}>
+      <option value="">Tidak ada (jabatan teratas di departemen)</option>
+      {#each positions.filter((x) => (x.department_id ?? '') === f.department_id && (x.is_active || x.id === f.parent_id) && !(editing && isUnder(positions, x, editing))) as p (p.id)}<option value={p.id}>{p.name}{p.is_active ? '' : ' (nonaktif)'}</option>{/each}
     </select>
   </div>
 {/snippet}
 
-<h1 class="text-xl font-semibold">Organisasi</h1>
-<p class="text-sm text-slate-500">Struktur perusahaan dan aturan kerja yang dipakai data karyawan, presensi, dan payroll.</p>
+{#snippet deptPick(id: string, label: string, key: 'parent_id' | 'department_id')}
+  <div>
+    <label class="label" for={id}>{label}</label>
+    <select class="input" {id} bind:value={f[key]} onchange={() => { if (key === 'department_id') f.parent_id = ''; }}>
+      <option value="">Tidak ada</option>
+      {#each departments.filter((x) => (x.is_active || x.id === f[key]) && !(key === 'parent_id' && editing && isUnder(departments, x, editing))) as d (d.id)}<option value={d.id}>{d.name}{d.is_active ? '' : ' (nonaktif)'}</option>{/each}
+    </select>
+  </div>
+{/snippet}
+
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h1 class="text-xl font-semibold">Organisasi</h1>
+    <p class="text-sm text-slate-500">Struktur perusahaan dan aturan kerja yang dipakai data karyawan, presensi, dan payroll.</p>
+  </div>
+  {#if canView}<button class="btn btn-outline" disabled={loading || !!error} onclick={() => (chart = true)}><i class="icon-network" aria-hidden="true"></i>Struktur organisasi</button>{/if}
+</div>
 
 {#if !canView}
   <p class="mt-6 text-sm text-muted">Peran Anda tidak memiliki izin melihat data organisasi.</p>
@@ -296,7 +302,7 @@
             <h2 class="font-semibold">{cur.label}</h2>
             <p class="text-sm text-slate-500">{cur.desc}</p>
           </div>
-          {#if canEdit}<button class="btn btn-primary" onclick={openAdd}>Tambah {cur.noun}</button>{/if}
+          {#if canEdit}<button class="btn btn-primary" onclick={() => open(null)}>Tambah {cur.noun}</button>{/if}
         </div>
         <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
           <div class="relative min-w-52 flex-1">
@@ -324,7 +330,7 @@
                 <thead><tr><th>Kode</th><th>Cabang</th><th>Zona waktu</th><th>Status</th>{#if canEdit}<th><span class="sr-only">Aksi</span></th>{/if}</tr></thead>
                 <tbody>
                   {#each filter(branches) as b (b.id)}
-                    <tr><td class="font-mono text-xs">{b.code}</td><td class="font-medium">{b.name}</td><td>{b.timezone}</td>{@render statusCell(b)}{@render actions('branches', b, b.id, b.name)}</tr>
+                    <tr><td class="font-mono text-xs">{b.code}</td><td class="font-medium">{b.name}</td><td>{b.timezone}</td>{@render statusCell(b)}{@render actions('branches', b)}</tr>
                   {:else}{@render empty(4)}{/each}
                 </tbody>
               {:else if tab === 'departments'}
@@ -334,16 +340,16 @@
                     <tr>
                       <td class="font-mono text-xs">{d.code}</td><td class="font-medium">{d.name}</td><td>{deptName(d.parent_id)}</td>
                       <td><input type="checkbox" checked={d.work_anywhere} disabled={!canEdit} onchange={() => toggleWorkAnywhere(d)} aria-label="WFH {d.name}" /></td>
-                      {@render statusCell(d)}{@render actions('departments', d, d.id, d.name)}
+                      {@render statusCell(d)}{@render actions('departments', d)}
                     </tr>
                   {:else}{@render empty(5)}{/each}
                 </tbody>
               {:else if tab === 'positions'}
-                <thead><tr><th>Kode</th><th>Jabatan</th><th>Departemen</th><th>Status</th>{#if canEdit}<th><span class="sr-only">Aksi</span></th>{/if}</tr></thead>
+                <thead><tr><th>Kode</th><th>Jabatan</th><th>Departemen</th><th>Atasan</th><th>Status</th>{#if canEdit}<th><span class="sr-only">Aksi</span></th>{/if}</tr></thead>
                 <tbody>
                   {#each filter(positions) as p (p.id)}
-                    <tr><td class="font-mono text-xs">{p.code}</td><td class="font-medium">{p.name}</td><td>{deptName(p.department_id)}</td>{@render statusCell(p)}{@render actions('positions', p, p.id, p.name)}</tr>
-                  {:else}{@render empty(4)}{/each}
+                    <tr><td class="font-mono text-xs">{p.code}</td><td class="font-medium">{p.name}</td><td>{deptName(p.department_id)}</td><td>{positions.find((x) => x.id === p.parent_id)?.name ?? '—'}</td>{@render statusCell(p)}{@render actions('positions', p)}</tr>
+                  {:else}{@render empty(5)}{/each}
                 </tbody>
               {:else if tab === 'shifts'}
                 <thead><tr><th>Shift</th><th>Jam kerja</th><th>Toleransi</th><th>Hari kerja</th><th>Status</th>{#if canEdit}<th><span class="sr-only">Aksi</span></th>{/if}</tr></thead>
@@ -352,7 +358,7 @@
                     <tr>
                       <td class="font-medium">{s.name}</td><td class="tabular-nums">{s.start_time} – {s.end_time}</td><td>{s.late_tolerance_minutes} menit</td>
                       <td>{@render dayPick(s.work_days, (d) => setWorkDays(s, d), !canEdit, s.name)}</td>
-                      {@render statusCell(s)}{@render actions('shifts', s, s.id, s.name)}
+                      {@render statusCell(s)}{@render actions('shifts', s)}
                     </tr>
                   {:else}{@render empty(5)}{/each}
                 </tbody>
@@ -362,7 +368,7 @@
                   {#each filter(holidays).filter((h) => h.date.startsWith(year)) as h (h.id)}
                     <tr>
                       <td class="tabular-nums">{fmtDate(h.date)}</td><td class="text-slate-500">{new Date(h.date).toLocaleDateString('id-ID', { weekday: 'long' })}</td><td class="font-medium">{h.name}</td>
-                      {@render actions('holidays', null, h.id, `${h.name} (${h.date})`, 'Tanggal ini kembali dihitung hari kerja; hitung ulang payroll draft bulan itu bila ada.')}
+                      {@render actions('holidays', h, `${h.name} (${h.date})`, 'Tanggal ini kembali dihitung hari kerja; hitung ulang payroll draft bulan itu bila ada.')}
                     </tr>
                   {:else}{@render empty(3)}{/each}
                 </tbody>
@@ -378,7 +384,7 @@
                         {#if canEdit}<button class="btn btn-ghost" onclick={() => editIPs(l)}>Ubah jaringan</button>{/if}
                       </td>
                       {@render statusCell(l)}
-                      {@render actions('attendance-locations', l, l.id, l.name, l.is_active && locations.filter((x) => x.is_active).length === 1 ? 'Ini lokasi aktif terakhir: setelah dihapus, presensi diterima dari mana saja.' : '')}
+                      {@render actions('attendance-locations', l, l.name, l.is_active && locations.filter((x) => x.is_active).length === 1 ? 'Ini lokasi aktif terakhir: setelah dihapus, presensi diterima dari mana saja.' : '')}
                     </tr>
                   {:else}{@render empty(4)}{/each}
                 </tbody>
@@ -401,10 +407,12 @@
   </div>
 {/snippet}
 
-{#if adding}
-  <dialog {@attach modal} aria-labelledby="org-add" class="m-auto w-[min(94vw,32rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => (adding = false)}>
-    <form class="space-y-4 p-5" onsubmit={(e) => { e.preventDefault(); create(); }}>
-      <h2 id="org-add" class="font-semibold">Tambah {cur.noun}</h2>
+{#if chart}<OrgChart {departments} {positions} onclose={() => (chart = false)} />{/if}
+
+{#if editing !== null}
+  <dialog {@attach modal} aria-labelledby="org-form" class="m-auto w-[min(94vw,32rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40" onclose={() => (editing = null)}>
+    <form class="space-y-4 p-5" onsubmit={(e) => { e.preventDefault(); save(); }}>
+      <h2 id="org-form" class="font-semibold">{editing ? 'Ubah' : 'Tambah'} {cur.noun}</h2>
       {#if formError}<p class="rounded-xl border border-danger/40 bg-danger-soft px-4 py-2 text-sm text-danger" role="alert">{formError}</p>{/if}
       <div class="grid gap-3 sm:grid-cols-2">
         {#if tab === 'branches'}
@@ -419,12 +427,14 @@
           {@render field('o-code', 'Kode', 'code')}
           {@render field('o-name', 'Nama jabatan', 'name')}
           {@render deptPick('o-dept', 'Departemen', 'department_id')}
+          {@render bossPick()}
         {:else if tab === 'shifts'}
           {@render field('o-name', 'Nama shift', 'name', 'text', 'Reguler')}
           <div><label class="label" for="o-tol">Toleransi telat (menit)</label><input class="input" id="o-tol" type="number" min="0" bind:value={f.late_tolerance_minutes} /></div>
           {@render field('o-start', 'Jam masuk', 'start_time', 'time')}
           {@render field('o-end', 'Jam pulang', 'end_time', 'time')}
-          <div class="sm:col-span-2"><p class="mb-1.5 text-sm text-slate-600">Hari kerja</p>{@render dayPick(f.work_days, (d) => (f.work_days = toggleDay(f.work_days, d)), false, 'shift baru')}</div>
+          <div class="sm:col-span-2"><p class="mb-1.5 text-sm text-slate-600">Hari kerja</p>{@render dayPick(f.work_days, (d) => (f.work_days = toggleDay(f.work_days, d)), false, f.name || 'shift baru')}</div>
+          {#if editing}<p class="text-xs text-slate-500 sm:col-span-2">Jam baru berlaku untuk presensi berikutnya; keterlambatan yang sudah tercatat tidak dihitung ulang.</p>{/if}
         {:else if tab === 'holidays'}
           {@render field('o-date', 'Tanggal', 'date', 'date')}
           {@render field('o-name', 'Nama hari libur', 'name')}
@@ -435,8 +445,14 @@
           <div><label class="label" for="o-lng">Longitude</label><input class="input" id="o-lng" type="number" step="any" placeholder="110.4381" required bind:value={f.longitude} /></div>
         {/if}
       </div>
+      {#if editing && tab !== 'holidays'}
+        <div>
+          <label class="flex w-fit items-center gap-2 text-sm"><input type="checkbox" aria-describedby="o-active-note" bind:checked={f.is_active} />Aktif</label>
+          <p id="o-active-note" class="mt-1 text-xs text-slate-500">{tab === 'locations' ? 'Lokasi nonaktif tidak dipakai untuk cek radius presensi.' : `Bila dinonaktifkan, ${cur.noun} tidak bisa dipilih lagi; riwayatnya tetap ada.`}</p>
+        </div>
+      {/if}
       <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-outline" onclick={() => (adding = false)}>Batal</button>
+        <button type="button" class="btn btn-outline" onclick={() => (editing = null)}>Batal</button>
         <button class="btn btn-primary" disabled={busy}>Simpan</button>
       </div>
     </form>

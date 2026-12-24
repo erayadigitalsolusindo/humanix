@@ -20,10 +20,10 @@ export function tenure(join: string, until = new Date()): string {
 export type EmployeeOption = { id: string; name: string; employee_no: string };
 
 /** Semua karyawan aktif untuk pemilih; API membatasi 200 per halaman. */
-export async function activeEmployees(): Promise<EmployeeOption[]> {
-  const out: EmployeeOption[] = [];
+export async function activeEmployees<T extends EmployeeOption = EmployeeOption>(): Promise<T[]> {
+  const out: T[] = [];
   for (let page = 1; ; page++) {
-    const r = await api<{ items: EmployeeOption[] }>(`/api/v1/employees?status=active&limit=200&page=${page}`);
+    const r = await api<{ items: T[] }>(`/api/v1/employees?status=active&limit=200&page=${page}`);
     out.push(...r.items);
     if (r.items.length < 200) return out;
   }
