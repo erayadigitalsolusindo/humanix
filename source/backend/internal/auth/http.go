@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -260,8 +261,16 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, ErrBadCredentials) {
-		_ = h.svc.hitLogin(r.Context(), loginIPKey(ip), loginMaxIP)
-		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", "Email/username atau kata sandi salah.", nil)
+		_, _ = h.svc.hitLogin(r.Context(), loginIPKey(ip), loginMaxIP)
+		msg := "Kombinasi autentikasi salah."
+		var bad *BadLoginError
+		if errors.As(err, &bad) && bad.Left == 0 {
+			writeLoginLimit(w, &LoginLimitError{RetryAfter: loginWindow})
+			return
+		} else if bad != nil && bad.Left > 0 {
+			msg += fmt.Sprintf(" %dx lagi akun Anda akan dikunci selama %d menit.", bad.Left, int(loginWindow.Minutes()))
+		}
+		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-005", msg, nil)
 		return
 	}
 	if errors.Is(err, ErrChannel) {

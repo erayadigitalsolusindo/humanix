@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -108,19 +109,30 @@ func GuardAccount(ctx context.Context, tx pgx.Tx, companyID, actorID, targetID u
 
 const (
 	loginWindow     = 15 * time.Minute
-	loginMaxAccount = 5
+	loginMaxAccount = 6  // salah ke-1..5 menampilkan sisa 5..1, salah ke-6 mengunci akun
 	loginMaxIP      = 50 // satu IP kantor dipakai banyak karyawan
 )
 
 // LoginLimitError: terlalu banyak login gagal; coba lagi setelah RetryAfter.
-type LoginLimitError struct{ RetryAfter time.Duration }
+type LoginLimitError struct {
+	RetryAfter time.Duration
+	IP         bool // yang dibatasi alamat IP, bukan akunnya
+}
 
 func (e *LoginLimitError) Error() string { return "terlalu banyak percobaan login gagal" }
 
-// hitLogin menambah hitungan jendela 15 menit. Redis gagal/tidak ada = izinkan (sama dengan extapi).
-func (s *Service) hitLogin(ctx context.Context, key string, limit int64) error {
+// BadLoginError: sandi salah (errors.Is ErrBadCredentials). Left = sisa percobaan sebelum akun dikunci,
+// 0 = baru saja dikunci, -1 = tidak diketahui (Redis mati).
+type BadLoginError struct{ Left int64 }
+
+func (e *BadLoginError) Error() string { return ErrBadCredentials.Error() }
+func (e *BadLoginError) Unwrap() error { return ErrBadCredentials }
+
+// hitLogin menambah hitungan jendela 15 menit dan mengembalikan sisa percobaan.
+// Redis gagal/tidak ada = izinkan dengan sisa -1 (sama dengan extapi).
+func (s *Service) hitLogin(ctx context.Context, key string, limit int64) (int64, error) {
 	if s.rdb == nil {
-		return nil
+		return -1, nil
 	}
 	pipe := s.rdb.TxPipeline()
 	pipe.SetNX(ctx, key, 0, loginWindow)
@@ -128,12 +140,12 @@ func (s *Service) hitLogin(ctx context.Context, key string, limit int64) error {
 	ttl := pipe.TTL(ctx, key)
 	if _, err := pipe.Exec(ctx); err != nil {
 		slog.Error("login limit", "err", err)
-		return nil
+		return -1, nil
 	}
 	if n.Val() > limit {
-		return &LoginLimitError{RetryAfter: ttl.Val()}
+		return 0, &LoginLimitError{RetryAfter: ttl.Val()}
 	}
-	return nil
+	return limit - n.Val(), nil
 }
 
 func (s *Service) clearLogin(ctx context.Context, key string) {
@@ -153,7 +165,7 @@ func (s *Service) checkLoginIP(ctx context.Context, ip string) error {
 		return nil
 	}
 	ttl, _ := s.rdb.TTL(ctx, loginIPKey(ip)).Result()
-	return &LoginLimitError{RetryAfter: ttl}
+	return &LoginLimitError{RetryAfter: ttl, IP: true}
 }
 
 // clientIP: RemoteAddr setelah middleware.RealIP (produksi wajib di belakang proxy yang menimpa X-Forwarded-For).
@@ -165,8 +177,14 @@ func clientIP(r *http.Request) string {
 }
 
 func writeLoginLimit(w http.ResponseWriter, e *LoginLimitError) {
-	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(e.RetryAfter.Seconds()))))
-	httpx.Error(w, http.StatusTooManyRequests, "HR-AUTH-022", "Terlalu banyak percobaan masuk yang gagal. Coba lagi 15 menit lagi.", nil)
+	sec := max(1, int(e.RetryAfter.Seconds()))
+	msg := "Akun Anda dikunci sementara. Mohon tunggu %d menit."
+	if e.IP {
+		msg = "Terlalu banyak percobaan masuk yang gagal dari jaringan ini. Mohon tunggu %d menit."
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(sec))
+	// Web dan mobile menghitung mundur dengan mengganti angka "N menit" di pesan ini.
+	httpx.Error(w, http.StatusTooManyRequests, "HR-AUTH-022", fmt.Sprintf(msg, (sec+59)/60), map[string]any{"retry_after": sec})
 }
 
 // ---- pengiriman perubahan ke IAS ----

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -22,15 +24,28 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   bool _showPassword = false;
   String? _error;
+  Timer? _lockTimer;
+
+  /// Akun terkunci: angka menit di pesan server dihitung mundur sampai kunci terbuka.
+  void _countDown(int seconds) {
+    final until = DateTime.now().add(Duration(seconds: seconds));
+    _lockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final minutes = (until.difference(DateTime.now()).inSeconds / 60).ceil();
+      if (minutes <= 0) timer.cancel();
+      setState(() => _error = minutes > 0 ? _error?.replaceFirst(RegExp(r'\d+ menit'), '$minutes menit') : null);
+    });
+  }
 
   @override
   void dispose() {
+    _lockTimer?.cancel();
     _email.dispose();
     _password.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
+    _lockTimer?.cancel();
     final email = _email.text.trim();
     final password = _password.text;
     if (email.isEmpty || password.isEmpty) {
@@ -53,7 +68,9 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       await Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const ShellPage()));
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!mounted) return;
+      setState(() => _error = e.message);
+      if (e.retryAfter != null) _countDown(e.retryAfter!);
     } catch (_) {
       if (mounted) setState(() => _error = 'Gagal masuk. Coba lagi.');
     } finally {

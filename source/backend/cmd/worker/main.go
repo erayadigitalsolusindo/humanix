@@ -1,5 +1,6 @@
 // Command worker menjalankan job latar Eraya HR per perusahaan: presensi pulang otomatis (tiap 5 menit),
 // pengiriman ulang akses, logout, dan whitelabel yang belum diterima IAS (tiap 5 menit),
+// daftar karyawan aktif (tiap 5 menit) dan notifikasi baru (tiap 10 detik) ke EraChat, bila diaktifkan,
 // pengingat kontrak berakhir lewat email dan carry-over sisa cuti (sepanjang Januari) sekali per hari WIB.
 package main
 
@@ -19,6 +20,7 @@ import (
 	"eraya-hr/backend/internal/config"
 	"eraya-hr/backend/internal/db"
 	"eraya-hr/backend/internal/employee"
+	"eraya-hr/backend/internal/integration/erachat"
 	"eraya-hr/backend/internal/integration/ias"
 	"eraya-hr/backend/internal/leave"
 	"eraya-hr/backend/internal/notify"
@@ -52,9 +54,13 @@ func main() {
 		KeyID:   os.Getenv("IAS_API_KEY_ID"),
 		Secret:  os.Getenv("IAS_API_SECRET"),
 	}), cfg.WebBaseURL)
+	w.erachat = erachat.New(pool, w.emp, cfg.EraChatURL, cfg.EraChatBotSecret, cfg.WebBaseURL)
 	w.ias.EnableCompanies(cfg.IASAPIURL(), cfg.IASSSOClientSecret)
 
 	slog.Info("worker started")
+	if w.erachat.Enabled() {
+		go w.runChat(ctx)
+	}
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
@@ -76,12 +82,35 @@ type worker struct {
 	leave   *leave.Service
 	mailer  *notify.Mailer
 	ias     *ias.Syncer
+	erachat *erachat.Service
 	lastDay string // tanggal WIB job harian terakhir dijalankan
 }
 
 func newWorker(pool *pgxpool.Pool) *worker {
 	emp := employee.New(pool)
 	return &worker{pool: pool, att: attendance.New(pool, org.New(pool), emp), emp: emp, leave: leave.New(pool, emp), mailer: notify.NewMailer()}
+}
+
+// runChat meneruskan notifikasi ke EraChat; terpisah dari tick supaya cepat sampai dan tidak menunggu job lain.
+func (w *worker) runChat(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		ids, err := w.companies(ctx)
+		if err != nil {
+			slog.Error("erachat companies", "err", err)
+		}
+		for _, id := range ids {
+			if _, err := w.erachat.SendNotifications(ctx, id); err != nil {
+				slog.Error("erachat notifications", "company_id", id, "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // companies: tabel direktori (tanpa RLS), dibaca untuk menjalankan job per tenant.
@@ -119,6 +148,11 @@ func (w *worker) tick(ctx context.Context, now time.Time) {
 			slog.Info("auto checkout", "company_id", id, "closed", n)
 		}
 		w.ias.Run(ctx, id, uuid.Nil)
+		if w.erachat != nil && w.erachat.Enabled() {
+			if err := w.erachat.Sync(ctx, id); err != nil {
+				slog.Error("erachat sync", "company_id", id, "err", err)
+			}
+		}
 		if !daily {
 			continue
 		}

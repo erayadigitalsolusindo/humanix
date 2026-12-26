@@ -19,6 +19,17 @@
   let showPass = $state(false);
   let error = $state('');
   let busy = $state(false);
+  // Akun terkunci: angka menit di pesan server dihitung mundur sampai kunci terbuka.
+  let lockedUntil = $state(0);
+  $effect(() => {
+    if (!lockedUntil) return;
+    const timer = setInterval(() => {
+      const minutes = Math.ceil((lockedUntil - Date.now()) / 60_000);
+      error = minutes > 0 ? error.replace(/\d+ menit/, `${minutes} menit`) : '';
+      if (minutes <= 0) lockedUntil = 0;
+    }, 1000);
+    return () => clearInterval(timer);
+  });
   let ssoError = $derived(page.url.searchParams.get('sso_error'));
   const next = safeNext(page.url.searchParams.get('next'));
   const ssoBack = encodeURIComponent('/auth/callback' + (next && `?next=${encodeURIComponent(next)}`));
@@ -50,6 +61,7 @@
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     error = '';
+    lockedUntil = 0;
     busy = true;
     try {
       await auth.login(email, password, totp);
@@ -61,6 +73,8 @@
         needTotp = true; // akun ber-MFA: minta kode autentikator lalu kirim ulang
       }
       error = err instanceof ApiError ? err.message : 'Gagal masuk. Coba lagi.';
+      const wait = err instanceof ApiError ? Number(err.details?.retry_after) : 0;
+      if (wait) lockedUntil = Date.now() + wait * 1000;
     } finally {
       busy = false;
     }

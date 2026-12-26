@@ -1,5 +1,6 @@
 // State autentikasi (Svelte 5 runes) untuk seluruh halaman.
 import { ApiError, api } from './api';
+import { endChat } from './chat.svelte.ts';
 import { clearIdle, idleLeft, resetIdle, setIdleMinutes, startSession } from './idle';
 import { clearTokens, getAccessToken, getRefreshToken, refreshTokens, saveTokens } from './tokens';
 
@@ -179,6 +180,7 @@ class AuthState {
   // idle = keluar otomatis: sesi IAS yang dibuka dari sini tidak ikut diakhiri, IAS punya batas waktunya sendiri.
   async logout(idle = false): Promise<void> {
     const rt = getRefreshToken();
+    const chatEnded = endChat();
     if (rt) {
       await api(
         '/api/v1/auth/logout',
@@ -186,6 +188,7 @@ class AuthState {
         { auth: false }
       ).catch(() => undefined);
     }
+    await chatEnded;
     clearTokens();
     clearIdle();
     this.locked = '';

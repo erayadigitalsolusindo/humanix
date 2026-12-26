@@ -6,6 +6,7 @@
   import { auth, type MyEmployee } from '#lib/auth.svelte';
   import Avatar from '#lib/Avatar.svelte';
   import AvatarCrop from '#lib/AvatarCrop.svelte';
+  import ErachatCard from '#lib/ErachatCard.svelte';
   import { employmentLabels, fmtDate, tenure } from '#lib/employee';
 
   // Data dan foto berasal dari data karyawan yang terhubung ke akun ini; akun login (nama, email, sandi, PIN) diatur di tab lain.
@@ -255,6 +256,7 @@
         </div>
         {#if !auth.can('employees', 'edit')}<p class="border-t border-line px-4 py-3 text-xs text-muted">Ada data yang keliru? Selain kontak dan foto, perubahan dilakukan oleh admin HR.</p>{/if}
       </section>
+      <ErachatCard />
     {/if}
   {:else if tab === 'account'}
     <section class="card mt-4 divide-y divide-line">

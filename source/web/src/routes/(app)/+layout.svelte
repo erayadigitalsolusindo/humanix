@@ -9,6 +9,8 @@
   import Avatar from '#lib/Avatar.svelte';
   import BrandName from '#lib/BrandName.svelte';
   import { appName, brand, IDLE_TITLE, logo } from '#lib/brand.svelte.ts';
+  import { chat, loadChat, resumeChat, startChat } from '#lib/chat.svelte.ts';
+  import ChatPanel from '#lib/ChatPanel.svelte';
   import EmptyBg from '#lib/EmptyBg.svelte';
   import { enterFull } from '#lib/fullscreen.ts';
   import { mmss } from '#lib/idle.ts';
@@ -168,6 +170,7 @@
     else if (layoutOpen) layoutOpen = false;
     else if (meOpen) meOpen = false;
     else if (menuOpen) menuOpen = false;
+    else if (chat.open) closeChat();
     else if (document.fullscreenElement) exitFull();
   }
   // Kunci layar Ctrl+Alt+L; jendela (iframe) meneruskannya ke induk.
@@ -197,6 +200,25 @@
     }
   }
 
+  // Panel Chat (EraChat). Akun tanpa data karyawan ditolak server: tombolnya tidak tampil.
+  let chatBtn = $state<HTMLButtonElement>();
+  const syncChat = () => loadChat().catch((err) => { if (err instanceof ApiError && err.status === 403) chat.status = { enabled: false, linked: false }; });
+  async function openChat() {
+    if (chat.open) return closeChat();
+    if (!chat.status?.linked) await syncChat(); // mungkin baru saja dihubungkan
+    if (!chat.status?.linked || !chat.status.url) {
+      openWin(PROFILE);
+      return notify('info', 'Hubungkan dulu akun EraChat Anda di Profil Saya, bagian EraChat.', undefined, 8000);
+    }
+    menuOpen = meOpen = false;
+    if (!chat.src) startChat(chat.status.url, auth.me!.account.id);
+    chat.open = true;
+  }
+  function closeChat() {
+    chat.open = false;
+    chatBtn?.focus();
+  }
+
   function toLogin() {
     if (embedded) window.top!.location.assign('/login'); // sesi habis: jangan tampilkan halaman masuk di dalam jendela
     else goto('/login' + (page.url.pathname === '/' ? '' : `?next=${encodeURIComponent(page.url.pathname + page.url.search)}`), { replaceState: true });
@@ -217,7 +239,7 @@
     host.__hrPath = (win, path) => { if (win) paths[win] = path; };
     host.__hrMe = () => { auth.load().catch(() => undefined); auth.loadEmployee().catch(() => undefined); }; // dipanggil jendela profil setelah nama, email, atau foto berubah
     const clock = setInterval(() => (now = new Date()), 15_000);
-    const bell = setInterval(() => { if (ready) loadUnread(); }, 60_000);
+    const bell = setInterval(() => { if (ready) { loadUnread(); if (!chat.status) syncChat(); } }, 60_000);
     const fs = () => {
       full = !!document.fullscreenElement;
       if (!full && !leaving && auth.me) offerFull();
@@ -253,6 +275,8 @@
       if (item) openWin(item, pathname + search);
       if (pathname !== '/') await goto('/', { replaceState: true });
       loadUnread();
+      syncChat();
+      resumeChat(auth.me.account.id);
       auth.loadEmployee().catch(() => undefined); // foto di bilah atas; gagal = inisial
     }
     ready = true;
@@ -313,6 +337,7 @@
           <button class="flex h-10 w-10 items-center justify-center rounded-full text-lg {menuOpen ? 'bg-primary-800 text-white' : 'bg-primary-100 text-primary-900'} hover:opacity-80" title="Menu" aria-label="Menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}><i class="icon-{menuOpen ? 'x' : 'layout-grid'}"></i></button>
           {#if auth.ias}<a href="/portal" class="hidden h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80 lg:flex" title="Portal: pindah aplikasi" aria-label="Portal: pindah aplikasi"><i class="icon-app-window"></i></a>{/if}
           <button class="relative flex h-10 w-10 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900 hover:opacity-80" title="Notifikasi" aria-label="Notifikasi{unread > 0 ? `, ${unread} belum dibaca` : ''}" onclick={() => openWin(NOTIF)}><i class="icon-bell"></i>{#if unread > 0}<span class="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-[#fff]">{unread > 99 ? '99+' : unread}</span>{/if}</button>
+          {#if chat.status?.enabled}<button bind:this={chatBtn} class="relative flex h-10 w-10 items-center justify-center rounded-full text-lg {chat.open ? 'bg-primary-800 text-white' : 'bg-primary-100 text-primary-900'} hover:opacity-80" title="Chat" aria-label="Chat{chat.unread > 0 ? `, ${chat.unread} belum dibaca` : ''}" aria-expanded={chat.open} aria-controls="chat-panel" onclick={openChat}><i class="icon-message-circle"></i>{#if chat.unread > 0}<span class="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-[#fff]">{chat.unread > 99 ? '99+' : chat.unread}</span>{/if}</button>{/if}
           <button class="hidden h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-600 hover:opacity-80 lg:flex" title="Layar penuh" aria-label="Layar penuh" onclick={toggleFull}><i class={full ? 'icon-minimize' : 'icon-maximize'}></i></button>
         </div>
         {#if meOpen}<div class="fixed inset-0" aria-hidden="true" onpointerdown={() => (meOpen = false)}></div>{/if}
@@ -403,6 +428,7 @@
           </div>
         </div>
       {/if}
+      {#if chat.src}{#key chat.src}<ChatPanel onclose={closeChat} />{/key}{/if}
     </div>
 
     <footer class="relative z-30 flex items-center gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2">

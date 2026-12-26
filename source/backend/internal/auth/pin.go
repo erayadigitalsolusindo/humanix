@@ -31,7 +31,7 @@ const (
 // tryPIN menghitung percobaan sebelum PIN dicocokkan, agar permintaan serentak tidak lolos; PIN benar menghapus hitungan.
 func (s *Service) tryPIN(ctx context.Context, accountID uuid.UUID, pin, hash string) error {
 	key := "hr:pin-fail:" + accountID.String()
-	if err := s.hitLogin(ctx, key, pinMaxTries); err != nil {
+	if _, err := s.hitLogin(ctx, key, pinMaxTries); err != nil {
 		return ErrPINLocked
 	}
 	if !crypto.VerifyPassword(hash, pinPrefix+pin) {

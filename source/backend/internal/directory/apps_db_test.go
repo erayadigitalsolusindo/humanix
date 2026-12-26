@@ -294,7 +294,7 @@ func TestAppAccessDB(t *testing.T) {
 		t.Fatal("tanpa perubahan IAS tidak perlu sinkron")
 	}
 
-	// Batas laju: 5 sandi salah per akun (email & username berbagi hitungan) lalu 429, juga untuk sandi benar.
+	// Batas laju: 6 sandi salah per akun (email & username berbagi hitungan) = terkunci, juga untuk sandi benar.
 	redisURL := os.Getenv("TEST_REDIS_URL")
 	if redisURL == "" {
 		t.Log("TEST_REDIS_URL kosong: uji batas laju dilewati")
@@ -328,18 +328,23 @@ func TestAppAccessDB(t *testing.T) {
 		t.Fatalf("sandi benar sebelum batas = %d", c)
 	}
 	for i := range 5 {
-		if c, _ := try([]string{username, mail("hr")}[i%2], "salah"); c != http.StatusUnauthorized {
-			t.Fatalf("hitungan harus kosong setelah berhasil; ke-%d = %d", i+1, c)
+		c, out := call("POST", "/api/v1/auth/login", "", "", fmt.Sprintf(`{"email":%q,"password":"salah"}`, []string{username, mail("hr")}[i%2]))
+		if want := fmt.Sprintf("%dx lagi", 5-i); c != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out), want) {
+			t.Fatalf("hitungan harus kosong setelah berhasil; ke-%d = %d %v, mau %q", i+1, c, out, want)
 		}
 	}
+	rdb.Expire(ctx, accKey, time.Minute) // kunci harus kembali penuh 15 menit
+	if c, out := call("POST", "/api/v1/auth/login", "", "", fmt.Sprintf(`{"email":%q,"password":"salah"}`, username)); c != http.StatusTooManyRequests || !strings.Contains(fmt.Sprint(out), "tunggu 15 menit") {
+		t.Fatalf("salah ke-6 harus mengunci = %d %v", c, out)
+	}
 	if c, e := try(mail("hr"), pass); c != http.StatusTooManyRequests || e != "HR-AUTH-022" {
-		t.Fatalf("setelah 5 gagal = %d %s", c, e)
+		t.Fatalf("sandi benar saat terkunci = %d %s", c, e)
 	}
 	if c, _ := try(mail("pemilik"), pass); c != http.StatusOK {
 		t.Fatalf("akun lain dari IP sama = %d", c)
 	}
-	if ttl := rdb.TTL(ctx, accKey).Val(); ttl <= 0 {
-		t.Fatalf("hitungan harus kedaluwarsa, ttl=%v", ttl)
+	if ttl := rdb.TTL(ctx, accKey).Val(); ttl <= 14*time.Minute {
+		t.Fatalf("kunci harus 15 menit, ttl=%v", ttl)
 	}
 	rdb.Set(ctx, ipKey, 50, time.Minute)
 	if c, e := try(mail("pemilik"), pass); c != http.StatusTooManyRequests || e != "HR-AUTH-022" {

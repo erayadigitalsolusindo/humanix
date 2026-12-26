@@ -108,7 +108,7 @@ func (s *Service) LoginMFA(ctx context.Context, email, password, totp string) (T
 
 // LoginChannel seperti LoginMFA; login = email atau username. channel web/mobile mewajibkan izin web:view /
 // mobile:view di perusahaan bawaan (ErrChannel); "" = tanpa cek kanal. Aturan akses aplikasi: lihat checkEntry.
-// Lebih dari 5 sandi salah per akun dalam 15 menit → *LoginLimitError.
+// Sandi salah → *BadLoginError; yang ke-6 dalam 15 menit mengunci akun 15 menit → *LoginLimitError.
 func (s *Service) LoginChannel(ctx context.Context, email, password, totp, channel string) (TokenPair, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	var acc Account
@@ -126,11 +126,15 @@ func (s *Service) LoginChannel(ctx context.Context, email, password, totp, chann
 	if unknown {
 		limitKey = "hr:login-fail:acc:" + crypto.HashToken(email)
 	}
-	if err := s.hitLogin(ctx, limitKey, loginMaxAccount); err != nil {
+	left, err := s.hitLogin(ctx, limitKey, loginMaxAccount)
+	if err != nil {
 		return TokenPair{}, err
 	}
 	if hash == nil || status != "active" || !crypto.VerifyPassword(*hash, password) {
-		return TokenPair{}, ErrBadCredentials
+		if left == 0 {
+			s.rdb.Expire(ctx, limitKey, loginWindow) // kunci penuh 15 menit sejak salah terakhir
+		}
+		return TokenPair{}, &BadLoginError{Left: left}
 	}
 	s.clearLogin(ctx, limitKey)
 	if mfa {

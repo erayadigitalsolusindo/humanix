@@ -5,6 +5,7 @@
   import { page } from '$app/state';
   import { notify } from '#lib/alerts.svelte.ts';
   import { auth } from '#lib/auth.svelte';
+  import { endChat } from '#lib/chat.svelte.ts';
   import { idleLeft, touchIdle } from '#lib/idle.ts';
   import LockScreen from '#lib/LockScreen.svelte';
   import { embedded } from '#lib/tokens';
@@ -50,7 +51,7 @@
       if (e.key === 'loggedOut' && auth.me) { // keluar di tab lain
         auth.me = null;
         sessionStorage.removeItem('wins');
-        location.href = '/login';
+        endChat().finally(() => (location.href = '/login'));
       }
     };
     window.addEventListener('storage', sync);

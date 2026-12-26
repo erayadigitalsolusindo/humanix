@@ -29,6 +29,10 @@ type Config struct {
 	// Server OIDC untuk IAS; bersama IASWebURL. Salah satu kosong = fitur mati (diperiksa di auth.NewOIDC).
 	IASSSOClientSecret string
 	OIDCSigningKey     string
+
+	// Bot HR di EraChat: alamat web EraChat dan secret bot (sama dengan BOTS di EraChat). Keduanya kosong = fitur mati.
+	EraChatURL       string
+	EraChatBotSecret string
 }
 
 // SSOConfig konfigurasi Eraya SSO (OIDC authorization code + PKCE).
@@ -62,6 +66,8 @@ func Load() (Config, error) {
 		},
 		IASSSOClientSecret: os.Getenv("IAS_SSO_CLIENT_SECRET"),
 		OIDCSigningKey:     os.Getenv("OIDC_SIGNING_KEY"),
+		EraChatURL:         strings.TrimRight(os.Getenv("ERACHAT_URL"), "/"),
+		EraChatBotSecret:   os.Getenv("ERACHAT_BOT_SECRET"),
 	}
 	key, err := base64.StdEncoding.DecodeString(os.Getenv("SECRET_KEY"))
 	if err != nil || len(key) != 32 {
@@ -70,6 +76,12 @@ func Load() (Config, error) {
 	c.SecretKey = key
 	if c.DatabaseURL == "" || c.OwnerURL == "" {
 		return c, fmt.Errorf("DATABASE_URL and DATABASE_OWNER_URL are required")
+	}
+	if (c.EraChatURL == "") != (c.EraChatBotSecret == "") {
+		return c, fmt.Errorf("ERACHAT_URL and ERACHAT_BOT_SECRET must be set together")
+	}
+	if u := c.EraChatURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return c, fmt.Errorf("ERACHAT_URL must start with http:// or https://")
 	}
 	if u := c.IASWebURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return c, fmt.Errorf("IAS_WEB_URL must start with http:// or https://")

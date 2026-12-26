@@ -8,11 +8,14 @@ import '../storage/token_store.dart';
 
 /// Galat API dengan amplop seragam `{ "error": { "code", "message" } }`.
 class ApiException implements Exception {
-  ApiException(this.status, this.code, this.message);
+  ApiException(this.status, this.code, this.message, {this.retryAfter});
 
   final int status;
   final String code;
   final String message;
+
+  /// Detik sampai boleh mencoba lagi (header Retry-After).
+  final int? retryAfter;
 
   @override
   String toString() => message;
@@ -56,7 +59,7 @@ class ApiClient {
       final err = data is Map<String, dynamic> ? data['error'] : null;
       final code = (err is Map ? err['code'] : null)?.toString() ?? 'HR-INT-001';
       final message = (err is Map ? err['message'] : null)?.toString() ?? 'Terjadi kesalahan pada server.';
-      throw ApiException(res.statusCode, code, message);
+      throw ApiException(res.statusCode, code, message, retryAfter: int.tryParse(res.headers['retry-after'] ?? ''));
     }
     return data;
   }
