@@ -1183,9 +1183,29 @@ paths:
     post: { summary: "Buat link sekali pakai (10 menit) untuk menautkan akun EraChat; membuat yang baru membatalkan yang lama (log erachat.link_code)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{url}" }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Putuskan akun EraChat dari karyawan yang login (log erachat.unlink)", security: [{ bearerAuth: [] }], responses: { "204": { description: Diputus }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
   /api/v1/employees/{id}/erachat:
-    get: { summary: "Status akun EraChat satu karyawan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{enabled, linked, url?, username?, display_name?, linked_at?}" }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
+    get: { summary: "Status akun EraChat satu karyawan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{enabled, linked, url?, username?, display_name?, linked_at?, temp_password_until?}. temp_password_until terisi = akun buatan HR yang belum pernah dipakai" }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
   /api/v1/employees/{id}/erachat/invite:
     post: { summary: "Link sekali pakai (3 hari) untuk karyawan: membuat akun EraChat dengan kata sandinya sendiri atau memakai akun yang ada; langsung terhubung (employees:edit, log erachat.invite). 409 bila sudah terhubung", security: [{ bearerAuth: [] }], responses: { "200": { description: "{url}" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
+  /api/v1/employees/{id}/erachat/account:
+    post:
+      summary: "Buatkan akun EraChat baru yang langsung terhubung, dengan kata sandi sementara 3 hari yang wajib diganti saat pertama masuk (employees:edit, log erachat.account tanpa kata sandi). Memanggilnya lagi memperbarui akun yang belum pernah dipakai; akun yang sudah dipakai ditolak"
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email]
+              properties:
+                username: { type: string, pattern: "^[a-z0-9_]{3,32}$" }
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        "201": { description: "{username, password, expires_at}. password hanya ada di jawaban ini, tidak disimpan HR" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/v1/employees/{id}/erachat/link:
     delete: { summary: "Putuskan akun EraChat dari karyawan; ia keluar dari komunitas perusahaan (employees:edit, log erachat.unlink)", security: [{ bearerAuth: [] }], responses: { "204": { description: Diputus }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
   /api/v1/erachat/unlinked:

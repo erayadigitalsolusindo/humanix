@@ -12,6 +12,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/mail"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +53,8 @@ var (
 	errConflict  = errors.New("ditolak EraChat")
 	errNoAccount = errors.New("akun EraChat belum terhubung")
 	errLinked    = errors.New("akun EraChat sudah terhubung")
+	errTaken     = errors.New("username atau email sudah dipakai di EraChat")
+	errInvalid   = errors.New("username atau email ditolak EraChat")
 )
 
 // call memanggil API bot EraChat; out nil = isi jawaban diabaikan.
@@ -89,7 +93,12 @@ func (s *Service) call(ctx context.Context, method, path string, in, out any) er
 		if res.StatusCode == http.StatusNotFound && e.Error.Code == "not_found" {
 			return errNotFound
 		}
-		if res.StatusCode == http.StatusConflict {
+		switch {
+		case res.StatusCode == http.StatusConflict && e.Error.Code == "taken":
+			return errTaken
+		case res.StatusCode == http.StatusConflict && e.Error.Code == "linked":
+			return errLinked
+		case res.StatusCode == http.StatusConflict:
 			return errConflict
 		}
 		return fmt.Errorf("erachat menjawab %d: %s %s", res.StatusCode, e.Error.Code, e.Error.Message)
@@ -192,6 +201,8 @@ type Status struct {
 	Username    string     `json:"username,omitempty"`
 	DisplayName string     `json:"display_name,omitempty"`
 	LinkedAt    *time.Time `json:"linked_at,omitempty"`
+	// Terisi = akun buatan HR yang belum pernah dipakai; kata sandi sementaranya berlaku sampai saat itu.
+	TempUntil *time.Time `json:"temp_password_until,omitempty"`
 }
 
 func linkPath(companyID, employeeID uuid.UUID) string {
@@ -222,6 +233,33 @@ func (s *Service) Invite(ctx context.Context, companyID, accountID, employeeID u
 		return "", errLinked
 	}
 	return s.newLink(ctx, companyID, accountID, employeeID, true)
+}
+
+// NewAccount: kata sandi sementara hanya ada di jawaban ini. Jangan disimpan atau dicatat di mana pun.
+type NewAccount struct {
+	Username  string    `json:"username"`
+	Password  string    `json:"password"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// CreateAccount membuat akun EraChat yang langsung terhubung, dengan kata sandi sementara 3 hari yang wajib diganti saat pertama masuk.
+// Akun buatan HR yang belum pernah dipakai bisa dibuat ulang; EraChat menolak akun yang sudah dipakai.
+func (s *Service) CreateAccount(ctx context.Context, companyID, accountID, employeeID uuid.UUID, username, email string) (NewAccount, error) {
+	var out NewAccount
+	company, people, err := s.people(ctx, companyID, &employeeID)
+	if err != nil {
+		return out, err
+	}
+	if len(people) == 0 {
+		return out, employee.ErrNotLinked
+	}
+	p := people[0]
+	body := map[string]string{"company_name": company, "name": p.Name, "position": p.Position, "department": p.Department, "username": username, "email": email}
+	path := companyID.String() + "/people/" + employeeID.String() + "/account"
+	if err := s.call(ctx, http.MethodPost, path, body, &out); err != nil {
+		return out, err
+	}
+	return out, s.log(ctx, companyID, accountID, employeeID, "erachat.account")
 }
 
 type Candidate struct {
@@ -442,6 +480,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Delete("/api/v1/me/erachat/link", h.unlink)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/erachat", h.employeeStatus)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/erachat/invite", h.invite)
+		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/erachat/account", h.createAccount)
 		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/erachat/link", h.unlinkEmployee)
 		r.With(auth.Require("employees", "edit")).Get("/api/v1/erachat/unlinked", h.unlinked)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/erachat/invites", h.inviteMany)
@@ -555,6 +594,38 @@ func (h *Handler) invite(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]string{"url": url})
 }
 
+var usernameRe = regexp.MustCompile(`^[a-z0-9_]{3,32}$`) // aturan EraChat
+
+func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.employee(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Username string `json:"username"`
+		Email    string `json:"email"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	in.Username, in.Email = strings.ToLower(strings.TrimSpace(in.Username)), strings.ToLower(strings.TrimSpace(in.Email))
+	if addr, err := mail.ParseAddress(in.Email); err != nil || addr.Address != in.Email || len(in.Email) > 254 || !usernameRe.MatchString(in.Username) {
+		writeErr(w, errInvalid)
+		return
+	}
+	acc, err := h.svc.CreateAccount(r.Context(), p.CompanyID, p.AccountID, id, in.Username, in.Email)
+	if errors.Is(err, employee.ErrNotLinked) {
+		httpx.Error(w, http.StatusNotFound, "HR-CHAT-006", "Karyawan aktif tidak ditemukan.", nil)
+		return
+	} else if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, http.StatusCreated, acc)
+}
+
 func (h *Handler) unlinked(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
 	if !h.svc.Enabled() {
@@ -639,6 +710,12 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errNoAccount):
 		httpx.Error(w, http.StatusConflict, "HR-CHAT-004", "Hubungkan akun EraChat Anda dulu; pemilik komunitas harus punya akun yang terhubung.", nil)
+		return
+	case errors.Is(err, errTaken):
+		httpx.Error(w, http.StatusConflict, "HR-CHAT-008", "Username atau email itu sudah dipakai di EraChat. Ganti, atau beri karyawan link undangan bila itu akunnya sendiri.", nil)
+		return
+	case errors.Is(err, errInvalid):
+		httpx.Error(w, http.StatusBadRequest, "HR-CHAT-009", "Periksa isiannya: username 3-32 karakter (huruf kecil, angka, garis bawah) dan email yang benar.", nil)
 		return
 	case errors.Is(err, errLinked):
 		httpx.Error(w, http.StatusConflict, "HR-CHAT-005", "Karyawan ini sudah terhubung ke akun EraChat. Putuskan dulu bila akunnya salah.", nil)

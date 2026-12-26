@@ -270,3 +270,85 @@ func TestInviteManyDB(t *testing.T) {
 		t.Fatal("EraChat mati harus terlihat sebagai galat")
 	}
 }
+
+// Buatkan akun: hanya karyawan aktif perusahaan sendiri, kata sandinya diteruskan sekali dan tidak pernah tercatat.
+func TestCreateAccountDB(t *testing.T) {
+	appDSN, ownerDSN := os.Getenv("TEST_DATABASE_URL"), os.Getenv("TEST_DATABASE_OWNER_URL")
+	if appDSN == "" || ownerDSN == "" {
+		t.Skip("TEST_DATABASE_URL / TEST_DATABASE_OWNER_URL not set")
+	}
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(db.Migrate(ctx, ownerDSN))
+	owner, err := db.Connect(ctx, ownerDSN)
+	must(err)
+	defer owner.Close()
+	app, err := db.Connect(ctx, appDSN)
+	must(err)
+	defer app.Close()
+
+	var org, co, other, acc uuid.UUID
+	must(owner.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ('Akun Org') RETURNING id`).Scan(&org))
+	defer owner.Exec(ctx, `DELETE FROM organizations WHERE id=$1`, org)
+	must(owner.QueryRow(ctx, `INSERT INTO companies (organization_id, name) VALUES ($1,'Akun Co') RETURNING id`, org).Scan(&co))
+	must(owner.QueryRow(ctx, `INSERT INTO companies (organization_id, name) VALUES ($1,'Lain') RETURNING id`, org).Scan(&other))
+	must(owner.QueryRow(ctx, `INSERT INTO accounts (email, name) VALUES ($1,'A') RETURNING id`, uuid.NewString()+"@chat.test").Scan(&acc))
+	defer owner.Exec(ctx, `DELETE FROM accounts WHERE id=$1`, acc)
+	add := func(company uuid.UUID, status string) (id uuid.UUID) {
+		must(db.WithCompany(ctx, app, company, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, name, status) VALUES ($1,$2,'Budi',$2) RETURNING id`, company, status).Scan(&id)
+		}))
+		return id
+	}
+	budi, gone, stranger := add(co, "active"), add(co, "inactive"), add(other, "active")
+
+	calls, last, status, answer := 0, "", 201, `{"username":"budi","password":"abcd-efgh-jkmn","expires_at":"2030-01-01T00:00:00Z"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body json.RawMessage
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		calls, last = calls+1, r.Method+" "+r.URL.Path+" "+string(body)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	s := New(app, employee.New(app), srv.URL, "rahasia", "https://hr.test")
+
+	for name, id := range map[string]uuid.UUID{"nonaktif": gone, "perusahaan lain": stranger, "tidak ada": uuid.New()} {
+		if _, err := s.CreateAccount(ctx, co, acc, id, "budi", "b@x.test"); !errors.Is(err, employee.ErrNotLinked) || calls != 0 {
+			t.Fatalf("%s: %v, %d panggilan", name, err, calls)
+		}
+	}
+	got, err := s.CreateAccount(ctx, co, acc, budi, "budi", "b@x.test")
+	if err != nil || got.Password != "abcd-efgh-jkmn" || got.Username != "budi" || got.ExpiresAt.Year() != 2030 {
+		t.Fatalf("dibuat: %+v %v", got, err)
+	}
+	if want := `POST /api/v1/bot-api/companies/` + co.String() + `/people/` + budi.String() + `/account {"company_name":"Akun Co","department":"","email":"b@x.test","name":"Budi","position":"","username":"budi"}`; last != want {
+		t.Fatalf("permintaan: %s", last)
+	}
+	for code, want := range map[string]error{"taken": errTaken, "linked": errLinked} {
+		status, answer = 409, `{"error":{"code":"`+code+`"}}`
+		if _, err := s.CreateAccount(ctx, co, acc, budi, "budi", "b@x.test"); !errors.Is(err, want) {
+			t.Fatalf("%s: %v", code, err)
+		}
+	}
+	must(db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
+		var n int
+		var all string
+		if err := tx.QueryRow(ctx, `SELECT count(*), string_agg(a::text, ' ') FROM activity_log a WHERE company_id=$1`, co).Scan(&n, &all); err != nil {
+			return err
+		}
+		if n != 1 || !strings.Contains(all, "erachat.account") || !strings.Contains(all, budi.String()) || strings.Contains(all, "abcd-efgh") {
+			t.Errorf("log aktivitas: %d %s", n, all)
+		}
+		return nil
+	}))
+	status, answer = 200, `{"username":"budi","display_name":"Budi","linked_at":"2026-12-26T00:00:00Z","temp_password_until":"2030-01-01T00:00:00Z"}`
+	if st, err := s.Status(ctx, co, budi); err != nil || !st.Linked || st.TempUntil == nil {
+		t.Fatalf("status menunggu: %+v %v", st, err)
+	}
+}

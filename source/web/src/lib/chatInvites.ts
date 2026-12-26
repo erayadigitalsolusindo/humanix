@@ -11,6 +11,12 @@ const table = (people: Candidate[], links: Record<string, Invited>) => [
   ...people.filter((p) => links[p.id]?.url).map((p) => [cell(p.employee_no), cell(p.name), cell(p.department), links[p.id].url!]),
 ];
 
+/** Isian awal username EraChat: bagian depan email, atau namanya. '' bila keduanya terlalu pendek. */
+export function suggestUsername(email: string, name: string): string {
+  const clean = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32).replace(/^_+|_+$/g, '');
+  return [clean(email.split('@')[0]), clean(name)].find((s) => s.length >= 3) ?? '';
+}
+
 /** Diawali BOM, supaya Excel membaca huruf beraksen dengan benar. */
 export const inviteCsv = (people: Candidate[], links: Record<string, Invited>) =>
   '\ufeff' + table(people, links).map((r) => r.map((v) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v)).join(',')).join('\r\n');
