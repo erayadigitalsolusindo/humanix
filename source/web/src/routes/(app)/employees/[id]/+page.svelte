@@ -8,6 +8,7 @@
   import { auth } from '#lib/auth.svelte';
   import ContractsPanel from '#lib/ContractsPanel.svelte';
   import EmployeeAccess from '#lib/EmployeeAccess.svelte';
+  import EmployeeChat from '#lib/EmployeeChat.svelte';
   import EmployeeCareer from '#lib/EmployeeCareer.svelte';
   import EmployeeLogin from '#lib/EmployeeLogin.svelte';
   import FilePick from '#lib/FilePick.svelte';
@@ -497,7 +498,7 @@
     </form>
   {:else if tab === 'login'}
     <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
-      {#key emp.status}<EmployeeLogin {emp} onchanged={load} />{/key}
+      {#key emp.status}<EmployeeLogin {emp} onchanged={load} /><EmployeeChat {emp} />{/key}
       {#key emp.status}<EmployeeAccess {emp} {canEdit} onchanged={load} />{/key}
     </div>
   {:else if tab === 'career'}

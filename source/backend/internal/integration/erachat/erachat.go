@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -45,7 +46,12 @@ func New(pool *pgxpool.Pool, emp *employee.Service, url, secret, webURL string) 
 
 func (s *Service) Enabled() bool { return s.url != "" && s.secret != "" }
 
-var errNotFound = errors.New("tidak ditemukan di EraChat")
+var (
+	errNotFound  = errors.New("tidak ditemukan di EraChat")
+	errConflict  = errors.New("ditolak EraChat")
+	errNoAccount = errors.New("akun EraChat belum terhubung")
+	errLinked    = errors.New("akun EraChat sudah terhubung")
+)
 
 // call memanggil API bot EraChat; out nil = isi jawaban diabaikan.
 func (s *Service) call(ctx context.Context, method, path string, in, out any) error {
@@ -76,12 +82,15 @@ func (s *Service) call(ctx context.Context, method, path string, in, out any) er
 		if out == nil {
 			return nil
 		}
-		return json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(out)
+		return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
 	default:
 		_ = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&e)
 		// 404 tanpa kode EraChat berarti alamatnya salah, bukan "belum terhubung".
 		if res.StatusCode == http.StatusNotFound && e.Error.Code == "not_found" {
 			return errNotFound
+		}
+		if res.StatusCode == http.StatusConflict {
+			return errConflict
 		}
 		return fmt.Errorf("erachat menjawab %d: %s %s", res.StatusCode, e.Error.Code, e.Error.Message)
 	}
@@ -199,8 +208,117 @@ func (s *Service) Status(ctx context.Context, companyID, employeeID uuid.UUID) (
 	return st, err
 }
 
-// Link membuat link sekali pakai (berlaku 10 menit) untuk menautkan akun EraChat ke karyawan ini.
+// Link membuat link sekali pakai (berlaku 10 menit) bagi karyawan itu sendiri untuk menautkan akun EraChat-nya.
 func (s *Service) Link(ctx context.Context, companyID, accountID, employeeID uuid.UUID) (string, error) {
+	return s.newLink(ctx, companyID, accountID, employeeID, false)
+}
+
+// Invite membuat link sekali pakai (berlaku 3 hari) untuk diberikan ke karyawan: ia membuat akun dengan kata sandinya sendiri, atau
+// masuk dengan akun yang sudah ada. Yang sudah terhubung harus diputus dulu, supaya link ini tidak bisa menggantikan orangnya diam-diam.
+func (s *Service) Invite(ctx context.Context, companyID, accountID, employeeID uuid.UUID) (string, error) {
+	if st, err := s.Status(ctx, companyID, employeeID); err != nil {
+		return "", err
+	} else if st.Linked {
+		return "", errLinked
+	}
+	return s.newLink(ctx, companyID, accountID, employeeID, true)
+}
+
+type Candidate struct {
+	ID         string `json:"id"`
+	EmployeeNo string `json:"employee_no"`
+	Name       string `json:"name"`
+	Department string `json:"department"`
+}
+
+type Unlinked struct {
+	Enabled bool        `json:"enabled"`
+	Linked  int         `json:"linked"` // karyawan aktif yang sudah terhubung
+	Items   []Candidate `json:"items"`
+}
+
+// Unlinked: karyawan aktif yang belum terhubung ke akun EraChat.
+func (s *Service) Unlinked(ctx context.Context, companyID uuid.UUID) (Unlinked, error) {
+	out := Unlinked{Enabled: true, Items: []Candidate{}}
+	var remote struct {
+		PersonIDs []string `json:"person_ids"`
+	}
+	if err := s.call(ctx, http.MethodGet, companyID.String()+"/links", nil, &remote); err != nil {
+		return out, err
+	}
+	linked := make(map[string]bool, len(remote.PersonIDs))
+	for _, id := range remote.PersonIDs {
+		linked[id] = true
+	}
+	return out, db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT e.id::text, e.employee_no, btrim(e.name), COALESCE(d.name,'')
+			FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+			WHERE e.company_id=$1 AND e.status='active' AND btrim(e.name) <> '' ORDER BY lower(btrim(e.name)), e.id`, companyID)
+		if err != nil {
+			return err
+		}
+		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Candidate])
+		for _, c := range all {
+			if linked[c.ID] {
+				out.Linked++
+			} else {
+				out.Items = append(out.Items, c)
+			}
+		}
+		return err
+	})
+}
+
+const (
+	maxInvites    = 50 // per permintaan; web memecah daftar yang lebih panjang
+	inviteWorkers = 8
+	inviteTimeout = 30 * time.Second // di bawah batas proxy (umumnya 60 detik)
+)
+
+type Invited struct {
+	EmployeeID uuid.UUID `json:"employee_id"`
+	Status     string    `json:"status"` // created | linked | not_found | failed
+	URL        string    `json:"url,omitempty"`
+}
+
+// InviteMany sama dengan Invite untuk tiap karyawan; kegagalan satu orang hanya tercatat pada orang itu. Galat hanya bila semuanya gagal.
+func (s *Service) InviteMany(ctx context.Context, companyID, accountID uuid.UUID, ids []uuid.UUID) ([]Invited, error) {
+	ctx, cancel := context.WithTimeout(ctx, inviteTimeout)
+	defer cancel()
+	out, errs := make([]Invited, len(ids)), make([]error, len(ids))
+	slots := make(chan struct{}, inviteWorkers)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			url, err := s.Invite(ctx, companyID, accountID, id)
+			out[i] = Invited{EmployeeID: id, Status: "created", URL: url}
+			switch {
+			case errors.Is(err, errLinked):
+				out[i] = Invited{EmployeeID: id, Status: "linked"}
+			case errors.Is(err, employee.ErrNotLinked):
+				out[i] = Invited{EmployeeID: id, Status: "not_found"}
+			case err != nil:
+				out[i], errs[i] = Invited{EmployeeID: id, Status: "failed"}, err
+			}
+		})
+	}
+	wg.Wait()
+	failed, first := 0, error(nil)
+	for i, err := range errs {
+		if err != nil {
+			slog.Error("erachat invite", "employee_id", ids[i], "err", err)
+			failed, first = failed+1, err
+		}
+	}
+	if failed == len(ids) {
+		return nil, first
+	}
+	return out, nil
+}
+
+func (s *Service) newLink(ctx context.Context, companyID, accountID, employeeID uuid.UUID, invite bool) (string, error) {
 	company, people, err := s.people(ctx, companyID, &employeeID)
 	if err != nil {
 		return "", err
@@ -208,14 +326,24 @@ func (s *Service) Link(ctx context.Context, companyID, accountID, employeeID uui
 	if len(people) == 0 {
 		return "", employee.ErrNotLinked
 	}
-	p := people[0]
+	p, action := people[0], "erachat.link_code"
+	body := map[string]any{"company_name": company, "name": p.Name, "position": p.Position, "department": p.Department}
+	if invite {
+		action = "erachat.invite"
+		var email string // hanya sebagai isian awal formulir daftar
+		if err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT CASE WHEN length(email) <= 254 THEN lower(btrim(email)) ELSE '' END FROM employees WHERE id=$1`, employeeID).Scan(&email)
+		}); err != nil {
+			return "", err
+		}
+		body["invite"], body["email"] = true, email
+	}
 	var out struct{ Code string }
-	if err := s.call(ctx, http.MethodPost, linkPath(companyID, employeeID),
-		map[string]string{"company_name": company, "name": p.Name, "position": p.Position, "department": p.Department}, &out); err != nil {
+	if err := s.call(ctx, http.MethodPost, linkPath(companyID, employeeID), body, &out); err != nil {
 		return "", err
 	}
 	// Setelah '#' supaya kode tidak masuk log server.
-	return s.url + "/#hubungkan=" + out.Code, s.log(ctx, companyID, accountID, employeeID, "erachat.link_code")
+	return s.url + "/#hubungkan=" + out.Code, s.log(ctx, companyID, accountID, employeeID, action)
 }
 
 func (s *Service) Unlink(ctx context.Context, companyID, accountID, employeeID uuid.UUID) error {
@@ -223,6 +351,72 @@ func (s *Service) Unlink(ctx context.Context, companyID, accountID, employeeID u
 		return err
 	}
 	return s.log(ctx, companyID, accountID, employeeID, "erachat.unlink")
+}
+
+// Community = komunitas privat perusahaan di EraChat; anggotanya persis karyawan aktif yang akunnya terhubung. Diatur EraChat dari
+// daftar karyawan, jadi HR tidak menambah atau mengeluarkan orang satu per satu.
+type Community struct {
+	Exists      bool   `json:"exists"`
+	Title       string `json:"title,omitempty"`
+	MemberCount int    `json:"member_count"`
+	Owner       string `json:"owner"` // nama karyawan pemilik; kosong = tidak ada
+	Mine        bool   `json:"mine"`  // pemiliknya karyawan milik akun yang login
+	Trashed     bool   `json:"trashed"`
+}
+
+type remoteCommunity struct {
+	Title         string `json:"title"`
+	MemberCount   int    `json:"member_count"`
+	OwnerPersonID string `json:"owner_person_id"`
+	Trashed       bool   `json:"trashed"`
+}
+
+func (s *Service) named(ctx context.Context, companyID, accountID uuid.UUID, r remoteCommunity) (Community, error) {
+	c := Community{Exists: true, Title: r.Title, MemberCount: r.MemberCount, Trashed: r.Trashed}
+	owner, err := uuid.Parse(r.OwnerPersonID)
+	if err != nil {
+		return c, nil
+	}
+	err = db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT name, account_id IS NOT DISTINCT FROM $2 FROM employees WHERE id=$1`, owner, accountID).Scan(&c.Owner, &c.Mine)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
+	return c, err
+}
+
+func (s *Service) Community(ctx context.Context, companyID, accountID uuid.UUID) (Community, error) {
+	var r remoteCommunity
+	if err := s.call(ctx, http.MethodGet, companyID.String()+"/community", nil, &r); errors.Is(err, errNotFound) {
+		return Community{}, nil
+	} else if err != nil {
+		return Community{}, err
+	}
+	return s.named(ctx, companyID, accountID, r)
+}
+
+const maxTitle = 100 // batas judul EraChat
+
+// OwnCommunity menjadikan karyawan ini pemilik komunitas perusahaan, dan membuatnya bila belum ada.
+func (s *Service) OwnCommunity(ctx context.Context, companyID, accountID, employeeID uuid.UUID) (Community, error) {
+	title, _, err := s.people(ctx, companyID, &employeeID)
+	if err != nil {
+		return Community{}, err
+	}
+	if t := []rune(title); len(t) > maxTitle {
+		title = string(t[:maxTitle])
+	}
+	var r remoteCommunity
+	if err := s.call(ctx, http.MethodPut, companyID.String()+"/community", map[string]string{"person_id": employeeID.String(), "title": title}, &r); errors.Is(err, errConflict) {
+		return Community{}, errNoAccount
+	} else if err != nil {
+		return Community{}, err
+	}
+	if err := s.log(ctx, companyID, accountID, employeeID, "erachat.community_owner"); err != nil {
+		return Community{}, err
+	}
+	return s.named(ctx, companyID, accountID, r)
 }
 
 func (s *Service) log(ctx context.Context, companyID, accountID, employeeID uuid.UUID, action string) error {
@@ -246,6 +440,13 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/api/v1/me/erachat", h.status)
 		r.Post("/api/v1/me/erachat/link", h.link)
 		r.Delete("/api/v1/me/erachat/link", h.unlink)
+		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/erachat", h.employeeStatus)
+		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/erachat/invite", h.invite)
+		r.With(auth.Require("employees", "edit")).Delete("/api/v1/employees/{id}/erachat/link", h.unlinkEmployee)
+		r.With(auth.Require("employees", "edit")).Get("/api/v1/erachat/unlinked", h.unlinked)
+		r.With(auth.Require("employees", "edit")).Post("/api/v1/erachat/invites", h.inviteMany)
+		r.With(auth.Require("settings", "edit")).Get("/api/v1/erachat/community", h.community)
+		r.With(auth.Require("settings", "edit")).Put("/api/v1/erachat/community", h.ownCommunity)
 	})
 }
 
@@ -306,7 +507,143 @@ func (h *Handler) unlink(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// employee: karyawan di alamat. ok false = galat sudah ditulis.
+func (h *Handler) employee(w http.ResponseWriter, r *http.Request) (p auth.Principal, id uuid.UUID, ok bool) {
+	p, _ = auth.From(r.Context())
+	if !h.svc.Enabled() {
+		httpx.Error(w, http.StatusNotFound, "HR-CHAT-001", "EraChat belum diaktifkan di server ini.", nil)
+		return p, id, false
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "HR-CHAT-006", "Karyawan aktif tidak ditemukan.", nil)
+		return p, id, false
+	}
+	return p, id, true
+}
+
+func (h *Handler) employeeStatus(w http.ResponseWriter, r *http.Request) {
+	if !h.svc.Enabled() {
+		httpx.JSON(w, http.StatusOK, Status{})
+		return
+	}
+	p, id, ok := h.employee(w, r)
+	if !ok {
+		return
+	}
+	st, err := h.svc.Status(r.Context(), p.CompanyID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) invite(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.employee(w, r)
+	if !ok {
+		return
+	}
+	url, err := h.svc.Invite(r.Context(), p.CompanyID, p.AccountID, id)
+	if errors.Is(err, employee.ErrNotLinked) {
+		httpx.Error(w, http.StatusNotFound, "HR-CHAT-006", "Karyawan aktif tidak ditemukan.", nil)
+		return
+	} else if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"url": url})
+}
+
+func (h *Handler) unlinked(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if !h.svc.Enabled() {
+		httpx.JSON(w, http.StatusOK, Unlinked{Items: []Candidate{}})
+		return
+	}
+	u, err := h.svc.Unlinked(r.Context(), p.CompanyID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, u)
+}
+
+func (h *Handler) inviteMany(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if !h.svc.Enabled() {
+		httpx.Error(w, http.StatusNotFound, "HR-CHAT-001", "EraChat belum diaktifkan di server ini.", nil)
+		return
+	}
+	var in struct {
+		EmployeeIDs []uuid.UUID `json:"employee_ids"`
+	}
+	err := httpx.Decode(r, &in)
+	seen := map[uuid.UUID]bool{} // link kedua untuk orang yang sama membatalkan yang pertama
+	for _, id := range in.EmployeeIDs {
+		seen[id] = true
+	}
+	if n := len(in.EmployeeIDs); err != nil || n == 0 || n > maxInvites || len(seen) != n {
+		httpx.Error(w, http.StatusBadRequest, "HR-CHAT-007", "Pilih 1 sampai 50 karyawan, masing-masing sekali.", nil)
+		return
+	}
+	items, err := h.svc.InviteMany(r.Context(), p.CompanyID, p.AccountID, in.EmployeeIDs)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) unlinkEmployee(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.employee(w, r)
+	if !ok {
+		return
+	}
+	if err := h.svc.Unlink(r.Context(), p.CompanyID, p.AccountID, id); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) community(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	if !h.svc.Enabled() {
+		httpx.JSON(w, http.StatusOK, Community{})
+		return
+	}
+	c, err := h.svc.Community(r.Context(), p.CompanyID, p.AccountID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, c)
+}
+
+// ownCommunity: pemiliknya selalu karyawan milik akun yang login.
+func (h *Handler) ownCommunity(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	c, err := h.svc.OwnCommunity(r.Context(), p.CompanyID, p.AccountID, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, c)
+}
+
 func writeErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errNoAccount):
+		httpx.Error(w, http.StatusConflict, "HR-CHAT-004", "Hubungkan akun EraChat Anda dulu; pemilik komunitas harus punya akun yang terhubung.", nil)
+		return
+	case errors.Is(err, errLinked):
+		httpx.Error(w, http.StatusConflict, "HR-CHAT-005", "Karyawan ini sudah terhubung ke akun EraChat. Putuskan dulu bila akunnya salah.", nil)
+		return
+	}
 	if errors.Is(err, employee.ErrNotLinked) {
 		httpx.Error(w, http.StatusNotFound, "HR-CHAT-002", "Akun Anda belum terhubung ke data karyawan. Hubungi admin HR.", nil)
 		return

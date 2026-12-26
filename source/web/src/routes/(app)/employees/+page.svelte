@@ -4,6 +4,7 @@
   import { notify } from '#lib/alerts.svelte.ts';
   import { api } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
+  import EmployeeChatInvites from '#lib/EmployeeChatInvites.svelte';
   import { employmentLabels, fmtDate, initials, tenure } from '#lib/employee';
   import { API_BASE, getAccessToken } from '#lib/tokens';
 
@@ -242,6 +243,7 @@
     <span class="mx-1 hidden h-6 w-px bg-slate-200 lg:block"></span>
     <button class="btn btn-ghost" onclick={() => exportEmployees('xlsx')} title="Ekspor semua karyawan ke Excel">Ekspor Excel</button>
     <button class="btn btn-ghost" data-noicon onclick={() => exportEmployees('csv')} title="Ekspor semua karyawan ke CSV">CSV</button>
+    {#if auth.can('employees', 'edit')}<EmployeeChatInvites />{/if}
     {#if canCreate}
       <button class="btn btn-outline" onclick={() => openDialog('import')}>Impor</button>
       <button class="btn btn-primary" onclick={() => openDialog('add')}>Tambah karyawan</button>

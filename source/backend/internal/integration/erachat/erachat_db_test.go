@@ -3,9 +3,11 @@ package erachat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,7 +58,7 @@ func TestErachatDB(t *testing.T) {
 
 	const secret = "rahasia"
 	var last string
-	status, answer := 204, ""
+	status, answer, unlinked := 204, "", false // unlinked: GET tautan menjawab 404
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+secret {
 			t.Error("secret tidak dikirim")
@@ -64,6 +66,11 @@ func TestErachatDB(t *testing.T) {
 		var body json.RawMessage
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		last = r.Method + " " + r.URL.Path + " " + string(body)
+		if unlinked && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/link") {
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte(`{"error":{"code":"not_found"}}`))
+			return
+		}
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(answer))
 	}))
@@ -100,8 +107,36 @@ func TestErachatDB(t *testing.T) {
 	if st, err := s.Status(ctx, co, budi); err != nil || !st.Linked || st.Username != "budi" {
 		t.Fatalf("terhubung: %+v %v", st, err)
 	}
+	if _, err := s.Invite(ctx, co, acc, budi); !errors.Is(err, errLinked) || strings.HasPrefix(last, "POST") {
+		t.Fatalf("undangan tidak boleh menggantikan akun yang terhubung: %v %s", err, last)
+	}
 	status, answer = 204, ""
 	must(s.Unlink(ctx, co, acc, budi))
+	// Undangan: belum terhubung, jadi GET 404 lalu POST dengan email sebagai isian awal.
+	must(db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE employees SET email='Budi@PT.test' WHERE id=$1`, budi)
+		return err
+	}))
+	unlinked = true
+	status, answer = 201, `{"code":"und"}`
+	if url, err = s.Invite(ctx, co, acc, budi); err != nil || url != srv.URL+"/#hubungkan=und" || !strings.Contains(last, `"email":"budi@pt.test"`) || !strings.Contains(last, `"invite":true`) {
+		t.Fatalf("undangan: %s %v %s", url, err, last)
+	}
+	// Komunitas: belum ada, pemilik tanpa akun ditolak, lalu dibuat dengan nama perusahaan.
+	status, answer = 404, `{"error":{"code":"not_found"}}`
+	if c, err := s.Community(ctx, co, acc); err != nil || c.Exists {
+		t.Fatalf("belum ada komunitas: %+v %v", c, err)
+	}
+	status, answer = 409, `{"error":{"code":"conflict"}}`
+	if _, err := s.OwnCommunity(ctx, co, acc, budi); !errors.Is(err, errNoAccount) {
+		t.Fatalf("pemilik tanpa akun: %v", err)
+	}
+	status, answer = 200, `{"title":"Chat Co","member_count":1,"owner_person_id":"`+budi.String()+`"}`
+	c, err := s.OwnCommunity(ctx, co, acc, budi)
+	if err != nil || !c.Exists || !c.Mine || c.Owner != strings.Repeat("é", 250) || last != `PUT /api/v1/bot-api/companies/`+co.String()+`/community {"person_id":"`+budi.String()+`","title":"Chat Co"}` {
+		t.Fatalf("komunitas: %+v %v %s", c, err, last)
+	}
+	status, answer = 204, ""
 	// Notifikasi: hanya yang baru, belum dibaca, dan milik karyawan; yang gagal dicoba lagi, tanpa ringkasan.
 	var note uuid.UUID
 	must(db.WithCompany(ctx, app, co, func(tx pgx.Tx) error {
@@ -144,7 +179,94 @@ func TestErachatDB(t *testing.T) {
 	}
 	var logs int
 	must(owner.QueryRow(ctx, `SELECT count(*) FROM activity_log WHERE company_id=$1 AND action LIKE 'erachat.%'`, co).Scan(&logs))
-	if logs != 2 {
+	if logs != 4 {
 		t.Fatalf("activity_log: %d", logs)
+	}
+}
+
+// Undangan massal: yang terhubung, nonaktif, dan milik perusahaan lain tidak mendapat link; satu kegagalan tidak menggagalkan sisanya.
+func TestInviteManyDB(t *testing.T) {
+	appDSN, ownerDSN := os.Getenv("TEST_DATABASE_URL"), os.Getenv("TEST_DATABASE_OWNER_URL")
+	if appDSN == "" || ownerDSN == "" {
+		t.Skip("TEST_DATABASE_URL / TEST_DATABASE_OWNER_URL not set")
+	}
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(db.Migrate(ctx, ownerDSN))
+	owner, err := db.Connect(ctx, ownerDSN)
+	must(err)
+	defer owner.Close()
+	app, err := db.Connect(ctx, appDSN)
+	must(err)
+	defer app.Close()
+
+	var org, co, other, acc uuid.UUID
+	must(owner.QueryRow(ctx, `INSERT INTO organizations (name) VALUES ('Undangan Org') RETURNING id`).Scan(&org))
+	defer owner.Exec(ctx, `DELETE FROM organizations WHERE id=$1`, org)
+	must(owner.QueryRow(ctx, `INSERT INTO companies (organization_id, name) VALUES ($1,'A') RETURNING id`, org).Scan(&co))
+	must(owner.QueryRow(ctx, `INSERT INTO companies (organization_id, name) VALUES ($1,'B') RETURNING id`, org).Scan(&other))
+	must(owner.QueryRow(ctx, `INSERT INTO accounts (email, name) VALUES ($1,'A') RETURNING id`, uuid.NewString()+"@chat.test").Scan(&acc))
+	defer owner.Exec(ctx, `DELETE FROM accounts WHERE id=$1`, acc)
+	add := func(company uuid.UUID, no, name, status string) (id uuid.UUID) {
+		must(db.WithCompany(ctx, app, company, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `INSERT INTO employees (company_id, employee_no, name, status) VALUES ($1,$2,$3,$4) RETURNING id`, company, no, name, status).Scan(&id)
+		}))
+		return id
+	}
+	ani, budi, rusak := add(co, "1", "Ani", "active"), add(co, "2", "Budi", "active"), add(co, "3", "Rusak", "active")
+	keluar, asing := add(co, "4", "Keluar", "inactive"), add(other, "1", "Asing", "active")
+
+	down := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, has := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/bot-api/companies/"+co.String()+"/people/"), "/link")
+		switch {
+		case down || has && id == rusak.String():
+			w.WriteHeader(500)
+		case strings.HasSuffix(r.URL.Path, "/links"):
+			_, _ = w.Write([]byte(`{"person_ids":["` + budi.String() + `"]}`))
+		case r.Method == http.MethodGet && id == budi.String():
+			_, _ = w.Write([]byte(`{"username":"budi"}`))
+		case r.Method == http.MethodGet:
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte(`{"error":{"code":"not_found"}}`))
+		case r.Method == http.MethodPost && id == ani.String():
+			_, _ = w.Write([]byte(`{"code":"kode-ani"}`))
+		default:
+			t.Errorf("tidak boleh dipanggil: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	s := New(app, employee.New(app), srv.URL, "rahasia", "https://hr.test")
+
+	u, err := s.Unlinked(ctx, co)
+	must(err)
+	if u.Linked != 1 || len(u.Items) != 2 || u.Items[0].Name != "Ani" || u.Items[1].Name != "Rusak" {
+		t.Fatalf("belum terhubung: %+v", u)
+	}
+
+	got, err := s.InviteMany(ctx, co, acc, []uuid.UUID{rusak, ani, budi, keluar, asing})
+	must(err)
+	want := []Invited{{rusak, "failed", ""}, {ani, "created", srv.URL + "/#hubungkan=kode-ani"}, {budi, "linked", ""}, {keluar, "not_found", ""}, {asing, "not_found", ""}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("undangan: %+v", got)
+	}
+	var logs int
+	must(owner.QueryRow(ctx, `SELECT count(*) FROM activity_log WHERE company_id=$1 AND action='erachat.invite' AND entity_id=$2 AND actor_account_id=$3`, co, ani.String(), acc).Scan(&logs))
+	if logs != 1 {
+		t.Fatalf("log undangan: %d", logs)
+	}
+	must(owner.QueryRow(ctx, `SELECT count(*) FROM activity_log WHERE company_id = ANY($1) AND action='erachat.invite'`, []uuid.UUID{co, other}).Scan(&logs))
+	if logs != 1 {
+		t.Fatalf("hanya link yang dibuat yang dicatat: %d", logs)
+	}
+
+	down = true
+	if _, err := s.InviteMany(ctx, co, acc, []uuid.UUID{ani, rusak}); err == nil {
+		t.Fatal("EraChat mati harus terlihat sebagai galat")
 	}
 }

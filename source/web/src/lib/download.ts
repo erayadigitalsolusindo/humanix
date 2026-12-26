@@ -10,7 +10,11 @@ export async function download(path: string, filename: string): Promise<void> {
     const err = (await res.json().catch(() => null))?.error;
     throw new ApiError(res.status, err?.code ?? 'HR-INT-001', err?.message ?? 'Gagal mengunduh berkas.', err?.details);
   }
-  const url = URL.createObjectURL(await res.blob());
+  save(await res.blob(), filename);
+}
+
+export function save(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
