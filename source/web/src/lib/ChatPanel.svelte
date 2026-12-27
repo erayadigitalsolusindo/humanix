@@ -1,58 +1,109 @@
 <script lang="ts">
-  // Panel Chat yang bergeser dari kanan. Iframe tetap hidup saat panel ditutup: percakapan, panggilan, dan angka belum dibaca jalan terus.
-  import { onMount } from 'svelte';
-  import { chat, fromChat } from '#lib/chat.svelte.ts';
-  import { touchIdle } from '#lib/idle.ts';
-  import { theme } from '#lib/theme.svelte.ts';
+  // Panel Chat yang bergeser dari kanan. Tetap hidup saat ditutup: percakapan, panggilan, dan angka belum dibaca jalan terus.
+  import { onMount, untrack } from 'svelte';
+  import { notify } from '#lib/alerts.svelte.ts';
+  import { auth } from '#lib/auth.svelte';
+  import { chat, guarded, type ChatSession } from '#lib/chat.svelte.ts';
+  import ChatCall from '#lib/ChatCall.svelte';
+  import ChatList from '#lib/ChatList.svelte';
+  import ChatLogin from '#lib/ChatLogin.svelte';
+  import ChatRoom from '#lib/ChatRoom.svelte';
+  import { endOtherPanel, hasStoredSession, refresh, setOnOtherAccount, setServer, usePanel } from '#lib/erachat/api';
+  import { botUnread, box } from '#lib/erachat/bots.svelte';
+  import { chat as era } from '#lib/erachat/store.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
-  let frame = $state<HTMLIFrameElement>();
-  let failed = $state(!isSecureContext); // tanpa HTTPS peramban mematikan enkripsi dan mikrofon di dalam iframe
-  let answered = false;
-  let timer: ReturnType<typeof setTimeout>;
+  let { session, onclose }: { session: ChatSession; onclose: () => void } = $props();
+  const { url, key } = untrack(() => session); // induknya memasang ulang panel saat sesinya berganti
+  let panel = $state<HTMLElement>();
+  let lost = $state(false); // EraChat tidak menjawab, atau menolak halaman ini (EMBED_ORIGINS)
+  let bare = $state(false); // server web HR belum memasang header CSP
+  let focused = $state(false), wide = $state(false), small = $state(false);
+  let tab = $state<'chat' | 'news'>('chat');
+  let gone = false;
 
-  const send = () => frame?.contentWindow?.postMessage({ erachat: 'panel', open: chat.open, light: !theme.dark }, new URL(chat.src).origin);
-  $effect(() => { void [chat.open, theme.dark]; if (answered) send(); });
-  $effect(() => { if (chat.open) frame?.focus(); });
-
-  function loaded() {
-    send();
-    clearTimeout(timer);
-    // Iframe yang diblokir juga "selesai dimuat", jadi hanya jawabannya yang membuktikan EraChat tampil.
-    if (!answered) timer = setTimeout(() => (failed = true), 10_000);
-  }
-  onMount(() => {
-    let ringing = false;
-    const got = (e: MessageEvent) => {
-      const m = fromChat(e, frame?.contentWindow, chat.src);
-      if (!m) return;
-      if (m.type === 'active') touchIdle();
-      else if (m.type === 'close') onclose();
-      else {
-        answered = true;
-        failed = false;
-        clearTimeout(timer);
-        chat.unread = m.unread;
-        if (m.ringing && !ringing) chat.open = true; // berdering tanpa terlihat dari mana
-        ringing = m.ringing;
+  async function connect() {
+    lost = bare = false; era.booting = true;
+    try {
+      if (!(await guarded())) { bare = lost = true; era.booting = false; return; }
+      await era.boot();
+      if (!era.user) {
+        lost = hasStoredSession();
+        if (!lost) await endOtherPanel(); // sesi yang ditinggalkan login HR lain di peramban ini
       }
+    } catch { lost = true; }
+    era.booting = false;
+    if (gone) era.reset();
+  }
+  setServer(url);
+  usePanel(key);
+  box.only = true; // hanya komunitas perusahaan, bot, dan rekan kerja
+  era.booting = true;
+  setOnOtherAccount(() => setTimeout(() => { if (gone) return; era.reset(); usePanel(key); void connect(); }));
+
+  onMount(() => {
+    void connect();
+    const seen = () => era.markVisible();
+    const bye = (e: PageTransitionEvent) => { if (!e.persisted) era.calls.hangup(); }; // lawan bicara langsung tahu tab ini ditutup
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('focus', seen);
+    window.addEventListener('pagehide', bye);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('focus', seen);
+      window.removeEventListener('pagehide', bye);
+      era.reset();
     };
-    window.addEventListener('message', got);
-    return () => { window.removeEventListener('message', got); clearTimeout(timer); };
+  });
+
+  $effect(() => {
+    if (!chat.open) return;
+    untrack(() => {
+      if (!panel?.contains(document.activeElement)) panel?.focus({ preventScroll: true }); // panel masih di luar layar: tanpa ini dasbor di belakangnya ikut tergeser
+      if (era.user || era.booting) return;
+      if (lost) void connect();
+      else refresh().then((ok) => { if (ok) void connect(); }, () => {}); // sudah masuk di tab lain sementara itu
+    });
+  });
+  // Pesan baru dianggap dibaca hanya bila pengguna memang sedang di panel ini, bukan di jendela HR di sebelahnya.
+  $effect(() => { era.shown = chat.open && focused; if (era.shown) era.markVisible(); });
+  $effect(() => { chat.unread = era.user ? era.unread + botUnread() : 0; });
+  $effect(() => { if (era.calls.phase === 'incoming') chat.open = true; }); // berdering tanpa terlihat dari mana
+  $effect(() => {
+    for (const p of era.popups) untrack(() => {
+      era.dismissPopup(p.key);
+      if (auth.locked || (chat.open && (p.convId ? era.active === p.convId : tab === 'news' && !era.active))) return;
+      // Isi pesan sengaja tidak ditampilkan: layar HR bisa sedang dilihat orang lain.
+      notify('info', p.bot ? 'Ada notifikasi baru di Chat.' : `Pesan baru dari ${p.title}`, { label: 'Buka', run: () => {
+        chat.open = true;
+        if (p.convId) void era.open(p.convId).catch(() => {});
+        else { era.active = ''; tab = 'news'; }
+      } });
+    });
   });
 </script>
 
-<aside id="chat-panel" aria-label="Chat" inert={!chat.open} class="fixed inset-0 z-40 flex flex-col border-slate-200 sm:absolute sm:left-auto sm:z-30 sm:border-l bg-white shadow-2xl transition-[translate] duration-200 motion-reduce:transition-none sm:w-[27rem] {chat.open ? '' : 'translate-x-full'}">
+<aside bind:this={panel} id="chat-panel" aria-label="Chat" tabindex="-1" inert={!chat.open} onfocusin={() => (focused = true)} onfocusout={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) focused = false; }}
+  class="fixed inset-0 z-40 flex flex-col border-slate-200 bg-white text-slate-800 shadow-2xl outline-none transition-[translate,width] duration-200 motion-reduce:transition-none sm:absolute sm:left-auto sm:z-20 sm:border-l {wide ? 'sm:w-[min(64rem,100%)]' : 'sm:w-[27rem]'} {chat.open ? '' : 'translate-x-full'}">
   <div class="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
     <span class="flex h-6 w-6 items-center justify-center rounded-md bg-primary-800 text-sm text-white"><i class="icon-message-circle"></i></span>
     <h2 class="flex-1 text-sm font-semibold">Chat</h2>
+    {#if era.user && !era.online}<span class="text-xs text-slate-500" role="status">Menyambung…</span>{/if}
+    <button type="button" class="hidden h-9 w-9 items-center justify-center rounded-lg text-base text-slate-500 hover:bg-slate-100 sm:flex" title={wide ? 'Kecilkan panel' : 'Lebarkan panel'} aria-label={wide ? 'Kecilkan panel' : 'Lebarkan panel'} aria-pressed={wide} onclick={() => (wide = !wide)}><i class="icon-{wide ? 'minimize-2' : 'maximize-2'}"></i></button>
     <button type="button" class="flex h-9 w-9 items-center justify-center rounded-lg text-lg text-slate-500 hover:bg-slate-100" title="Tutup chat" aria-label="Tutup chat" onclick={onclose}><i class="icon-x"></i></button>
   </div>
-  {#if failed}
-    <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm" role="alert">
-      <p>EraChat tidak bisa ditampilkan di sini. Coba muat ulang halaman, atau hubungi admin bila masih terjadi.</p>
-      <a class="btn btn-outline btn-sm" href={new URL(chat.src).origin} target="_blank" rel="noopener">Buka EraChat di tab baru</a>
-    </div>
-  {/if}
-  {#if isSecureContext}<iframe bind:this={frame} title="EraChat" src={chat.src} onload={loaded} class="min-h-0 w-full flex-1 border-0 {failed ? 'hidden' : ''}" allow="microphone; camera; display-capture; autoplay; clipboard-write; fullscreen"></iframe>{/if}
+  <div class="relative flex min-h-0 flex-1 flex-col">
+    {#if era.booting}<p class="m-auto text-sm text-slate-500" role="status">Memuat…</p>
+    {:else if lost}
+      <div class="m-auto flex flex-col items-center gap-3 p-6 text-center text-sm text-slate-600" role="alert">
+        <i class="icon-wifi-off text-3xl text-slate-400" aria-hidden="true"></i><p>{bare ? 'Chat dimatikan karena pengaman halaman (header Content-Security-Policy) belum dipasang di server HR. Hubungi admin.' : 'EraChat tidak bisa dihubungi. Coba lagi, atau hubungi admin bila masih terjadi.'}</p>
+        <button type="button" class="rounded-lg bg-primary-800 px-4 py-2 font-semibold text-[#fff] hover:opacity-90" onclick={connect}>Coba lagi</button>
+        <a class="text-primary-900 hover:underline" href={url} target="_blank" rel="noopener">Buka EraChat di tab baru</a>
+      </div>
+    {:else if !era.user}<div class="flex min-h-0 flex-1 overflow-y-auto"><ChatLogin {url} /></div>
+    {:else}
+      <ChatCall bind:small />
+      {#if era.active}{#key era.active}<ChatRoom id={era.active} {url} />{/key}{:else}<ChatList bind:tab shown={chat.open} />{/if}
+    {/if}
+  </div>
 </aside>

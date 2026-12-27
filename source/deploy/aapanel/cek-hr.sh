@@ -10,6 +10,9 @@ for u in "https://$DOMAIN/login" "https://$DOMAIN/healthz"; do
 done
 c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/api/oidc/.well-known/openid-configuration" || true)
 case $c in 200) ok "login IAS lewat HR aktif";; 503) ok "login IAS lewat HR belum dinyalakan";; *) bad "server OIDC $c";; esac
+# update-hr.sh tidak memasang header ini; tanpa header Chat menolak menyala.
+h=$(curl -sI --max-time 10 "https://$DOMAIN/" | grep -i '^content-security-policy:' || true)
+case $h in *connect-src*frame-ancestors*) ok "header CSP terpasang";; *) bad "header CSP belum lengkap: tempel ulang apache-site.conf / nginx-site.conf";; esac
 for n in hr_postgres hr_redis; do
   s=$(sudo docker inspect -f '{{.State.Health.Status}}' $n 2>/dev/null || echo tidak-ada); [ "$s" = healthy ] && ok "$n $s" || bad "$n $s"
 done

@@ -315,6 +315,7 @@ p.text-sm:is(.text-red-600, .text-green-700, .text-blue-700, .text-danger, .text
 .term * { text-transform: none; }
 .font-mono, code, pre, kbd { text-transform: none; }
 .font-mono *, code * { text-transform: none; }
+#chat-panel * { text-transform: none; } /* isi pesan dan nama channel tampil seperti ditulis */
 
 /* Placeholder → label mengambang (enhance.ts: floatPlaceholders) */
 [data-fp]::placeholder { color: transparent; }

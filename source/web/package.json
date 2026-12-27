@@ -28,7 +28,15 @@
     "#lib/*": "./src/lib/*"
   },
   "dependencies": {
+    "@noble/ciphers": "2.1.1",
+    "@noble/curves": "2.0.1",
+    "@noble/hashes": "2.3.0",
+    "dompurify": "3.5.0",
+    "highlight.js": "11.13.0",
     "leaflet": "1.9.4",
-    "three": "0.187.0"
+    "livekit-client": "2.24.1",
+    "marked": "18.2.0",
+    "three": "0.187.0",
+    "ts-mls": "1.6.4"
   }
 }

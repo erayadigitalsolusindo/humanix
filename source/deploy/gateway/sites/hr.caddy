@@ -1,7 +1,7 @@
 {$HR_DOMAIN} {
 	import umum
-	# Melengkapi CSP di halaman web (source/web/vite.config.ts): hanya HR sendiri dan EraChat yang boleh tampil di iframe.
-	header Content-Security-Policy "frame-src 'self' {$ERACHAT_ORIGIN}; frame-ancestors 'self'"
+	# Melengkapi CSP di halaman web (source/web/vite.config.ts): Chat hanya boleh berhubungan dengan alamat di ERACHAT_ORIGIN.
+	header Content-Security-Policy "connect-src 'self' data: https://nominatim.openstreetmap.org {$ERACHAT_ORIGIN}; img-src 'self' data: blob: https://tile.openstreetmap.org {$ERACHAT_ORIGIN}; media-src 'self' blob: {$ERACHAT_ORIGIN}; frame-ancestors 'self'"
 	@api path /api/* /healthz
 	handle @api {
 		request_body {
