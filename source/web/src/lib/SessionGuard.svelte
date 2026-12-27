@@ -8,7 +8,7 @@
   import { endChat } from '#lib/chat.svelte.ts';
   import { idleLeft, touchIdle } from '#lib/idle.ts';
   import LockScreen from '#lib/LockScreen.svelte';
-  import { embedded } from '#lib/tokens';
+  import { clearTokens, embedded } from '#lib/tokens';
 
   let { children }: { children: Snippet } = $props();
   const PUBLIC = ['/login', '/invite', '/verify-email', '/developers', '/sso/logout'];
@@ -50,6 +50,7 @@
       if (e.key === 'locked') auth.locked = e.newValue ?? '';
       if (e.key === 'loggedOut' && auth.me) { // keluar di tab lain
         auth.me = null;
+        clearTokens();
         sessionStorage.removeItem('wins');
         endChat().finally(() => (location.href = '/login'));
       }

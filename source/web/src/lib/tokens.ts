@@ -1,101 +1,82 @@
-// Penyimpanan token (localStorage) dan rotasi refresh token.
-// Token akses hanya dipakai di sisi klien (SPA, ssr=false).
+// Sesi web. Refresh token ada di cookie HttpOnly yang tidak bisa dibaca skrip (server: internal/auth/web_session.go);
+// token akses hanya di memori halaman, jadi setiap halaman yang dimuat memintanya lewat refreshTokens().
 
 export const API_BASE: string =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? ''; // kosong = same-origin (proxy Vite di dev)
 
-const ACCESS_KEY = 'eraya_hr_access';
-const REFRESH_KEY = 'eraya_hr_refresh';
+const PENDING = 'logoutPending'; // logout yang belum sampai ke server: '1' atau 'idle'
+const OLD = ['eraya_hr_access', 'eraya_hr_refresh']; // versi lama menyimpan token di localStorage; hapus setelah 27 Januari 2027 (umur sesi 30 hari)
 
-function safeGet(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
+// Tiap jendela menu adalah iframe satu origin: token akses dan rotasinya milik halaman induk.
+type Session = { access: string; refresh: () => Promise<boolean> };
+type Host = Window & { __hrSession?: Session };
+export const embedded = typeof window !== 'undefined' && window.self !== window.top;
+const session: Session = (embedded && (window.top as Host).__hrSession) || { access: '', refresh: () => (refreshing ??= exclusive(rotate).finally(() => (refreshing = null))) };
+if (typeof window !== 'undefined' && !embedded) (window as Host).__hrSession = session;
+
+export const getAccessToken = (): string => session.access;
+export const setAccessToken = (token: string): void => { session.access = token; };
+export const clearTokens = (): void => setAccessToken('');
+
+/** Isi token akses: akun (sub), perusahaan aktif (cid), id sesi (sid). */
+export const claims = (token: string): { sub: string; cid?: string; sid: string } => JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+
+let refreshing: Promise<boolean> | null = null;
+let queue: Promise<unknown> = Promise.resolve();
+/** Satu per satu di semua tab: refresh token sekali pakai, jadi permintaan yang mengganti cookie tidak boleh bersamaan. */
+function exclusive<T>(run: () => Promise<T>): Promise<T> {
+  if (navigator.locks) return navigator.locks.request('eraya-hr-session', run) as Promise<T>;
+  const next = queue.then(run, run); // tanpa HTTPS peramban tidak punya kunci antar-tab
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+// keepalive: cookie pengganti tetap diterima walau halaman ditutup saat itu juga. Batas waktu: satu tab yang macet tidak menahan tab lain.
+const post = (path: string, body: object): Promise<Response | null> =>
+  fetch(`${API_BASE}/api/v1/auth/${path}`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Web-Session': '1' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(() => null);
+
+async function sendLogout(): Promise<boolean> {
+  const why = localStorage.getItem(PENDING);
+  if (!why) return true;
+  const ok = !!(await post('logout', { idle: why === 'idle' }))?.ok;
+  if (ok) localStorage.removeItem(PENDING);
+  return ok;
+}
+
+async function rotate(): Promise<boolean> {
+  if (!(await sendLogout())) return false; // sudah keluar: cookie yang tertinggal tidak boleh memasukkan orang lagi
+  const before = session.access;
+  const res = await post('refresh', { refresh_token: localStorage.getItem(OLD[1]) ?? '' });
+  if (res?.ok || res?.status === 401) OLD.forEach((k) => localStorage.removeItem(k));
+  if (!res?.ok) {
+    if (res?.status === 401) clearTokens();
+    return false;
   }
-}
-
-export function getAccessToken(): string | null {
-  return safeGet(ACCESS_KEY);
-}
-
-export function getRefreshToken(): string | null {
-  return safeGet(REFRESH_KEY);
-}
-
-export function saveTokens(pair: { access_token: string; refresh_token: string }): void {
-  try {
-    localStorage.setItem(ACCESS_KEY, pair.access_token);
-    localStorage.setItem(REFRESH_KEY, pair.refresh_token);
-  } catch {
-    /* penyimpanan diblokir: sesi hanya bertahan di memori halaman */
+  const { access_token } = (await res.json()) as { access_token: string };
+  if (before) {
+    const a = claims(before), b = claims(access_token);
+    if (a.sub !== b.sub || a.cid !== b.cid) { // tab lain sudah berganti akun atau perusahaan: tampilan ini milik yang lama
+      location.reload();
+      return new Promise(() => {});
+    }
   }
-}
-
-export function clearTokens(): void {
-  try {
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-  } catch {
-    /* abaikan */
-  }
-}
-
-// Callback Eraya SSO mengarahkan browser ke web dengan token di fragmen URL (#access_token=...).
-// Fungsi ini mengambil token dari fragmen lalu membersihkan URL.
-export function consumeHashTokens(): boolean {
-  if (typeof window === 'undefined') return false;
-  const hash = window.location.hash;
-  if (!hash || hash.length < 2) return false;
-  const params = new URLSearchParams(hash.slice(1));
-  const access = params.get('access_token');
-  const refresh = params.get('refresh_token');
-  if (!access || !refresh) return false;
-  saveTokens({ access_token: access, refresh_token: refresh });
-  history.replaceState(null, '', window.location.pathname + window.location.search);
+  setAccessToken(access_token);
   return true;
 }
 
-let refreshing: Promise<boolean> | null = null;
+/** Minta token akses baru dengan cookie sesi. false = belum masuk, atau server tidak terjangkau. */
+export const refreshTokens = (): Promise<boolean> => session.refresh();
 
-// Tiap jendela menu adalah iframe satu origin. Rotasi token hanya dijalankan induk: refresh token sekali pakai,
-// jadi dua iframe yang merotasi bersamaan akan membuat sesi dicabut.
-type Host = Window & { __hrRefresh?: () => Promise<boolean> };
-export const embedded = typeof window !== 'undefined' && window.self !== window.top;
-if (typeof window !== 'undefined' && !embedded) (window as Host).__hrRefresh = refreshTokens;
+/** Jalankan login; cookie-nya menggantikan sesi sebelumnya di peramban ini. */
+export const startSession = (login: () => Promise<{ access_token: string }>): Promise<void> =>
+  exclusive(async () => {
+    setAccessToken((await login()).access_token);
+    localStorage.removeItem(PENDING);
+  });
 
-// Rotasi refresh token. Mengembalikan true bila token akses baru tersimpan.
-export async function refreshTokens(): Promise<boolean> {
-  if (embedded) {
-    try {
-      const host = (window.top as Host).__hrRefresh;
-      if (host) return host();
-    } catch {
-      /* induk beda origin: rotasi sendiri */
-    }
-  }
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
-    const rt = getRefreshToken();
-    if (!rt) return false;
-    try {
-      const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: rt })
-      });
-      if (!res.ok) {
-        clearTokens();
-        return false;
-      }
-      const data = (await res.json()) as { access_token: string; refresh_token: string };
-      saveTokens(data);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      refreshing = null;
-    }
-  })();
-  return refreshing;
+/** Akhiri sesi. Gagal (mis. koneksi putus) = diingat dan dikirim sebelum cookie itu dipakai lagi, karena skrip tidak bisa menghapusnya. */
+export function endSession(idle: boolean): Promise<boolean> {
+  localStorage.setItem(PENDING, idle ? 'idle' : '1');
+  clearTokens();
+  return exclusive(sendLogout);
 }

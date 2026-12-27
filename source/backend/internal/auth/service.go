@@ -75,7 +75,7 @@ type Account struct {
 
 type TokenPair struct {
 	AccessToken  string     `json:"access_token"`
-	RefreshToken string     `json:"refresh_token"`
+	RefreshToken string     `json:"refresh_token,omitempty"` // kosong = ada di cookie (web_session.go)
 	TokenType    string     `json:"token_type"`
 	ExpiresIn    int        `json:"expires_in"` // detik
 	Account      Account    `json:"account"`
@@ -84,7 +84,7 @@ type TokenPair struct {
 
 type RefreshResult struct {
 	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
+	RefreshToken string `json:"refresh_token,omitempty"`
 	TokenType    string `json:"token_type"`
 	ExpiresIn    int    `json:"expires_in"`
 }
@@ -247,9 +247,14 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (RefreshResu
 	if err != nil {
 		return RefreshResult{}, err
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET refresh_hash = $1, expires_at = $2 WHERE id = $3`,
-		crypto.HashToken(newRefresh), s.now().Add(s.refreshTTL), sessID); err != nil {
+	// Syarat hash lama: dari dua rotasi bersamaan hanya satu yang berhasil, dan logout di antaranya tidak tertimpa.
+	tag, err := s.pool.Exec(ctx, `UPDATE auth_sessions SET refresh_hash = $1, expires_at = $2 WHERE id = $3 AND refresh_hash = $4 AND revoked_at IS NULL`,
+		crypto.HashToken(newRefresh), s.now().Add(s.refreshTTL), sessID, crypto.HashToken(refreshToken))
+	if err != nil {
 		return RefreshResult{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return RefreshResult{}, ErrInvalidSession
 	}
 	access, err := s.issueAccess(accountID, companyID, sessID)
 	if err != nil {

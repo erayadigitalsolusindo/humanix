@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,6 +25,7 @@ func NewHandler(svc *Service, sso *SSOService) *Handler { return &Handler{svc: s
 
 func (h *Handler) Routes(r chi.Router) {
 	r.Route("/api/v1/auth", func(r chi.Router) {
+		r.Use(sameOriginOnly())
 		r.Post("/login", h.login)
 		r.Post("/refresh", h.refresh)
 		r.Post("/logout", h.logout)
@@ -116,7 +116,7 @@ func (h *Handler) ssoStart(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, disc.AuthorizationEndpoint+"?"+q.Encode(), http.StatusFound)
 }
 
-// ssoCallback menukar kode, memverifikasi id_token, lalu mengarahkan ke web dengan token di fragmen URL.
+// ssoCallback menukar kode, memverifikasi id_token, lalu mengarahkan ke web dengan sesi di cookie; token tidak pernah ada di URL.
 func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	q := url.Values{}
 	fail := func(code string) {
@@ -190,13 +190,8 @@ func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		fail("server")
 		return
 	}
-	frag := url.Values{
-		"access_token":  {pair.AccessToken},
-		"refresh_token": {pair.RefreshToken},
-		"expires_in":    {strconv.Itoa(pair.ExpiresIn)},
-		"token_type":    {pair.TokenType},
-	}
-	http.Redirect(w, r, h.sso.webBaseURL+st.Redirect+"#"+frag.Encode(), http.StatusFound)
+	h.keepRefresh(w, &pair.RefreshToken)
+	http.Redirect(w, r, h.sso.webBaseURL+st.Redirect, http.StatusFound)
 }
 
 func (h *Handler) listSessions(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +288,9 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
 	}
+	if r.Header.Get(webSessionHeader) != "" {
+		h.keepRefresh(w, &pair.RefreshToken)
+	}
 	httpx.JSON(w, http.StatusOK, pair)
 }
 
@@ -306,8 +304,10 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
-	res, err := h.svc.Refresh(r.Context(), in.RefreshToken)
+	token, web := h.sessionToken(r, in.RefreshToken)
+	res, err := h.svc.Refresh(r.Context(), token)
 	if errors.Is(err, ErrInvalidSession) {
+		// Cookie sengaja tidak dihapus di sini: tab lain mungkin baru saja menggantinya dengan yang berlaku.
 		httpx.Error(w, http.StatusUnauthorized, "HR-AUTH-002", "Sesi tidak valid atau kedaluwarsa. Silakan masuk lagi.", nil)
 		return
 	}
@@ -315,6 +315,9 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 		slog.Error("refresh", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return
+	}
+	if web {
+		h.keepRefresh(w, &res.RefreshToken)
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
@@ -328,7 +331,11 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
 		return
 	}
-	if err := h.svc.Logout(r.Context(), in.RefreshToken, in.Idle); err != nil {
+	token, web := h.sessionToken(r, in.RefreshToken)
+	if web {
+		http.SetCookie(w, h.webCookie("", 0))
+	}
+	if err := h.svc.Logout(r.Context(), token, in.Idle); err != nil {
 		slog.Error("logout", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
 		return

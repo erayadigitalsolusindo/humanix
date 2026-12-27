@@ -25,7 +25,7 @@ git clone https://github.com/erayadigitalsolusindo/ias.git ias
 ## 2. Gateway
 ```bash
 cd /opt/eraya/hr/source/deploy/gateway
-cp .env.example .env && nano .env        # HR_DOMAIN, IAS_DOMAIN
+cp .env.example .env && nano .env        # HR_DOMAIN, IAS_DOMAIN, ERACHAT_ORIGIN (bila memakai panel Chat)
 docker compose up -d
 ```
 

@@ -1,5 +1,5 @@
 // Klien HTTP tunggal untuk web. Semua panggilan API lewat sini, bukan fetch langsung di komponen.
-import { API_BASE, clearTokens, getAccessToken, refreshTokens } from './tokens';
+import { API_BASE, getAccessToken, refreshTokens } from './tokens';
 
 export class ApiError extends Error {
   status: number;
@@ -47,7 +47,6 @@ export async function api<T>(
     if (res.status === 401 && useAuth) {
       const ok = await refreshTokens();
       if (ok) res = await fetch(`${API_BASE}${path}`, { ...init, headers: buildHeaders() });
-      else clearTokens();
     }
   } catch {
     throw new ApiError(0, 'HR-NET-001', 'Tidak dapat terhubung ke server. Periksa koneksi dan alamat API.');

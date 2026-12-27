@@ -1,8 +1,8 @@
 // State autentikasi (Svelte 5 runes) untuk seluruh halaman.
 import { ApiError, api } from './api';
 import { endChat } from './chat.svelte.ts';
-import { clearIdle, idleLeft, resetIdle, setIdleMinutes, startSession } from './idle';
-import { clearTokens, getAccessToken, getRefreshToken, refreshTokens, saveTokens } from './tokens';
+import { checkMarks, clearIdle, idleLeft, resetIdle, setIdleMinutes } from './idle';
+import { clearTokens, endSession, getAccessToken, refreshTokens, setAccessToken, startSession } from './tokens';
 
 export type Account = { id: string; name: string; email: string };
 
@@ -40,7 +40,6 @@ export const companyLabel = (c: Company): string => (c.code ? `[${c.code}] ` : '
 
 type LoginResponse = {
   access_token: string;
-  refresh_token: string;
   token_type: string;
   expires_in: number;
   account: Account;
@@ -109,7 +108,7 @@ class AuthState {
     return this.hr && !this.ias ? '/' : '/portal';
   }
 
-  // Muat ulang profil dari token yang tersimpan (atau coba refresh bila akses habis).
+  // Muat profil; halaman yang baru dibuka meminta token aksesnya dulu dengan cookie sesi.
   async init(): Promise<void> {
     if (!getAccessToken()) await refreshTokens();
     if (!getAccessToken()) {
@@ -131,7 +130,7 @@ class AuthState {
     const me = await api<Me>('/api/v1/auth/me');
     // Sebelum me terisi: hitungan sesi lama jangan sempat mengeluarkan akun ini.
     setIdleMinutes(me.security.idle_minutes);
-    startSession({ id: me.account.id, ...me.security }, getAccessToken()!);
+    checkMarks({ id: me.account.id, ...me.security }, getAccessToken());
     this.locked = localStorage.getItem('locked') ?? '';
     this.left = idleLeft();
     this.me = me;
@@ -158,12 +157,11 @@ class AuthState {
   }
 
   async login(email: string, password: string, totp = ''): Promise<void> {
-    const pair = await api<LoginResponse>(
+    await startSession(() => api<LoginResponse>(
       '/api/v1/auth/login',
-      { method: 'POST', body: JSON.stringify({ email, password, totp }) },
+      { method: 'POST', headers: { 'X-Web-Session': '1' }, body: JSON.stringify({ email, password, totp }) },
       { auth: false }
-    );
-    saveTokens(pair);
+    ));
     clearIdle();
     localStorage.removeItem('locked'); // masuk ulang dengan kata sandi sudah membuktikan pemiliknya
     await this.load();
@@ -174,22 +172,12 @@ class AuthState {
       method: 'POST',
       body: JSON.stringify({ company_id: companyId })
     });
-    saveTokens({ access_token: res.access_token, refresh_token: getRefreshToken() ?? '' });
+    setAccessToken(res.access_token);
   }
 
   // idle = keluar otomatis: sesi IAS yang dibuka dari sini tidak ikut diakhiri, IAS punya batas waktunya sendiri.
   async logout(idle = false): Promise<void> {
-    const rt = getRefreshToken();
-    const chatEnded = endChat();
-    if (rt) {
-      await api(
-        '/api/v1/auth/logout',
-        { method: 'POST', body: JSON.stringify({ refresh_token: rt, idle }) },
-        { auth: false }
-      ).catch(() => undefined);
-    }
-    await chatEnded;
-    clearTokens();
+    await Promise.all([endSession(idle), endChat()]);
     clearIdle();
     this.locked = '';
     localStorage.removeItem('locked');

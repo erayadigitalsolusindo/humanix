@@ -18,7 +18,7 @@
   import { menu } from '#lib/menu.ts';
   import { theme, toggleTheme } from '#lib/theme.svelte.ts';
   import ThemeButton from '#lib/ThemeButton.svelte';
-  import { consumeHashTokens, embedded, getAccessToken } from '#lib/tokens';
+  import { embedded } from '#lib/tokens';
   import { restoreWins, type Mode, type Win } from '#lib/wins.ts';
 
   // Kerangka sama dengan IAS: tiap menu dibuka sebagai jendela (iframe halaman yang sama) + tab di bawah.
@@ -262,8 +262,6 @@
   });
 
   async function start() {
-    consumeHashTokens();
-    if (!getAccessToken()) return toLogin();
     await auth.init();
     if (!auth.me) return toLogin();
     if (!auth.hr) return embedded ? window.top!.location.assign('/portal') : goto('/portal', { replaceState: true });

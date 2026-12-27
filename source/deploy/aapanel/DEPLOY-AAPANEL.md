@@ -74,6 +74,8 @@ Website → situs HR → Settings → Config:
 - **Apache:** tempel `apache-site.conf` di dalam `<VirtualHost *:443>`. Aturan SPA sudah dibawa rilis sebagai `web/.htaccess`.
 - **Nginx:** tempel `nginx-site.conf` di dalam `server { }`. Jangan bersama fitur Reverse proxy aaPanel.
 
+Kedua berkas juga memuat header keamanan (HSTS, CSP, nosniff). `update-hr.sh` **tidak** memasangnya: tempel ulang bila berkasnya berubah, dan samakan alamat EraChat di baris CSP dengan `ERACHAT_URL`. Cek: `curl -sI https://<domain HR>/`.
+
 Baris yang menimpa `X-Real-IP` dan `True-Client-IP` jangan dihapus: tanpanya batas percobaan login bisa diakali. Di balik Cloudflare, pakai baris khusus Cloudflare di `apache-site.conf` (Nginx: `set_real_ip_from`), kalau tidak semua pengguna terbaca memakai IP Cloudflare.
 
 ```bash

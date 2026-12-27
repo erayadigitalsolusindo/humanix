@@ -84,13 +84,13 @@ Isi di `source/backend/.env` lalu restart API:
 SSO_ISSUER=https://sso.contoh.id
 SSO_CLIENT_ID=eraya-hr
 SSO_CLIENT_SECRET=rahasia-klien
-SSO_REDIRECT_URI=http://localhost:8084/api/v1/auth/sso/callback
+SSO_REDIRECT_URI=http://127.0.0.1:8084/api/v1/auth/sso/callback
 ```
 
 - Discovery dibaca dari `<SSO_ISSUER>/.well-known/openid-configuration`.
 - `SSO_REDIRECT_URI` harus terdaftar di penyedia SSO (web: `WEB_BASE_URL`).
 - Bila kosong, tombol SSO menampilkan `HR-AUTH-010` (503).
-- Callback mengarahkan browser ke `WEB_BASE_URL` dengan token di fragmen URL; web menyimpannya lalu membuka dasbor. Akun baru dibuat otomatis saat login SSO pertama (tertaut lewat `account_identities`), tanpa kata sandi lokal.
+- Callback mengarahkan browser ke `WEB_BASE_URL` dengan sesi di cookie HttpOnly (host `SSO_REDIRECT_URI` dan `WEB_BASE_URL` harus sama; portnya boleh beda); web lalu membuka dasbor. Akun baru dibuat otomatis saat login SSO pertama (tertaut lewat `account_identities`), tanpa kata sandi lokal.
 
 ## 5a-2. HR sebagai server login IAS (OIDC)
 
@@ -106,7 +106,7 @@ OIDC_SIGNING_KEY=<openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 |
 Peralihan di server nyata: `docs/PERALIHAN-LOGIN-IAS.md`. Di IAS: `SSO_PROVIDER=hr`, `SSO_ISSUER=http://127.0.0.1:5204/api/oidc`, `SSO_CLIENT_ID=ias`, `SSO_CLIENT_SECRET` sama dengan `IAS_SSO_CLIENT_SECRET`, `SSO_REDIRECT_URI=http://localhost:5203/auth/eraya/callback`.
 
 - `SSO_ISSUER` harus sama persis dengan `<WEB_BASE_URL>/api/oidc`. Cek: `curl http://127.0.0.1:5204/api/oidc/.well-known/openid-configuration` (web dan API harus jalan).
-- **`localhost` dan `127.0.0.1` tidak bisa ditukar.** Token HR ada di localStorage per origin: bila web HR dibuka di `127.0.0.1` tetapi `WEB_BASE_URL` memakai `localhost`, pengguna diminta login lagi saat membuka IAS dan logout dari IAS tidak mengeluarkan sesi yang satunya. `.env` lama yang masih memakai `http://localhost:5204` perlu diubah ke `http://127.0.0.1:5204`.
+- **`localhost` dan `127.0.0.1` tidak bisa ditukar.** Cookie sesi HR berlaku per host: bila web HR dibuka di `127.0.0.1` tetapi `WEB_BASE_URL` memakai `localhost`, pengguna diminta login lagi saat membuka IAS dan logout dari IAS tidak mengeluarkan sesi yang satunya. `.env` lama yang masih memakai `http://localhost:5204` perlu diubah ke `http://127.0.0.1:5204`.
 - Akses, peran, dan logout dikirim HR ke IAS lewat kunci API IAS (web `/settings/ias`). Kunci itu butuh scope `members:write` (IAS: Pengaturan → API; kunci lama bisa diubah tanpa membuat yang baru), selain `master:read` dan `journal:*` untuk payroll. Yang gagal terkirim diulang `cmd/worker`, jadi worker harus jalan; alasannya tampil di `/members`.
 - Ganti `OIDC_SIGNING_KEY` = restart API; IAS mengambil kunci baru dari `jwks`. Hanya login yang sedang berjalan yang gagal.
 

@@ -7,7 +7,7 @@
   import { appName, logo } from '#lib/brand.svelte.ts';
   import BrandName from '#lib/BrandName.svelte';
   import ThemeButton from '#lib/ThemeButton.svelte';
-  import { clearTokens } from '#lib/tokens';
+  import { endSession } from '#lib/tokens';
 
   // authorization_endpoint OIDC: IAS mengarahkan browser ke sini, API memutuskan, lalu browser kembali ke IAS membawa kode.
   const PARAMS = ['client_id', 'redirect_uri', 'response_type', 'scope', 'state', 'nonce', 'code_challenge', 'code_challenge_method'];
@@ -31,7 +31,7 @@
       location.replace(res.redirect_to);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        clearTokens(); // sesi sudah dicabut: halaman login tidak boleh langsung mengarahkan balik ke sini
+        await endSession(true); // sesi sudah dicabut: halaman login tidak boleh langsung mengarahkan balik ke sini
         return toLogin();
       }
       unverified = err instanceof ApiError && err.code === 'HR-AUTH-028';

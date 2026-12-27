@@ -34,7 +34,7 @@ paths:
                 totp: { type: string, description: "Kode 6 digit aplikasi autentikator (RFC 6238, 30 detik)" }
       responses:
         "200":
-          description: Token akses + refresh
+          description: "Token akses + refresh. Dengan header X-Web-Session: 1 (web), refresh token ada di cookie HttpOnly dan tidak ada di JSON. Semua POST/PUT/DELETE /api/v1/auth/* dari situs lain → 403 HR-AUTH-033."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TokenPair" }
@@ -42,14 +42,13 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
   /api/v1/auth/refresh:
     post:
-      summary: Rotasi refresh token dan terbitkan access token baru
+      summary: "Rotasi refresh token dan terbitkan access token baru. refresh_token kosong = dari cookie sesi web; penggantinya kembali ke cookie, tidak pernah ke JSON."
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [refresh_token]
               properties:
                 refresh_token: { type: string }
       responses:
@@ -64,9 +63,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refresh_token]
               properties:
-                refresh_token: { type: string }
+                refresh_token: { type: string, description: "Kosong = dari cookie sesi web, yang ikut dihapus" }
                 idle: { type: boolean, description: "true = keluar otomatis karena tidak ada aktivitas. Sesi yang sedang membuka IAS tidak dicabut (IAS punya batas waktunya sendiri), hanya refresh token-nya yang dimatikan." }
       responses:
         "200": { description: OK }
@@ -84,7 +82,7 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/auth/sso/callback:
     get:
-      summary: Callback Eraya SSO; menukar kode lalu redirect ke web dengan token di fragmen URL
+      summary: Callback Eraya SSO; menukar kode lalu redirect ke web dengan sesi di cookie HttpOnly
       parameters:
         - name: code
           in: query
@@ -93,7 +91,7 @@ paths:
           in: query
           schema: { type: string }
       responses:
-        "302": { description: "Redirect ke web (#access_token, #refresh_token, #expires_in) atau /login?sso_error=..." }
+        "302": { description: "Redirect ke web (tanpa token di alamat) atau /login?sso_error=..." }
   /api/v1/auth/config:
     get: { summary: "Cara masuk yang tersedia, tanpa login {eraya_sso}", responses: { "200": { description: OK } } }
   /api/v1/auth/me:

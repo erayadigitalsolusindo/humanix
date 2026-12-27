@@ -1,5 +1,7 @@
 // Batas waktu tanpa aktivitas (lamanya diatur tiap akun di Profil). Batas dan waktu aktivitas terakhir disimpan di localStorage supaya semua jendela (iframe) dan tab berbagi satu hitungan.
 // shortcut: hanya ditegakkan di peramban; refresh token server tetap berlaku sampai masa habisnya. Tegakkan juga di /api/v1/auth/refresh bila kebijakan keamanan mewajibkan.
+import { claims } from './tokens.ts';
+
 const KEY = 'lastActive', LIMIT = 'idleMinutes';
 
 /** Sisa detik sebelum sesi habis. Belum ada catatan (0) = hitungan baru dimulai. */
@@ -20,8 +22,8 @@ export function staleMarks(last: string, who: Who, session: string) {
 	const other = !!account && account !== who.id;
 	return { idle: other || (prev !== session && !(who.has_pin && who.idle_action === 'lock')), locked: other || !who.has_pin };
 }
-export function startSession(who: Who, token: string) {
-	const session: string = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sid;
+export function checkMarks(who: Who, token: string) {
+	const session = claims(token).sid;
 	const stale = staleMarks(localStorage.getItem('idleSession') ?? '', who, session);
 	if (stale.idle) clearIdle();
 	if (stale.locked) localStorage.removeItem('locked');

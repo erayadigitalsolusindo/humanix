@@ -2,10 +2,10 @@
 // HR tidak pernah memegang sesi atau isi chat. Pesan antar-jendela hanya diterima dari dan dikirim ke origin EraChat.
 import { api } from '#lib/api';
 
-// Panel yang pernah dibuka di tab ini. key = satu login HR: berganti berarti EraChat menghapus sesinya di tab ini.
+// Panel yang pernah dibuka selama login HR ini, sama untuk semua tab. key = satu login HR: berganti berarti EraChat mengakhiri sesi panelnya.
 const KEY = 'chatPanel';
 type Saved = { url: string; key: string; account: string };
-const saved = (): Saved | null => { try { return JSON.parse(sessionStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
+const saved = (): Saved | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
 
 export type ChatStatus = { enabled: boolean; linked: boolean; url?: string };
 export const chat = $state({
@@ -34,18 +34,18 @@ export async function loadChat(): Promise<void> {
 export function startChat(url: string, account: string): void {
   let s = saved();
   if (s?.account !== account || s.url !== url) s = { url, key: crypto.randomUUID(), account };
-  sessionStorage.setItem(KEY, JSON.stringify(s));
+  localStorage.setItem(KEY, JSON.stringify(s));
   chat.src = panelSrc(s.url, s.key);
 }
 
-/** Setelah muat ulang: panel yang pernah dibuka di tab ini hidup lagi (tertutup), supaya angka belum dibaca dan panggilan tetap jalan. */
+/** Setelah muat ulang atau di tab baru: panel yang pernah dibuka hidup lagi (tertutup), supaya angka belum dibaca dan panggilan tetap jalan. */
 export function resumeChat(account: string): void {
   const s = saved();
   if (s?.account === account) chat.src = panelSrc(s.url, s.key);
   else void drop(); // sisa akun lain yang sesi HR-nya habis tanpa keluar
 }
 
-/** Keluar dari HR: sesi EraChat di tab ini ikut diakhiri, supaya orang berikutnya di komputer yang sama tidak melihat chatnya. */
+/** Keluar dari HR: sesi EraChat di panel ikut diakhiri di semua tab, supaya orang berikutnya di komputer yang sama tidak melihat chatnya. */
 export function endChat(): Promise<void> {
   Object.assign(chat, { status: null, src: '', open: false, unread: 0 });
   return drop();
@@ -54,7 +54,7 @@ export function endChat(): Promise<void> {
 async function drop(): Promise<void> {
   const s = saved();
   if (!s) return;
-  sessionStorage.removeItem(KEY);
+  localStorage.removeItem(KEY);
   // Iframe baru dengan key baru; berlaku juga di halaman tanpa panel (mis. /portal). EraChat mati = berhenti menunggu.
   const f = document.createElement('iframe'), src = panelSrc(s.url, crypto.randomUUID());
   f.hidden = true;

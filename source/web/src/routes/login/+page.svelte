@@ -10,7 +10,7 @@
   import { menu } from '#lib/menu.ts';
   import { safeNext } from '#lib/next';
   import ThemeButton from '#lib/ThemeButton.svelte';
-  import { API_BASE, consumeHashTokens, getAccessToken } from '#lib/tokens';
+  import { API_BASE } from '#lib/tokens';
 
   let email = $state('');
   let password = $state('');
@@ -46,16 +46,10 @@
     server: 'Terjadi kesalahan saat masuk dengan Eraya SSO.'
   };
 
-  $effect(() => {
-    // Bila token sudah ada (mis. baru kembali dari SSO), langsung ke dasbor atau portal.
-    if (consumeHashTokens() || getAccessToken()) {
-      auth
-        .init()
-        .then(() => {
-          if (auth.me) goto(next || auth.home, { replaceState: true });
-        })
-        .catch(() => undefined);
-    }
+  // Masih ada sesi: langsung ke dasbor atau portal.
+  onMount(async () => {
+    await auth.init();
+    if (auth.me) await goto(next || auth.home, { replaceState: true });
   });
 
   async function submit(e: SubmitEvent) {
