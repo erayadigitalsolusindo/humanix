@@ -31,8 +31,8 @@ export function usePanel(key: string) { panel = key; held = 'cookie'; }
 const panelHeader = (): Record<string, string> => (panel ? { 'X-Erachat-Panel': panel } : {});
 /** The cookie of the panel goes to its own routes only, also when they are on another origin. */
 const credentials = (): RequestCredentials => (panel ? 'include' : 'same-origin');
-/** For a page that is more than the chat and must not reload: starts the chat over when another tab signed in with another account. */
-let onOtherAccount: (() => void) | null = null;
+/** Starts the panel over when another tab signed in with another account: its page is more than the chat and must not reload. */
+let onOtherAccount: () => void = () => {};
 export const setOnOtherAccount = (f: () => void) => (onOtherAccount = f);
 
 const readRT = () => { if (panel) return held; try { return sessionStorage.getItem(RT) ?? ''; } catch { return ''; } };
@@ -76,9 +76,8 @@ async function refreshPanel(): Promise<boolean> {
   if (r?.ok) {
     const t = await r.json();
     if (access && userOf(access) !== userOf(t.access_token)) {
-      if (onOtherAccount) { onOtherAccount(); throw new Error('another account signed in'); }
-      location.reload();
-      return new Promise(() => {}); // nothing of this page may go on in the name of the other account
+      onOtherAccount();
+      throw new Error('another account signed in'); // nothing of this page may go on in the name of the other account
     }
     setTokens(t);
     return true;
