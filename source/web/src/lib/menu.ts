@@ -1,3 +1,5 @@
+import { auth } from './auth.svelte';
+
 // Menu per kelompok untuk peluncur menu dan judul jendela.
 // perm = izin yang dibutuhkan agar menu tampil (salah satu cukup); tanpa perm = selalu tampil.
 // owner = hanya pemilik organisasi. ias = hanya bila instalasi memakai IAS.
@@ -51,3 +53,6 @@ export const menu: { icon: string; label: string; desc: string; items: MenuItem[
     ]
   }
 ];
+
+/** Menu yang boleh dilihat akun ini, tanpa kelompok yang kosong. */
+export const visibleMenu = () => menu.map((g) => ({ ...g, items: g.items.filter((i) => (!i.owner || auth.canCreateCompany) && (!i.ias || auth.iasOn) && (!i.perm || i.perm.some((p) => auth.me?.permissions.includes(p)))) })).filter((g) => g.items.length);

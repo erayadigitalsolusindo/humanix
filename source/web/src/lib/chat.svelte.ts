@@ -46,8 +46,13 @@ const signIn = () => setPanelPass(async (key) => (await api<{ pass: string }>('/
 /** Setelah muat ulang atau di tab baru: chat yang pernah dibuka hidup lagi (panel tertutup), supaya angka belum dibaca dan panggilan tetap jalan. */
 export async function resumeChat(account: string): Promise<void> {
   const s = saved();
-  if (s?.account === account) { signIn(); chat.session = s; }
+  if (s?.account === account) { signIn(); if (chat.session?.key !== s.key) chat.session = s; } // sama = pindah antara portal dan HR: panelnya jangan dipasang dua kali
   else await drop(); // sisa akun lain yang sesi HR-nya habis tanpa keluar
+}
+
+export function closeChat(): void {
+  chat.open = false;
+  document.getElementById('chat-button')?.focus();
 }
 
 /** Keluar dari HR: sesi EraChat di panel ikut diakhiri di semua tab, supaya orang berikutnya di komputer yang sama tidak melihat chatnya. */

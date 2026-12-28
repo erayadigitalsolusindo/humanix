@@ -84,7 +84,7 @@
 </script>
 
 <aside bind:this={panel} id="chat-panel" aria-label="Chat" tabindex="-1" inert={!chat.open} onfocusin={() => (focused = true)} onfocusout={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) focused = false; }}
-  class="fixed inset-0 z-40 flex flex-col border-slate-200 bg-white text-slate-800 shadow-2xl outline-none transition-[translate,width] duration-200 motion-reduce:transition-none sm:absolute sm:left-auto sm:z-20 sm:border-l {wide ? 'sm:w-[min(64rem,100%)]' : 'sm:w-[27rem]'} {chat.open ? '' : 'translate-x-full'}">
+  class="fixed inset-0 z-40 flex flex-col border-slate-200 bg-white text-slate-800 outline-none transition-[translate,width] duration-200 motion-reduce:transition-none sm:absolute sm:left-auto sm:z-20 sm:border-l {wide ? 'sm:w-[min(64rem,100%)]' : 'sm:w-[27rem]'} {chat.open ? 'shadow-2xl' : 'translate-x-full'}">
   <div class="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
     <span class="flex h-6 w-6 items-center justify-center rounded-md bg-primary-800 text-sm text-white"><i class="icon-message-circle"></i></span>
     <h2 class="flex-1 text-sm font-semibold">Chat</h2>

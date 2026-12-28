@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ask } from '#lib/alerts.svelte.ts';
   import ChatFace from '#lib/ChatFace.svelte';
+  import ChatMembers from '#lib/ChatMembers.svelte';
+  import { ApiError } from '#lib/erachat/api';
   import { bots, botUnread, box, type BotLink, type BotMessage, type Coworker } from '#lib/erachat/bots.svelte';
   import { MAIN, sections } from '#lib/erachat/channels';
   import { chat as era } from '#lib/erachat/store.svelte';
@@ -46,6 +48,18 @@
     error = '';
     try { await era.startChat(id); } catch { error = 'Percakapan tidak bisa dibuka. Coba lagi.'; }
   }
+  // Pemilik dan admin komunitas: channel baru dan hak akses, tanpa membuka EraChat.
+  const tool = 'flex h-8 w-8 items-center justify-center rounded-lg text-base text-slate-500 hover:bg-slate-100 hover:text-slate-800';
+  let managing = $state(''), adding = $state(''), name = $state(''), busy = $state(false); // managing, adding: id komunitas
+  async function addChannel(group: string) {
+    busy = true; error = '';
+    try {
+      const id = await era.createChannel(group, name.trim(), 'text', '');
+      adding = name = '';
+      era.open(id).catch(() => (error = 'Channel sudah dibuat, tetapi belum bisa dibuka. Pilih dari daftar.'));
+    } catch (err) { error = err instanceof ApiError && err.status === 409 ? 'Maksimal 50 channel per komunitas, termasuk yang di Sampah EraChat.' : 'Gagal membuat channel. Coba lagi.'; }
+    finally { busy = false; }
+  }
   async function signOut() {
     if (await ask('Keluar dari EraChat di HR? Login HR Anda tetap jalan.')) await era.logout();
   }
@@ -83,9 +97,24 @@
     {#each links as l (keyOf(l))}
       {@const h = home(l)}
       {#if links.length > 1}<h3 class="px-4 pt-3 text-sm font-bold text-primary-900">{l.company_name}</h3>{/if}
-      {#if h}
-        {#each groups(h) as s (s.id)}
-          <h4 class="px-4 pb-1 pt-2 text-xs font-bold uppercase tracking-wide text-slate-500">{s.title || h.title}</h4>
+      {@const sects = h ? groups(h) : []}
+      {#if h && (sects.length || era.manages(h))}
+        <div class="flex items-center gap-1 pl-4 pr-3 pt-1">
+          <h4 class="min-w-0 flex-1 truncate py-1 text-xs font-bold uppercase tracking-wide text-slate-500">{h.title}</h4>
+          {#if era.manages(h)}
+            <button type="button" class={tool} title="Anggota & hak akses" aria-label="Anggota & hak akses" onclick={() => (managing = h.id)}><i class="icon-user-cog"></i></button>
+            <button type="button" class={tool} title="Channel baru" aria-label="Channel baru" aria-expanded={adding === h.id} onclick={() => { adding = adding === h.id ? '' : h.id; name = ''; }}><i class="icon-{adding === h.id ? 'x' : 'plus'}"></i></button>
+          {/if}
+        </div>
+        {#if managing === h.id && era.manages(h)}<ChatMembers home={h} onclose={() => (managing = '')} />{/if}
+        {#if adding === h.id && era.manages(h)}
+          <form class="flex gap-2 px-4 pb-2 pt-1" onsubmit={(e) => { e.preventDefault(); void addChannel(h.id); }}>
+            <input {@attach (el) => el.focus()} class="input min-w-0 flex-1" placeholder="Nama channel" aria-label="Nama channel" bind:value={name} required maxlength="100" autocomplete="off" />
+            <button class="shrink-0 rounded-lg bg-primary-800 px-3 text-sm font-semibold text-[#fff] hover:opacity-90 disabled:opacity-40" disabled={busy || !name.trim()}>Buat</button>
+          </form>
+        {/if}
+        {#each sects as s (s.id)}
+          {#if s.title}<h4 class="px-4 pb-1 pt-2 text-xs font-bold uppercase tracking-wide text-slate-500">{s.title}</h4>{/if}
           <ul>
             {#each s.items as c (c.id)}
               <li><button type="button" class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm hover:bg-primary-50 {!c.is_channel && c.parent_id ? 'pl-9' : ''} {era.muted(c) ? 'opacity-60' : ''}" onclick={() => era.open(c.id)}>
