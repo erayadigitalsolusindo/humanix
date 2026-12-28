@@ -183,6 +183,12 @@
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
     else if (e.key === 'Escape' && (editing || replyTo || file)) { e.stopPropagation(); if (editing) stopEdit(); else if (file) file = null; else replyTo = null; }
   }
+  /** Ke Sampah EraChat, bukan langsung permanen. Servernya memeriksa lagi haknya. */
+  async function removeChannel() {
+    const c = conv!, inside = era.groupCall.people(id).length;
+    if (!(await ask(`Hapus channel ${title} untuk semua orang?\n\nPesan dan filenya ikut hilang.${inside ? ` ${inside} orang di ruangnya langsung keluar.` : ''} Selama 7 hari masih bisa dipulihkan dari Sampah di EraChat, setelah itu dihapus permanen.`, 'danger'))) return;
+    try { await era.deleteChannel(c); era.active = ''; } catch { say('Gagal menghapus channel. Coba lagi.'); }
+  }
   async function toggleApproval() {
     const on = !conv!.room_approval;
     if (!(await ask(on ? 'Wajibkan izin untuk masuk ruang ini? Anggota harus disetujui pemilik atau admin dulu. Yang sudah di dalam tetap di dalam, dan obrolan teksnya tetap terbuka.' : 'Buka ruang ini? Semua yang bisa melihat channel ini langsung bisa masuk.'))) return;
@@ -204,6 +210,7 @@
       {@render head('video', 'Panggilan video', () => era.calls.invite(id, true, conv.peer!.id))}
     {/if}
     {#if conv && hasRoom(conv) && era.manages(conv)}{@render head(conv.room_approval ? 'lock' : 'lock-open', 'Masuk ruang perlu izin', toggleApproval, conv.room_approval)}{/if}
+    {#if conv?.is_channel && parent?.my_role === 'owner'}{@render head('trash-2', 'Hapus channel', removeChannel)}{/if}
     {@render head(conv?.muted ? 'bell-off' : 'bell', conv?.muted ? 'Nyalakan notifikasi percakapan ini' : 'Bisukan percakapan ini', toggleMute, !!conv?.muted)}
   </div>
 
