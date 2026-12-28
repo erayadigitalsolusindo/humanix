@@ -219,6 +219,17 @@ func (s *Service) Status(ctx context.Context, companyID, employeeID uuid.UUID) (
 	return st, err
 }
 
+// PanelPass meminta izin satu menit supaya karyawan ini masuk ke panel Chat tanpa kata sandi EraChat. key = login HR di perambannya.
+// Hanya untuk karyawan milik akun yang login; jangan pernah menerima id karyawan dari permintaan.
+func (s *Service) PanelPass(ctx context.Context, companyID, employeeID uuid.UUID, key string) (string, error) {
+	var out struct{ Pass string }
+	err := s.call(ctx, http.MethodPost, companyID.String()+"/people/"+employeeID.String()+"/panel", map[string]string{"key": key}, &out)
+	if errors.Is(err, errNotFound) {
+		err = errNoAccount
+	}
+	return out.Pass, err
+}
+
 // Link membuat link sekali pakai (berlaku 10 menit) bagi karyawan itu sendiri untuk menautkan akun EraChat-nya.
 func (s *Service) Link(ctx context.Context, companyID, accountID, employeeID uuid.UUID) (string, error) {
 	return s.newLink(ctx, companyID, accountID, employeeID, false)
@@ -477,6 +488,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Use(h.auth.Authenticate)
 		r.Get("/api/v1/me/erachat", h.status)
 		r.Post("/api/v1/me/erachat/link", h.link)
+		r.Post("/api/v1/me/erachat/panel", h.panelPass)
 		r.Delete("/api/v1/me/erachat/link", h.unlink)
 		r.With(auth.Require("employees", "view")).Get("/api/v1/employees/{id}/erachat", h.employeeStatus)
 		r.With(auth.Require("employees", "edit")).Post("/api/v1/employees/{id}/erachat/invite", h.invite)
@@ -532,6 +544,26 @@ func (h *Handler) link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]string{"url": url})
+}
+
+func (h *Handler) panelPass(w http.ResponseWriter, r *http.Request) {
+	p, id, ok := h.me(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Key string `json:"key"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "HR-REQ-001", "Body permintaan tidak valid.", nil)
+		return
+	}
+	pass, err := h.svc.PanelPass(r.Context(), p.CompanyID, id, in.Key)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"pass": pass})
 }
 
 func (h *Handler) unlink(w http.ResponseWriter, r *http.Request) {

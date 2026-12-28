@@ -28,7 +28,7 @@
 <form class="m-auto w-full max-w-sm p-6" onsubmit={submit}>
   <span class="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary-100 text-2xl text-primary-900"><i class="icon-messages-square" aria-hidden="true"></i></span>
   <h3 class="text-lg font-bold text-slate-900">{temporary ? 'Buat kata sandi Anda sendiri' : 'Masuk ke EraChat'}</h3>
-  <p class="mb-5 mt-1 text-sm text-slate-500">{temporary ? 'Kata sandi dari admin hanya untuk masuk pertama kali. Setelah diganti, hanya Anda yang mengetahuinya.' : 'Pakai akun EraChat yang terhubung ke data karyawan Anda. Cukup sekali selama Anda masuk di HR.'}</p>
+  <p class="mb-5 mt-1 text-sm text-slate-500">{temporary ? 'Kata sandi dari admin hanya untuk masuk pertama kali. Setelah diganti, hanya Anda yang mengetahuinya.' : 'Chat biasanya terbuka otomatis, tetapi kali ini perlu masuk. Baru dibuatkan akun oleh admin? Pakai kata sandi sementara Anda; ini cukup sekali.'}</p>
   {#if !temporary}
     <label class="label" for="chat-login">Username atau email</label>
     <input class="input mb-3" id="chat-login" bind:value={login} autocomplete="username" autocapitalize="none" spellcheck="false" required />

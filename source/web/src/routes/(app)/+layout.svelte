@@ -201,7 +201,13 @@
 
   // Panel Chat (EraChat). Akun tanpa data karyawan ditolak server: tombolnya tidak tampil.
   let chatBtn = $state<HTMLButtonElement>();
-  const syncChat = () => loadChat().catch((err) => { if (err instanceof ApiError && err.status === 403) chat.status = { enabled: false, linked: false }; });
+  // Sudah tertaut = Chat langsung hidup (panel tertutup) selama masuk di HR.
+  async function syncChat() {
+    try {
+      await loadChat();
+      if (chat.status?.linked && chat.status.url && !chat.session && auth.me) startChat(chat.status.url, auth.me.account.id);
+    } catch (err) { if (err instanceof ApiError && err.status === 403) chat.status = { enabled: false, linked: false }; }
+  }
   async function openChat() {
     if (chat.open) return closeChat();
     if (!chat.status?.linked) await syncChat(); // mungkin baru saja dihubungkan
@@ -210,7 +216,6 @@
       return notify('info', 'Hubungkan dulu akun EraChat Anda di Profil Saya, bagian EraChat.', undefined, 8000);
     }
     menuOpen = meOpen = false;
-    if (!chat.session) startChat(chat.status.url, auth.me!.account.id);
     chat.open = true;
   }
   function closeChat() {
@@ -272,8 +277,7 @@
       if (item) openWin(item, pathname + search);
       if (pathname !== '/') await goto('/', { replaceState: true });
       loadUnread();
-      syncChat();
-      resumeChat(auth.me.account.id);
+      void resumeChat(auth.me.account.id).then(syncChat); // sisa akun lain diakhiri dulu
       auth.loadEmployee().catch(() => undefined); // foto di bilah atas; gagal = inisial
     }
     ready = true;

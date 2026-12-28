@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 (globalThis as { $state?: unknown }).$state ??= (v: unknown) => v; // rune tanpa kompiler
 const { chat, endChat, narrowed, resumeChat, startChat } = await import('../src/lib/chat.svelte.ts');
-const { setTokens } = await import('../src/lib/erachat/api.ts');
+const { refresh, setServer, setTokens, usePanel } = await import('../src/lib/erachat/api.ts');
 
 const g = globalThis as unknown as { localStorage?: unknown; fetch: unknown }, URL_ = 'https://chat.contoh.id';
 let kept: Map<string, string>, sent: { path: string; init: RequestInit }[], oldStorage: PropertyDescriptor | undefined, oldFetch: unknown;
@@ -39,6 +39,25 @@ test('keluar dari HR mengakhiri sesi EraChat, langsung ke server EraChat', async
   expect(sent[1].init.credentials).toBe('include');
   await endChat(); // sudah berakhir: tidak ada yang dikirim lagi
   expect(sent.length).toBe(2);
+});
+
+test('masuk di HR = masuk di Chat, dan setelah keluar tidak masuk lagi', async () => {
+  g.fetch = async (path: string, init: RequestInit) => {
+    sent.push({ path, init });
+    if (path.endsWith('/panel/refresh')) return new Response('{}', { status: 401 });
+    return Response.json(path.endsWith('/me/erachat/panel') ? { pass: 'izin' } : path.endsWith('/panel/signin') ? { access_token: '' } : { ended: true });
+  };
+  startChat(URL_, 'a');
+  const { key } = chat.session!;
+  setServer(URL_); usePanel(key); // seperti ChatPanel
+  expect(await refresh()).toBe(true);
+  expect(sent.map((s) => s.path)).toEqual([`${URL_}/api/v1/auth/panel/refresh`, '/api/v1/me/erachat/panel', `${URL_}/api/v1/auth/panel/signin`]);
+  expect(JSON.parse(sent[1].init.body as string)).toEqual({ key });
+  expect(JSON.parse(sent[2].init.body as string).pass).toBe('izin');
+  await endChat();
+  sent.length = 0;
+  expect(await refresh()).toBe(false);
+  expect(sent.length).toBe(1); // izin baru tidak diminta
 });
 
 test('sisa panel akun HR lain diakhiri, bukan dipakai', async () => {

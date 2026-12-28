@@ -1180,6 +1180,12 @@ paths:
   /api/v1/me/erachat/link:
     post: { summary: "Buat link sekali pakai (10 menit) untuk menautkan akun EraChat; membuat yang baru membatalkan yang lama (log erachat.link_code)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{url}" }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
     delete: { summary: "Putuskan akun EraChat dari karyawan yang login (log erachat.unlink)", security: [{ bearerAuth: [] }], responses: { "204": { description: Diputus }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
+  /api/v1/me/erachat/panel:
+    post:
+      summary: "Izin satu menit untuk masuk ke panel Chat tanpa kata sandi EraChat, hanya untuk karyawan milik akun yang login. key = penanda login HR di peramban (UUID)"
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key], properties: { key: { type: string, format: uuid } } } } } }
+      responses: { "200": { description: "{pass}, ditukar web ke EraChat lewat POST /api/v1/auth/panel/signin" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } }
   /api/v1/employees/{id}/erachat:
     get: { summary: "Status akun EraChat satu karyawan (employees:view)", security: [{ bearerAuth: [] }], responses: { "200": { description: "{enabled, linked, url?, username?, display_name?, linked_at?, temp_password_until?}. temp_password_until terisi = akun buatan HR yang belum pernah dipakai" }, "404": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Error" } } }
   /api/v1/employees/{id}/erachat/invite:

@@ -27,7 +27,10 @@ export const setOnSignedOut = (f: () => void) => (onSignedOut = f);
 let panel = ''; // the key of the login in the outside app
 let held = ''; // in a panel, in place of the refresh token that we cannot see: whether there may be one
 /** From here on the session is that of the panel with this key. */
-export function usePanel(key: string) { panel = key; held = 'cookie'; }
+export function usePanel(key: string) { panel = key; held = 'cookie'; access = ''; }
+/** Asks the outside app for a pass, so that whoever is signed in there need not sign in here. null: sign in with the password only. */
+let askPass: ((key: string) => Promise<string>) | null = null;
+export const setPanelPass = (f: typeof askPass) => (askPass = f);
 const panelHeader = (): Record<string, string> => (panel ? { 'X-Erachat-Panel': panel } : {});
 /** The cookie of the panel goes to its own routes only, also when they are on another origin. */
 const credentials = (): RequestCredentials => (panel ? 'include' : 'same-origin');
@@ -68,11 +71,21 @@ export async function swapAccount(me: Omit<Account, 'rt'> | null, id: string) {
   writeRT(all.find((a) => a.id === id)?.rt ?? '');
 }
 
+const panelPost = (path: string, body?: object) => fetch(url(`/auth/panel/${path}`), {
+  method: 'POST', headers: { ...panelHeader(), ...(body && { 'Content-Type': 'application/json' }) }, credentials: credentials(), keepalive: true, body: body && JSON.stringify(body),
+}); // keepalive: the new cookie also arrives when the page is left now
+/** One tab at a time: a cookie that was just replaced ends the session when it is sent again. */
+const alone = <T>(run: () => Promise<T>): Promise<T> => (navigator.locks ? navigator.locks.request('erachat-panel', run) as Promise<T> : run());
+
 /** Another tab of the outside app may have signed in with another account in the meantime. */
 const userOf = (token: string): string => JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
 
 async function refreshPanel(): Promise<boolean> {
-  const r = await fetch(url('/auth/panel/refresh'), { method: 'POST', headers: panelHeader(), credentials: credentials(), keepalive: true }).catch(() => null); // keepalive: the new cookie also arrives when the page is left now
+  let r = await panelPost('refresh').catch(() => null);
+  if (r?.status === 401 && askPass) {
+    const pass = await askPass(panel).catch(() => '');
+    if (pass) r = await panelPost('signin', { pass, device_name: navigator.userAgent.slice(0, 60), platform: 'web' }).catch(() => null);
+  }
   if (r?.ok) {
     const t = await r.json();
     if (access && userOf(access) !== userOf(t.access_token)) {
@@ -82,21 +95,20 @@ async function refreshPanel(): Promise<boolean> {
     setTokens(t);
     return true;
   }
-  if (r?.status === 401) clearTokens();
+  if (r?.status === 401 || r?.status === 403) clearTokens(); // 403: the password is still a temporary one
   return false;
 }
 
 /** Ends the session that another login in the outside app left behind. True: there was one. */
 export async function endOtherPanel(): Promise<boolean> {
-  const r = await fetch(url('/auth/panel/end'), { method: 'POST', headers: panelHeader(), credentials: credentials(), keepalive: true });
+  const r = await panelPost('end');
   return r.ok && (await r.json()).ended;
 }
 
 /** Exchanges the stored refresh token. Concurrent callers share one request (tokens rotate once). */
 export function refresh(): Promise<boolean> {
   refreshing ??= (async () => {
-    // One tab at a time: a cookie that was just replaced ends the session when it is sent again.
-    if (panel) return navigator.locks ? await navigator.locks.request('erachat-panel', refreshPanel) : await refreshPanel();
+    if (panel) return alone(refreshPanel);
     const rt = readRT();
     if (!rt) return false;
     const r = await fetch(url('/auth/refresh'), {

@@ -110,6 +110,14 @@ func TestErachatDB(t *testing.T) {
 	if _, err := s.Invite(ctx, co, acc, budi); !errors.Is(err, errLinked) || strings.HasPrefix(last, "POST") {
 		t.Fatalf("undangan tidak boleh menggantikan akun yang terhubung: %v %s", err, last)
 	}
+	status, answer = 201, `{"pass":"izin"}`
+	if pass, err := s.PanelPass(ctx, co, budi, "k"); err != nil || pass != "izin" || last != "POST "+base+"/"+budi.String()+`/panel {"key":"k"}` {
+		t.Fatalf("masuk otomatis: %q %v %s", pass, err, last)
+	}
+	status, answer = 404, `{"error":{"code":"not_found"}}`
+	if _, err := s.PanelPass(ctx, co, budi, "k"); !errors.Is(err, errNoAccount) {
+		t.Fatalf("masuk otomatis tanpa tautan: %v", err)
+	}
 	status, answer = 204, ""
 	must(s.Unlink(ctx, co, acc, budi))
 	// Undangan: belum terhubung, jadi GET 404 lalu POST dengan email sebagai isian awal.

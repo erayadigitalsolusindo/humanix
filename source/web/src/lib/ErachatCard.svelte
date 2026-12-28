@@ -71,7 +71,7 @@
           <button type="button" class="btn btn-outline btn-sm" disabled={busy} onclick={connect}>Ganti akun</button>
           <button type="button" class="btn btn-ghost btn-sm text-danger" disabled={busy} onclick={disconnect}>Putuskan</button>
         {:else}
-          <span class="min-w-0 flex-1"><span class="badge badge-neutral">Belum terhubung</span></span>
+          <span class="min-w-0 flex-1"><span class="badge badge-neutral">Belum terhubung</span><span class="mt-1 block text-xs text-muted">Setelah terhubung, Chat terbuka otomatis setiap kali Anda masuk di HR.</span></span>
           <button type="button" class="btn btn-primary btn-sm" disabled={busy} onclick={connect}>Hubungkan ke EraChat</button>
         {/if}
       </div>

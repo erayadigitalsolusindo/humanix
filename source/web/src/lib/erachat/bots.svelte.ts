@@ -2,9 +2,9 @@
 import { api } from './api';
 
 /** Me as a person in an outside app, at one company. */
-export interface BotLink { bot: string; bot_name: string; company_id: string; company_name: string; name: string; unread: number; community_id: string }
+export interface BotLink { bot: string; bot_name: string; company_id: string; company_name: string; name: string; unread: number; community_id: string; signs_in: boolean }
 /** What a link says about its person before anybody signed in. */
-export interface Invitation { bot_name: string; company_name: string; name: string; email: string }
+export interface Invitation { bot_name: string; company_name: string; name: string; email: string; signs_in: boolean }
 /** A notice from the app. url: where to deal with it, '' = nowhere. */
 export interface BotMessage { id: number; title: string; url: string; created_at: string; read: boolean }
 /** user_id is null until that person linked an account. */
