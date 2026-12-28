@@ -11,7 +11,11 @@ const OLD = ['eraya_hr_access', 'eraya_hr_refresh']; // versi lama menyimpan tok
 type Session = { access: string; refresh: () => Promise<boolean> };
 type Host = Window & { __hrSession?: Session };
 export const embedded = typeof window !== 'undefined' && window.self !== window.top;
-const session: Session = (embedded && (window.top as Host).__hrSession) || { access: '', refresh: () => (refreshing ??= exclusive(rotate).finally(() => (refreshing = null))) };
+// Halaman induk dari rilis sebelum ini (tab yang belum dimuat ulang) menyimpan sesinya di tempat lain. Muat ulang induknya sebelum
+// refresh token-nya terpakai di sini; kalau tidak, induk kehilangan sesi dan kembali ke halaman masuk.
+const outdated = embedded && !(window.top as Host).__hrSession;
+if (outdated) window.top!.location.reload();
+const session: Session = outdated ? { access: '', refresh: () => new Promise(() => {}) } : (embedded && (window.top as Host).__hrSession) || { access: '', refresh: () => (refreshing ??= exclusive(rotate).finally(() => (refreshing = null))) };
 if (typeof window !== 'undefined' && !embedded) (window as Host).__hrSession = session;
 
 export const getAccessToken = (): string => session.access;
