@@ -30,7 +30,7 @@
   onMount(() => { const t = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(t); });
   const typing = $derived((era.typing[id] ?? 0) > now);
   const sub = $derived(!conv ? '' : typing ? 'sedang mengetik…' : conv.type === 'group' ? `${parent ? `${era.convName(parent)} · ` : ''}${conv.member_count} orang`
-    : conv.peer?.online ? presenceLabel(conv.peer) : conv.peer?.last_seen ? `Terlihat ${ago(conv.peer.last_seen, now)}` : 'Offline');
+    : conv.peer?.online ? (conv.peer.status === 'idle' ? 'Tidak aktif' : presenceLabel(conv.peer)) : conv.peer?.last_seen ? `Terlihat ${ago(conv.peer.last_seen, now)}` : 'Offline');
 
   // ---- Isi: pesan dan panggilan, urut waktu, dengan pembatas hari ----
   type Row = { key: string; at: string; m?: Message; c?: LogCall; day: string; first: boolean; fresh: boolean };

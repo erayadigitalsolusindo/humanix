@@ -75,7 +75,7 @@
           {#if t.video && picture}<!-- svelte-ignore a11y_media_has_caption --><video class="h-full w-full {t.screen ? 'object-contain' : 'object-cover'}" autoplay playsinline muted use:track={t.video}></video>
           {:else}<ChatFace id={t.id} name={t.id === era.user?.id ? era.user.display_name : nameOf(t.id)} class="h-14 w-14 text-lg" />{/if}
           {#if t.speaking && picture}<span class="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-inset ring-[#22c55e]"></span>{/if}
-          {#if t.screen}<span class="absolute left-1.5 top-1.5 rounded bg-[#dc2626] px-1.5 text-[10px] font-bold leading-4">LIVE</span>{/if}
+          {#if t.screen}<span class="absolute left-1.5 top-1.5 rounded bg-[#dc2626] px-1.5 text-[10px] font-bold leading-4">Berbagi layar</span>{/if}
           <span class="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-full bg-[#000]/60 px-2 py-0.5 text-[11px]">
             {#if p?.muted}<i class="icon-mic-off text-[#fca5a5]" role="img" aria-label="Mic dimatikan admin" title="Mic dimatikan admin"></i>{:else if !t.mic}<i class="icon-mic-off" role="img" aria-label="Mic mati" title="Mic mati"></i>{/if}
             {#if p?.deafened}<i class="icon-headphone-off text-[#fca5a5]" role="img" aria-label="Ditulikan admin" title="Ditulikan admin"></i>{/if}

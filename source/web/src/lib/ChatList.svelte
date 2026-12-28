@@ -5,7 +5,7 @@
   import ChatMembers from '#lib/ChatMembers.svelte';
   import { ApiError } from '#lib/erachat/api';
   import { bots, box, type BotLink, type Coworker } from '#lib/erachat/bots.svelte';
-  import { channelTypes, MAIN, sections, type ChannelType } from '#lib/erachat/channels';
+  import { MAIN, sections, type ChannelType } from '#lib/erachat/channels';
   import { chat as era } from '#lib/erachat/store.svelte';
   import type { Conversation } from '#lib/erachat/types';
   import { clock, shortTime } from '#lib/erachat/ui';
@@ -42,6 +42,12 @@
   // Pemilik dan admin komunitas: channel baru dan hak akses, tanpa membuka EraChat.
   const tool = 'flex h-8 w-8 items-center justify-center rounded-lg text-base text-slate-500 hover:bg-slate-100 hover:text-slate-800';
   let managing = $state(''), adding = $state(''), name = $state(''), kind = $state<ChannelType>('text'), approval = $state(false), busy = $state(false); // managing, adding: id komunitas
+  // Namanya di sini berbahasa Indonesia; di EraChat: Text, Voice, Stage.
+  const KINDS: { id: ChannelType; label: string; note: string }[] = [
+    { id: 'text', label: 'Teks', note: 'Kirim pesan, gambar, berkas, dan pesan suara.' },
+    { id: 'voice', label: 'Suara', note: 'Ruang suara dan video. Semua anggota bisa masuk dan langsung bicara.' },
+    { id: 'stage', label: 'Panggung', note: 'Untuk acara. Pemilik dan admin bicara, yang lain mendengarkan dan bisa angkat tangan.' }
+  ];
   async function addChannel(group: string) {
     busy = true; error = '';
     try {
@@ -90,9 +96,9 @@
           <form class="flex flex-wrap gap-2 px-4 pb-2 pt-1" onsubmit={(e) => { e.preventDefault(); void addChannel(h.id); }}>
             {#if g.available}
               <fieldset class="flex w-full gap-1.5"><legend class="sr-only">Jenis channel</legend>
-                {#each channelTypes as t (t.id)}<label class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold has-focus-visible:outline-2 {kind === t.id ? 'border-primary-800 bg-primary-100 text-primary-900' : 'border-slate-200 text-slate-600 hover:bg-slate-100'}"><input type="radio" class="sr-only" name="kind" value={t.id} bind:group={kind} /><i class="icon-{icon({ is_channel: true, channel_type: t.id })}" aria-hidden="true"></i>{t.label}</label>{/each}
+                {#each KINDS as t (t.id)}<label class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold has-focus-visible:outline-2 {kind === t.id ? 'border-primary-800 bg-primary-100 text-primary-900' : 'border-slate-200 text-slate-600 hover:bg-slate-100'}"><input type="radio" class="sr-only" name="kind" value={t.id} bind:group={kind} /><i class="icon-{icon({ is_channel: true, channel_type: t.id })}" aria-hidden="true"></i>{t.label}</label>{/each}
               </fieldset>
-              <p class="w-full text-xs text-slate-500">{channelTypes.find((t) => t.id === kind)?.note}</p>
+              <p class="w-full text-xs text-slate-500">{kind === 'voice' && approval ? 'Ruang suara dan video. Anggota minta masuk dulu, lalu diizinkan pemilik atau admin.' : KINDS.find((t) => t.id === kind)?.note}</p>
               {#if kind !== 'text'}<label class="flex w-full cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" bind:checked={approval} /><i class="icon-lock" aria-hidden="true"></i>Privat: masuk ruang perlu izin pemilik atau admin</label>{/if}
             {/if}
             <input {@attach (el) => el.focus()} class="input min-w-0 flex-1" placeholder="Nama channel" aria-label="Nama channel" bind:value={name} required maxlength="100" autocomplete="off" />
@@ -112,7 +118,7 @@
                     {#each room.slice(0, 10) as p (p.user_id)}
                       <li class="flex items-center gap-2 py-1 text-xs text-slate-600"><ChatFace id={p.user_id} name={p.display_name} class="h-5 w-5 text-[9px]" /><span class="min-w-0 flex-1 truncate">{p.display_name}</span>
                         {#if p.deafened || p.self_deafened}{@render off('headphone-off', p.deafened ? 'Ditulikan admin' : 'Suara dimatikan', p.deafened)}{:else if p.muted || p.self_muted}{@render off('mic-off', p.muted ? 'Mic dimatikan admin' : 'Mic mati', p.muted)}{/if}
-                        {#if p.sharing}<span class="rounded bg-[#dc2626] px-1 text-[10px] font-bold text-[#fff]" title="Sedang membagikan layar">LIVE</span>{/if}</li>
+                        {#if p.sharing}<span class="rounded bg-[#dc2626] px-1 text-[10px] font-bold text-[#fff]" title="Sedang membagikan layar">LAYAR</span>{/if}</li>
                     {/each}
                     {#if room.length > 10}<li class="py-1 text-xs text-slate-500">+{room.length - 10} orang lagi</li>{/if}
                   </ul>
