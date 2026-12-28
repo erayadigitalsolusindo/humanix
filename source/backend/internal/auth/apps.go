@@ -43,6 +43,12 @@ func checkEntry(role string, perms map[rbac.Perm]bool, apps []string, channel st
 	return ErrChannel
 }
 
+// iasChat: akses IAS cukup untuk Chat milik akun itu sendiri, karena panelnya juga tampil di IAS dan portal. Data HR lain tetap ditolak.
+func iasChat(r *http.Request, apps []string) bool {
+	return slices.Contains(apps, AppIAS) && ChannelOf(r) == ChannelWeb &&
+		(r.URL.Path == "/api/v1/me/erachat" || strings.HasPrefix(r.URL.Path, "/api/v1/me/erachat/"))
+}
+
 func writeNoApp(w http.ResponseWriter) {
 	httpx.Error(w, http.StatusForbidden, "HR-AUTH-021", "Akun Anda tidak punya akses ke aplikasi ini. Hubungi admin HR.", nil)
 }

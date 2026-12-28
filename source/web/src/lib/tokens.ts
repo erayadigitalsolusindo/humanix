@@ -10,7 +10,11 @@ const OLD = ['eraya_hr_access', 'eraya_hr_refresh']; // versi lama menyimpan tok
 // Tiap jendela menu adalah iframe satu origin: token akses dan rotasinya milik halaman induk.
 type Session = { access: string; refresh: () => Promise<boolean> };
 type Host = Window & { __hrSession?: Session };
-export const embedded = typeof window !== 'undefined' && window.self !== window.top;
+const inFrame = typeof window !== 'undefined' && window.self !== window.top;
+const ours = (): boolean => { try { return !!window.top!.location.href; } catch { return false; } };
+export const embedded = inFrame && ours();
+/** Ditampilkan aplikasi lain (halaman /chat di IAS): sesinya sendiri, bukan milik halaman induk. */
+export const framed = inFrame && !embedded;
 // Halaman induk dari rilis sebelum ini (tab yang belum dimuat ulang) menyimpan sesinya di tempat lain. Muat ulang induknya sebelum
 // refresh token-nya terpakai di sini; kalau tidak, induk kehilangan sesi dan kembali ke halaman masuk.
 const outdated = embedded && !(window.top as Host).__hrSession;

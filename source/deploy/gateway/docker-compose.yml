@@ -9,6 +9,7 @@ services:
     environment:
       HR_DOMAIN: ${HR_DOMAIN:?isi HR_DOMAIN}
       IAS_DOMAIN: ${IAS_DOMAIN:-}
+      IAS_ORIGIN: ${IAS_DOMAIN:+https://${IAS_DOMAIN}}
       ERACHAT_ORIGIN: ${ERACHAT_ORIGIN:-}
       TLS: ${TLS:-}
     volumes:

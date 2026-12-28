@@ -1,7 +1,8 @@
 // Panel Chat: EraChat yang digambar HR sendiri. Intinya (`#lib/erachat`) disalin dari EraChat, jangan diubah di sini.
 // Peramban berbicara langsung dengan server EraChat; server HR tidak pernah memegang sesi atau isi chat.
-import { api } from '#lib/api';
+import { ApiError, api } from '#lib/api';
 import { accessToken, api as erachat, endOtherPanel, setPanelPass, setServer, usePanel } from '#lib/erachat/api';
+import { getAccessToken } from '#lib/tokens';
 
 // Panel yang pernah dibuka selama login HR ini, sama untuk semua tab. key = satu login HR: berganti berarti EraChat mengakhiri sesi panelnya.
 const KEY = 'chatPanel';
@@ -14,10 +15,22 @@ export const chat = $state({
   session: null as ChatSession | null, // terisi = chat hidup, juga saat panel ditutup
   open: false,
   unread: 0,
+  area: null as { top: number; bottom: number; full: boolean } | null, // tempat panel di halaman yang tampil (ChatSlot)
+  wide: false,
+  canWiden: true,
+  say: null as ((text: string, run: () => void) => void) | null, // pengganti pemberitahuan di layar, saat panel ini tampil di IAS
 });
 
 export async function loadChat(): Promise<void> {
   chat.status = await api<ChatStatus>('/api/v1/me/erachat');
+}
+
+/** Sudah tertaut = Chat langsung hidup (panel tertutup) selama masuk di HR. Akun tanpa data karyawan ditolak server: tombolnya tidak tampil. */
+export async function syncChat(account: string): Promise<void> {
+  try {
+    await loadChat();
+    if (chat.status?.linked && chat.status.url && !chat.session && getAccessToken()) startChat(chat.status.url, account);
+  } catch (err) { if (err instanceof ApiError && err.status === 403) chat.status = { enabled: false, linked: false }; }
 }
 
 /** CSP di header server web sudah menyebut alamat yang boleh dihubungi. Tanpa itu, hanya CSP <meta> yang longgar yang berlaku. */

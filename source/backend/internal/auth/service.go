@@ -528,7 +528,7 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 			}
 			p.CompanyID, p.Role, p.Perms, p.Apps = cid, role, perms, apps
 			// Rute auth (me, logout, sesi) tetap boleh: dipakai portal akun khusus IAS dan agar pengguna bisa keluar.
-			if !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
+			if !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") && !iasChat(r, apps) {
 				if !slices.Contains(apps, AppHR) {
 					writeNoApp(w)
 					return

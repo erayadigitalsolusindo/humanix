@@ -3,22 +3,22 @@
   import { onMount, untrack } from 'svelte';
   import { notify } from '#lib/alerts.svelte.ts';
   import { auth } from '#lib/auth.svelte';
-  import { chat, guarded, type ChatSession } from '#lib/chat.svelte.ts';
+  import { chat, closeChat, guarded, type ChatSession } from '#lib/chat.svelte.ts';
   import ChatCall from '#lib/ChatCall.svelte';
   import ChatList from '#lib/ChatList.svelte';
   import ChatLogin from '#lib/ChatLogin.svelte';
   import ChatRoom from '#lib/ChatRoom.svelte';
   import { endOtherPanel, hasStoredSession, refresh, setOnOtherAccount, setServer, usePanel } from '#lib/erachat/api';
-  import { botUnread, box } from '#lib/erachat/bots.svelte';
+  import { box } from '#lib/erachat/bots.svelte';
   import { chat as era } from '#lib/erachat/store.svelte';
+  import { framed } from '#lib/tokens';
 
-  let { session, onclose }: { session: ChatSession; onclose: () => void } = $props();
+  let { session }: { session: ChatSession } = $props();
   const { url, key } = untrack(() => session); // induknya memasang ulang panel saat sesinya berganti
   let panel = $state<HTMLElement>();
   let lost = $state(false); // EraChat tidak menjawab, atau menolak halaman ini (EMBED_ORIGINS)
   let bare = $state(false); // server web HR belum memasang header CSP
-  let focused = $state(false), wide = $state(false), small = $state(false);
-  let tab = $state<'chat' | 'news'>('chat');
+  let focused = $state(false), small = $state(false);
   let gone = false;
 
   async function connect() {
@@ -67,30 +67,32 @@
   });
   // Pesan baru dianggap dibaca hanya bila pengguna memang sedang di panel ini, bukan di jendela HR di sebelahnya.
   $effect(() => { era.shown = chat.open && focused; if (era.shown) era.markVisible(); });
-  $effect(() => { chat.unread = era.user ? era.unread + botUnread() : 0; });
+  $effect(() => { chat.unread = era.user ? era.unread : 0; });
   $effect(() => { if (era.calls.phase === 'incoming') chat.open = true; }); // berdering tanpa terlihat dari mana
   $effect(() => {
     for (const p of era.popups) untrack(() => {
       era.dismissPopup(p.key);
-      if (auth.locked || (chat.open && (p.convId ? era.active === p.convId : tab === 'news' && !era.active))) return;
+      if (!p.convId || auth.locked || (chat.open && era.active === p.convId)) return; // tanpa convId = pesan Bot HR: sudah ada di lonceng HR
+      const conv = p.convId;
       // Isi pesan sengaja tidak ditampilkan: layar HR bisa sedang dilihat orang lain.
-      notify('info', p.bot ? 'Ada notifikasi baru di Chat.' : `Pesan baru dari ${p.title}`, { label: 'Buka', run: () => {
+      const text = p.tagged && p.who ? `${p.who} menandai Anda di ${p.title}` : `Pesan baru dari ${p.title}`, run = () => {
         chat.open = true;
-        if (p.convId) void era.open(p.convId).catch(() => {});
-        else { era.active = ''; tab = 'news'; }
-      } });
+        void era.open(conv).catch(() => {});
+      };
+      if (chat.say) chat.say(text, run);
+      else notify('info', text, { label: 'Buka', run });
     });
   });
 </script>
 
 <aside bind:this={panel} id="chat-panel" aria-label="Chat" tabindex="-1" inert={!chat.open} onfocusin={() => (focused = true)} onfocusout={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) focused = false; }}
-  class="fixed inset-0 z-40 flex flex-col border-slate-200 bg-white text-slate-800 outline-none transition-[translate,width] duration-200 motion-reduce:transition-none sm:absolute sm:left-auto sm:z-20 sm:border-l {wide ? 'sm:w-[min(64rem,100%)]' : 'sm:w-[27rem]'} {chat.open ? 'shadow-2xl' : 'translate-x-full'}">
+  class="pointer-events-auto fixed inset-0 flex flex-col border-slate-200 bg-white text-slate-800 outline-none transition-[translate,width] duration-200 motion-reduce:transition-none {chat.area?.full ? '' : `sm:absolute sm:left-auto sm:border-l ${chat.wide ? 'sm:w-[min(64rem,100%)]' : 'sm:w-[27rem]'} ${chat.open ? 'shadow-2xl' : 'translate-x-full'}`}">
   <div class="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
     <span class="flex h-6 w-6 items-center justify-center rounded-md bg-primary-800 text-sm text-white"><i class="icon-message-circle"></i></span>
     <h2 class="flex-1 text-sm font-semibold">Chat</h2>
     {#if era.user && !era.online}<span class="text-xs text-slate-500" role="status">Menyambung…</span>{/if}
-    <button type="button" class="hidden h-9 w-9 items-center justify-center rounded-lg text-base text-slate-500 hover:bg-slate-100 sm:flex" title={wide ? 'Kecilkan panel' : 'Lebarkan panel'} aria-label={wide ? 'Kecilkan panel' : 'Lebarkan panel'} aria-pressed={wide} onclick={() => (wide = !wide)}><i class="icon-{wide ? 'minimize-2' : 'maximize-2'}"></i></button>
-    <button type="button" class="flex h-9 w-9 items-center justify-center rounded-lg text-lg text-slate-500 hover:bg-slate-100" title="Tutup chat" aria-label="Tutup chat" onclick={onclose}><i class="icon-x"></i></button>
+    {#if chat.canWiden && (framed || !chat.area?.full)}<button type="button" class="{chat.area?.full ? 'flex' : 'hidden sm:flex'} h-9 w-9 items-center justify-center rounded-lg text-base text-slate-500 hover:bg-slate-100" title={chat.wide ? 'Kecilkan panel' : 'Lebarkan panel'} aria-label={chat.wide ? 'Kecilkan panel' : 'Lebarkan panel'} aria-pressed={chat.wide} onclick={() => (chat.wide = !chat.wide)}><i class="icon-{chat.wide ? 'minimize-2' : 'maximize-2'}"></i></button>{/if}
+    <button type="button" class="flex h-9 w-9 items-center justify-center rounded-lg text-lg text-slate-500 hover:bg-slate-100" title="Tutup chat" aria-label="Tutup chat" onclick={closeChat}><i class="icon-x"></i></button>
   </div>
   <div class="relative flex min-h-0 flex-1 flex-col">
     {#if era.booting}<p class="m-auto text-sm text-slate-500" role="status">Memuat…</p>
@@ -103,7 +105,7 @@
     {:else if !era.user}<div class="flex min-h-0 flex-1 overflow-y-auto"><ChatLogin {url} /></div>
     {:else}
       <ChatCall bind:small />
-      {#if era.active}{#key era.active}<ChatRoom id={era.active} {url} />{/key}{:else}<ChatList bind:tab shown={chat.open} />{/if}
+      {#if era.active}{#key era.active}<ChatRoom id={era.active} {url} />{/key}{:else}<ChatList shown={chat.open} />{/if}
     {/if}
   </div>
 </aside>

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"net/http/httptest"
 	"testing"
 
 	"eraya-hr/backend/internal/rbac"
@@ -33,6 +34,29 @@ func TestCheckEntry(t *testing.T) {
 	} {
 		if err := checkEntry(c.role, c.perms, c.apps, c.channel); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestIASChat(t *testing.T) {
+	ias, hr := []string{AppIAS}, []string{AppHR}
+	for _, c := range []struct {
+		path, device string
+		apps         []string
+		want         bool
+	}{
+		{"/api/v1/me/erachat", "", ias, true},
+		{"/api/v1/me/erachat/panel", "", ias, true},
+		{"/api/v1/me/erachat", "", hr, false}, // tanpa web:view tetap ditolak
+		{"/api/v1/me/erachat", "hp-1234567890", ias, false},
+		{"/api/v1/me/erachatx", "", ias, false},
+		{"/api/v1/erachat/community", "", ias, false},
+		{"/api/v1/employees", "", ias, false},
+	} {
+		r := httptest.NewRequest("GET", c.path, nil)
+		r.Header.Set("X-Device-ID", c.device)
+		if got := iasChat(r, c.apps); got != c.want {
+			t.Errorf("%s %v: got %v", c.path, c.apps, got)
 		}
 	}
 }

@@ -9,7 +9,7 @@
   import BrandName from '#lib/BrandName.svelte';
   import { chat, closeChat } from '#lib/chat.svelte.ts';
   import ChatButton from '#lib/ChatButton.svelte';
-  import ChatHost from '#lib/ChatHost.svelte';
+  import ChatSlot from '#lib/ChatSlot.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
   import { visibleMenu } from '#lib/menu.ts';
   import { safeNext } from '#lib/next';
@@ -30,7 +30,7 @@
   let notices = $state<{ items: Notice[]; unread: number } | null>(null);
   let news = $state<Announcement[] | null>(null);
   let failed = $state(false);
-  // Akun yang hanya punya IAS: server menolak semua data HR, juga izin Chat, jadi portalnya berisi aplikasi saja.
+  // Akun yang hanya punya IAS: server menolak semua data HR kecuali Chat-nya sendiri, jadi portalnya berisi aplikasi saja.
   const hr = $derived(auth.hr && !!auth.me?.company_id);
 
   const hour = $derived(now.getHours());
@@ -126,7 +126,7 @@
       {/if}
       <span class="ml-auto flex shrink-0 items-center gap-2">
         <ThemeButton />
-        {#if hr}<ChatButton bind:this={chatButton} onlink={() => void goto('/profile')} />{/if}
+        {#if auth.me.company_id}<ChatButton bind:this={chatButton} onlink={() => void goto(auth.hr ? '/profile' : '/chat')} />{/if}
         <button class="flex h-10 items-center gap-2 rounded-full bg-slate-100 px-3 text-sm font-semibold text-slate-700 hover:opacity-80" title="Keluar" aria-label="Keluar" onclick={logout}><i class="icon-log-out text-lg" aria-hidden="true"></i><span class="hidden sm:inline">Keluar</span></button>
       </span>
     </header>
@@ -160,7 +160,7 @@
               {#if auth.hr}<a href="/" class="app">{@render app('users', t('app.hr'), t('app.hr.desc'), waiting ? `${waiting} menunggu Anda` : '')}</a>{/if}
               {#if auth.ias}
                 {#if auth.me.ias_web_url}
-                  <a href={auth.me.ias_web_url + (auth.me.ias_sso ? '/auth/eraya/start' : '')} class="app" style="--tile:#0e7c86">{@render app('calculator', t('app.ias'), t('app.ias.desc') + (auth.me.ias_sso ? '' : ' Masuk dengan akun IAS Anda.'), '')}</a>
+                  <a href={auth.me.ias_web_url + (auth.me.ias_sso ? '/auth/eraya/start' : '')} target="_blank" rel="noopener" class="app" style="--tile:#0e7c86">{@render app('calculator', t('app.ias'), t('app.ias.desc') + (auth.me.ias_sso ? '' : ' Masuk dengan akun IAS Anda.'), '')}</a>
                 {:else}
                   <div class="app off" style="--tile:#0e7c86">{@render app('calculator', t('app.ias'), 'Alamat IAS belum diatur di server. Hubungi admin (IAS_WEB_URL).', '')}</div>
                 {/if}
@@ -214,7 +214,7 @@
           {/if}
         </div>
       </main>
-      {#if hr}<ChatHost />{/if}
+      <ChatSlot />
     </div>
   </div>
 {:else}

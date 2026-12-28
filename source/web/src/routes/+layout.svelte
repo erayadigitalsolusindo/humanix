@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import Alerts from '#lib/Alerts.svelte';
+  import ChatHost from '#lib/ChatHost.svelte';
   import DatePicker from '#lib/DatePicker.svelte';
   import SelectSearch from '#lib/SelectSearch.svelte';
   import { applyCachedBrand, loadBrand } from '#lib/brand.svelte.ts';
@@ -33,7 +34,7 @@
   {@render children()}
 {:else}
   <div class="min-h-screen bg-slate-50 text-slate-800">
-    {#if branded}<SessionGuard>{@render children()}</SessionGuard>{/if}
+    {#if branded}<SessionGuard>{@render children()}<ChatHost /></SessionGuard>{/if}
     <SelectSearch /><DatePicker /><Alerts />
   </div>
 {/if}

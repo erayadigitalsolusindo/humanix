@@ -11,7 +11,7 @@
   import { appName, brand, IDLE_TITLE, logo } from '#lib/brand.svelte.ts';
   import { chat, closeChat } from '#lib/chat.svelte.ts';
   import ChatButton from '#lib/ChatButton.svelte';
-  import ChatHost from '#lib/ChatHost.svelte';
+  import ChatSlot from '#lib/ChatSlot.svelte';
   import EmptyBg from '#lib/EmptyBg.svelte';
   import { enterFull } from '#lib/fullscreen.ts';
   import { mmss } from '#lib/idle.ts';
@@ -406,7 +406,7 @@
           </div>
         </div>
       {/if}
-      <ChatHost />
+      <ChatSlot />
     </div>
 
     <footer class="relative z-30 flex items-center gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2">

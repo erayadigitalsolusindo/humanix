@@ -3,18 +3,16 @@
   import ChatFace from '#lib/ChatFace.svelte';
   import ChatMembers from '#lib/ChatMembers.svelte';
   import { ApiError } from '#lib/erachat/api';
-  import { bots, botUnread, box, type BotLink, type BotMessage, type Coworker } from '#lib/erachat/bots.svelte';
+  import { bots, box, type BotLink, type Coworker } from '#lib/erachat/bots.svelte';
   import { MAIN, sections } from '#lib/erachat/channels';
   import { chat as era } from '#lib/erachat/store.svelte';
   import type { Conversation } from '#lib/erachat/types';
   import { shortTime } from '#lib/erachat/ui';
-  import { webUrl } from '#lib/next';
 
-  let { tab = $bindable(), shown }: { tab: 'chat' | 'news'; shown: boolean } = $props();
+  let { shown }: { shown: boolean } = $props();
   const links = $derived(box.links);
   const keyOf = (l: BotLink) => `${l.bot}/${l.company_id}`;
   let people = $state<Record<string, Coworker[]>>({}); // per perusahaan yang terhubung
-  let news = $state<Record<string, BotMessage[]>>({});
   let q = $state(''), error = $state('');
   const match = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase());
 
@@ -22,18 +20,6 @@
     if (!shown) return; // daftar dimuat lagi tiap panel dibuka: rekan bisa baru saja menghubungkan akunnya
     for (const l of links ?? []) bots.coworkers(l).then((got) => (people[keyOf(l)] = got), () => (error = 'Gagal memuat rekan kerja.'));
   });
-  $effect(() => {
-    if (!shown || tab !== 'news') return;
-    for (const l of links ?? []) void readNews(l, l.unread);
-  });
-  async function readNews(l: BotLink, unread: number) {
-    try {
-      const got = await bots.messages(l);
-      news[keyOf(l)] = got;
-      if (unread && got[0]) await bots.read(l, got[0].id);
-    } catch { error = 'Gagal memuat notifikasi.'; }
-  }
-
   const direct = (id: string | null) => era.convs.find((c) => c.type === 'direct' && !c.parent_id && c.peer?.id === id);
   const listOf = (l: BotLink) => (people[keyOf(l)] ?? []).filter((p) => match(`${p.name} ${p.position} ${p.department}`));
   /** Yang belum dibaca dulu, lalu percakapan terbaru, lalu nama. */
@@ -67,29 +53,11 @@
 
 {#snippet count(n: number)}{#if n}<span class="shrink-0 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-bold leading-5 text-[#fff]" aria-label="{n} belum dibaca">{n > 99 ? '99+' : n}</span>{/if}{/snippet}
 
-<div class="flex gap-1 border-b border-slate-200 px-3 pt-2" role="tablist" aria-label="Isi chat">
-  {#each [{ k: 'chat' as const, label: 'Percakapan', n: era.unread }, { k: 'news' as const, label: 'Notifikasi', n: botUnread() }] as x (x.k)}
-    <button type="button" role="tab" aria-selected={tab === x.k} class="-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-semibold {tab === x.k ? 'border-primary-600 text-primary-900' : 'border-transparent text-slate-500 hover:text-slate-800'}" onclick={() => (tab = x.k)}>{x.label}{@render count(x.n)}</button>
-  {/each}
-</div>
-
 <div class="min-h-0 flex-1 overflow-y-auto">
   {#if error}<p class="m-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>{/if}
   {#if !links}<p class="p-6 text-center text-sm text-slate-500" role="status">Memuat…</p>
   {:else if !links.length}
     <div class="p-6 text-center text-sm text-slate-600"><i class="icon-user-x mb-2 block text-3xl text-slate-400" aria-hidden="true"></i>Akun EraChat @{era.user?.username} belum terhubung ke data karyawan mana pun. Masuk dengan akun lain, atau hubungkan akun ini di Profil Saya.</div>
-  {:else if tab === 'news'}
-    {#each links as l (keyOf(l))}
-      {#if links.length > 1}<h3 class="px-4 pt-4 text-xs font-bold uppercase tracking-wide text-slate-500">{l.company_name}</h3>{/if}
-      <ul aria-label="Notifikasi {l.company_name}">
-        {#each news[keyOf(l)] ?? [] as m (m.id)}
-          {@const to = webUrl(m.url)}
-          <li class="border-b border-slate-100"><svelte:element this={to ? 'a' : 'div'} class="flex items-start gap-3 px-4 py-3 text-sm {to ? 'hover:bg-primary-50' : ''}" href={to || undefined} target={to ? '_blank' : undefined} rel={to ? 'noopener noreferrer' : undefined}>
-            <i class="icon-bell mt-0.5 text-primary-900" aria-hidden="true"></i><span class="min-w-0 flex-1"><span class="block text-slate-800 {m.read ? '' : 'font-semibold'}">{m.title}</span><time class="text-xs text-slate-500" datetime={m.created_at}>{shortTime(m.created_at)}</time></span>
-          </svelte:element></li>
-        {:else}<li class="p-6 text-center text-sm text-slate-500">{news[keyOf(l)] ? 'Belum ada notifikasi.' : 'Memuat…'}</li>{/each}
-      </ul>
-    {/each}
   {:else}
     <div class="sticky top-0 z-10 bg-white p-3">
       <div class="relative"><i class="icon-search pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i><input class="input !pl-9" type="search" placeholder="Cari rekan kerja atau channel" aria-label="Cari rekan kerja atau channel" bind:value={q} /></div>

@@ -8,7 +8,7 @@
   import { endChat } from '#lib/chat.svelte.ts';
   import { idleLeft, touchIdle } from '#lib/idle.ts';
   import LockScreen from '#lib/LockScreen.svelte';
-  import { clearTokens, embedded } from '#lib/tokens';
+  import { clearTokens, embedded, framed } from '#lib/tokens';
 
   let { children }: { children: Snippet } = $props();
   const PUBLIC = ['/login', '/invite', '/verify-email', '/developers', '/sso/logout'];
@@ -16,6 +16,7 @@
   const covered = $derived(active && !!auth.locked);
 
   async function out(idle: boolean) {
+    if (framed) return auth.logout(idle).then(() => location.replace('/chat')); // panel di IAS bukan tempat halaman masuk
     const back = page.url.pathname + page.url.search;
     await auth.logout(idle);
     sessionStorage.removeItem('wins');
@@ -52,7 +53,7 @@
         auth.me = null;
         clearTokens();
         sessionStorage.removeItem('wins');
-        endChat().finally(() => (location.href = '/login'));
+        endChat().finally(() => (location.href = framed ? '/chat' : '/login'));
       }
     };
     window.addEventListener('storage', sync);

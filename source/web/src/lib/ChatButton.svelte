@@ -2,20 +2,13 @@
   // Tombol Chat di bilah atas (kerangka HR dan portal). Juga yang menghidupkan chatnya; panelnya digambar ChatHost.
   import { onMount } from 'svelte';
   import { notify } from '#lib/alerts.svelte.ts';
-  import { ApiError } from '#lib/api';
   import { auth } from '#lib/auth.svelte';
-  import { chat, closeChat, loadChat, resumeChat, startChat } from '#lib/chat.svelte.ts';
+  import { chat, closeChat, resumeChat, syncChat } from '#lib/chat.svelte.ts';
 
-  // onlink: buka Profil Saya untuk menghubungkan akun.
+  // onlink: buka tempat menghubungkan akun.
   let { onlink, onopen }: { onlink: () => void; onopen?: () => void } = $props();
 
-  // Sudah tertaut = Chat langsung hidup (panel tertutup) selama masuk di HR. Akun tanpa data karyawan ditolak server: tombolnya tidak tampil.
-  async function sync() {
-    try {
-      await loadChat();
-      if (chat.status?.linked && chat.status.url && !chat.session && auth.me) startChat(chat.status.url, auth.me.account.id);
-    } catch (err) { if (err instanceof ApiError && err.status === 403) chat.status = { enabled: false, linked: false }; }
-  }
+  const sync = async () => { if (auth.me) await syncChat(auth.me.account.id); };
   onMount(() => {
     void resumeChat(auth.me!.account.id).then(sync); // sisa akun lain diakhiri dulu
     const retry = setInterval(() => { if (!chat.status) void sync(); }, 60_000);
@@ -27,7 +20,7 @@
     if (!chat.status?.linked) await sync(); // mungkin baru saja dihubungkan
     if (!chat.status?.linked || !chat.status.url) {
       onlink();
-      return notify('info', 'Hubungkan dulu akun EraChat Anda di Profil Saya, bagian EraChat.', undefined, 8000);
+      return notify('info', auth.hr ? 'Hubungkan dulu akun EraChat Anda di Profil Saya, bagian EraChat.' : 'Hubungkan dulu akun EraChat Anda.', undefined, 8000);
     }
     onopen?.();
     chat.open = true;

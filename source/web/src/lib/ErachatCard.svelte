@@ -13,7 +13,7 @@
   let busy = $state(false);
   // Komunitas perusahaan: hanya bagi yang boleh mengubah pengaturan.
   type Community = { exists: boolean; title?: string; member_count: number; owner: string; mine: boolean; trashed: boolean };
-  const canSet = $derived(auth.can('settings', 'edit'));
+  const canSet = $derived(auth.hr && auth.can('settings', 'edit'));
   let group = $state<Community | null>(null);
 
   async function load() {
