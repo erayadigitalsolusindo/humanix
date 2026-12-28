@@ -5,12 +5,14 @@
   import { auth } from '#lib/auth.svelte';
   import { chat, closeChat, guarded, type ChatSession } from '#lib/chat.svelte.ts';
   import ChatCall from '#lib/ChatCall.svelte';
+  import ChatFace from '#lib/ChatFace.svelte';
   import ChatList from '#lib/ChatList.svelte';
   import ChatLogin from '#lib/ChatLogin.svelte';
   import ChatRoom from '#lib/ChatRoom.svelte';
   import { endOtherPanel, hasStoredSession, refresh, setOnOtherAccount, setServer, usePanel } from '#lib/erachat/api';
   import { box } from '#lib/erachat/bots.svelte';
   import { chat as era } from '#lib/erachat/store.svelte';
+  import { voice } from '#lib/erachat/voice.svelte';
   import { framed } from '#lib/tokens';
 
   let { session }: { session: ChatSession } = $props();
@@ -20,6 +22,8 @@
   let bare = $state(false); // server web HR belum memasang header CSP
   let focused = $state(false), small = $state(false);
   let gone = false;
+  const g = era.groupCall;
+  const roomName = (id: string) => { const c = era.convs.find((x) => x.id === id); return c ? era.convName(c) : 'suara'; };
 
   async function connect() {
     lost = bare = false; era.booting = true;
@@ -43,7 +47,7 @@
   onMount(() => {
     void connect();
     const seen = () => era.markVisible();
-    const bye = (e: PageTransitionEvent) => { if (!e.persisted) era.calls.hangup(); }; // lawan bicara langsung tahu tab ini ditutup
+    const bye = (e: PageTransitionEvent) => { if (e.persisted) return; era.calls.hangup(); void era.groupCall.leave(); }; // lawan bicara langsung tahu tab ini ditutup
     document.addEventListener('visibilitychange', seen);
     window.addEventListener('focus', seen);
     window.addEventListener('pagehide', bye);
@@ -69,6 +73,16 @@
   $effect(() => { era.shown = chat.open && focused; if (era.shown) era.markVisible(); });
   $effect(() => { chat.unread = era.user ? era.unread : 0; });
   $effect(() => { if (era.calls.phase === 'incoming') chat.open = true; }); // berdering tanpa terlihat dari mana
+  // Permintaan masuk ruang yang baru, selagi panel tertutup.
+  let asked = new Set<string>();
+  $effect(() => {
+    const now = new Map(g.applicants.map((p) => [p.convId + p.id, p]));
+    untrack(() => {
+      for (const [k, p] of now) if (!asked.has(k) && !chat.open && !auth.locked) tell(`${p.name} minta masuk ke ruang ${roomName(p.convId)}`, () => (chat.open = true));
+      asked = new Set(now.keys());
+    });
+  });
+  const tell = (text: string, run: () => void) => { if (chat.say) chat.say(text, run); else notify('info', text, { label: 'Buka', run }); };
   $effect(() => {
     for (const p of era.popups) untrack(() => {
       era.dismissPopup(p.key);
@@ -79,8 +93,7 @@
         chat.open = true;
         void era.open(conv).catch(() => {});
       };
-      if (chat.say) chat.say(text, run);
-      else notify('info', text, { label: 'Buka', run });
+      tell(text, run);
     });
   });
 </script>
@@ -105,7 +118,23 @@
     {:else if !era.user}<div class="flex min-h-0 flex-1 overflow-y-auto"><ChatLogin {url} /></div>
     {:else}
       <ChatCall bind:small />
+      {#if g.inCall && era.active !== g.convId}
+        <section aria-label="Ruang yang sedang diikuti" class="flex items-center gap-2 bg-[#15803d] px-3 py-1.5 text-sm text-[#fff]">
+          <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" onclick={() => { g.expanded = true; void era.open(g.convId); }}><i class="icon-volume-2" aria-hidden="true"></i><span class="min-w-0 flex-1 truncate font-semibold">{roomName(g.convId)}</span><i class="icon-maximize-2" aria-hidden="true"></i><span class="sr-only">Buka ruang</span></button>
+          {#if g.canSpeak}<button type="button" class="flex h-7 w-7 items-center justify-center rounded-full {voice.muted ? 'bg-[#fff] text-[#111827]' : 'bg-[#fff]/20'} disabled:opacity-40" title={voice.muted ? 'Nyalakan mic' : 'Matikan mic'} aria-label="Matikan mic" aria-pressed={voice.muted} disabled={g.busy || g.gagged} onclick={() => era.toggleMute()}><i class="icon-{voice.muted ? 'mic-off' : 'mic'}"></i></button>{/if}
+          <button type="button" class="flex h-7 w-7 items-center justify-center rounded-full bg-[#dc2626] disabled:opacity-40" title="Keluar ruang" aria-label="Keluar ruang" disabled={g.busy} onclick={() => void g.leave()}><i class="icon-phone-off"></i></button>
+        </section>
+      {/if}
+      {#each g.applicants.slice(0, 3) as p (p.convId + p.id)}
+        <section aria-label="Permintaan masuk: {p.name}" class="flex items-center gap-2 border-b border-slate-200 bg-primary-50 px-3 py-2 text-sm">
+          <ChatFace id={p.id} name={p.name} class="h-8 w-8 text-xs" /><span class="min-w-0 flex-1"><b class="block truncate">{p.name}</b><span class="block truncate text-xs text-slate-600">Minta masuk ke ruang {roomName(p.convId)}</span></span>
+          <button type="button" class="shrink-0 rounded-lg bg-primary-800 px-3 py-1.5 text-xs font-semibold text-[#fff] hover:opacity-90" aria-label="Izinkan masuk: {p.name}" onclick={() => void g.answer(p.convId, p.id, true)}>Izinkan</button>
+          <button type="button" class="shrink-0 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100" aria-label="Tolak: {p.name}" onclick={() => void g.answer(p.convId, p.id, false)}>Tolak</button>
+        </section>
+      {/each}
+      {#if g.error}<p class="flex items-start gap-2 bg-red-50 px-3 py-2 text-xs text-red-700" role="alert"><span class="flex-1">{g.error}</span><button type="button" aria-label="Tutup pesan galat" onclick={() => (g.error = '')}><i class="icon-x"></i></button></p>{/if}
       {#if era.active}{#key era.active}<ChatRoom id={era.active} {url} />{/key}{:else}<ChatList shown={chat.open} />{/if}
     {/if}
   </div>
+  <div id="gc-audio" hidden></div><!-- suara peserta ruang, diisi era.groupCall -->
 </aside>

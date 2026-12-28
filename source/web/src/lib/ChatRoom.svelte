@@ -7,8 +7,9 @@
   import { ask } from '#lib/alerts.svelte.ts';
   import ChatFace from '#lib/ChatFace.svelte';
   import ChatMessage from '#lib/ChatMessage.svelte';
+  import ChatVoice from '#lib/ChatVoice.svelte';
   import { describe } from '#lib/erachat/callhistory';
-  import { hasRoom, MAIN } from '#lib/erachat/channels';
+  import { hasRoom, MAIN, roomLabel } from '#lib/erachat/channels';
   import { ALLOWED, checkFile, fmtSize, uploadFile } from '#lib/erachat/media';
   import { typingTag } from '#lib/erachat/mention';
   import { chat as era } from '#lib/erachat/store.svelte';
@@ -182,6 +183,11 @@
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
     else if (e.key === 'Escape' && (editing || replyTo || file)) { e.stopPropagation(); if (editing) stopEdit(); else if (file) file = null; else replyTo = null; }
   }
+  async function toggleApproval() {
+    const on = !conv!.room_approval;
+    if (!(await ask(on ? 'Wajibkan izin untuk masuk ruang ini? Anggota harus disetujui pemilik atau admin dulu. Yang sudah di dalam tetap di dalam, dan obrolan teksnya tetap terbuka.' : 'Buka ruang ini? Semua yang bisa melihat channel ini langsung bisa masuk.'))) return;
+    try { await era.setRoomApproval(conv!.parent_id!, id, on); } catch { say('Gagal mengubah izin masuk ruang. Coba lagi.'); }
+  }
   async function toggleMute() { try { await era.mute(id, !conv?.muted); } catch { say('Gagal menyimpan. Coba lagi.'); } }
 </script>
 
@@ -191,15 +197,17 @@
 <div class="relative flex min-h-0 flex-1 flex-col" ondragover={(e) => { if (canSend && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); dragging = true; } }} ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) dragging = false; }} ondrop={(e) => { if (!dragging) return; e.preventDefault(); dragging = false; pick(e.dataTransfer?.files[0]); }}>
   <div class="flex items-center gap-2 border-b border-slate-200 px-2 py-2">
     {@render head('arrow-left', 'Kembali ke daftar', () => (era.active = ''))}
-    {#if conv?.type === 'direct'}<ChatFace id={conv.peer?.id} name={title} online={conv.peer?.online} class="h-9 w-9 text-xs" />{:else}<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900"><i class="icon-hash" aria-hidden="true"></i></span>{/if}
+    {#if conv?.type === 'direct'}<ChatFace id={conv.peer?.id} name={title} online={conv.peer?.online} class="h-9 w-9 text-xs" />{:else}<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-100 text-lg text-primary-900"><i class="icon-{conv?.channel_type === 'voice' ? 'volume-2' : conv?.channel_type === 'stage' ? 'megaphone' : 'hash'}" aria-hidden="true"></i></span>{/if}
     <div class="min-w-0 flex-1"><h3 class="truncate text-sm font-semibold !leading-5 text-slate-900">{title}</h3><p class="truncate text-xs {typing ? 'text-primary-900' : 'text-slate-500'}" aria-live="polite">{sub}</p></div>
-    {#if conv?.type === 'direct' && !conv.parent_id && !conv.blocked_by_me && !era.calls.busy}
+    {#if conv?.type === 'direct' && !conv.parent_id && !conv.blocked_by_me && !era.calls.busy && !era.groupCall.inCall}
       {@render head('phone', 'Panggilan suara', () => era.calls.invite(id, false, conv.peer!.id))}
       {@render head('video', 'Panggilan video', () => era.calls.invite(id, true, conv.peer!.id))}
     {/if}
+    {#if conv && hasRoom(conv) && era.manages(conv)}{@render head(conv.room_approval ? 'lock' : 'lock-open', 'Masuk ruang perlu izin', toggleApproval, conv.room_approval)}{/if}
     {@render head(conv?.muted ? 'bell-off' : 'bell', conv?.muted ? 'Nyalakan notifikasi percakapan ini' : 'Bisukan percakapan ini', toggleMute, !!conv?.muted)}
   </div>
 
+  {#if conv && hasRoom(conv) && era.groupCall.available}<ChatVoice {conv} />{/if}
   <div bind:this={box} class="min-h-0 flex-1 overflow-y-auto" role="log" aria-label="Pesan" {onscroll}>
     <div class="flex min-h-full flex-col justify-end pb-3 pt-5">
       {#if loadingOld}<p class="py-2 text-center text-xs text-slate-500" role="status">Memuat pesan lama…</p>{/if}
@@ -210,7 +218,7 @@
         {#if r.fresh}<div class="my-2 flex items-center gap-2 px-3 text-[11px] font-bold text-red-600 before:h-px before:flex-1 before:bg-red-200 after:h-px after:flex-1 after:bg-red-200">Pesan baru</div>{/if}
         {#if r.m && conv}{@const m = r.m}<ChatMessage {m} {conv} first={r.first} {canSend} onreply={() => reply(m)} onedit={() => edit(m)} ondelete={() => remove(m)} onjump={jump} onfail={say} />
         {:else if r.c}{@const c = r.c}{@const mine = c.caller_id === era.user?.id}
-          <p class="my-2 flex items-center justify-center gap-2 px-3 text-xs {c.status === 'missed' && !mine ? 'text-red-600' : 'text-slate-500'}"><i class="icon-{c.call_type === 'video' ? 'video' : 'phone'}" aria-hidden="true"></i>{c.group ? 'Ruang nongkrong selesai' : describe({ ...c, direction: mine ? 'outgoing' : 'incoming' })} · {new Date(c.ended_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</p>{/if}
+          <p class="my-2 flex items-center justify-center gap-2 px-3 text-xs {c.status === 'missed' && !mine ? 'text-red-600' : 'text-slate-500'}"><i class="icon-{c.call_type === 'video' ? 'video' : 'phone'}" aria-hidden="true"></i>{c.group ? `${roomLabel(conv)} selesai` : describe({ ...c, direction: mine ? 'outgoing' : 'incoming' })} · {new Date(c.ended_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</p>{/if}
       {/each}
     </div>
   </div>
@@ -218,7 +226,6 @@
   <div class="relative border-t border-slate-200 p-3">
     {#if !atBottom}<button type="button" class="absolute -top-12 right-4 flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-lg text-slate-600 shadow-lg hover:bg-slate-100" title="Ke pesan terbaru" aria-label="Ke pesan terbaru" onclick={() => box?.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })}><i class="icon-arrow-down"></i></button>{/if}
     {#if error}<p class="mb-2 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700" role="alert"><span class="flex-1">{error}</span><button type="button" aria-label="Tutup pesan galat" onclick={() => (error = '')}><i class="icon-x"></i></button></p>{/if}
-    {#if conv && hasRoom(conv)}<p class="mb-2 text-xs text-slate-500">Ruang suara channel ini dibuka di <a class="font-semibold text-primary-900 hover:underline" href={url} target="_blank" rel="noopener">EraChat</a>.</p>{/if}
     {#if secret}<p class="text-center text-sm text-slate-500"><i class="icon-lock" aria-hidden="true"></i> Percakapan ini terenkripsi ujung-ke-ujung dan hanya bisa dibaca di <a class="font-semibold text-primary-900 hover:underline" href={url} target="_blank" rel="noopener">EraChat</a>.</p>
     {:else if conv?.blocked_by_me}<p class="text-center text-sm text-slate-500">Anda memblokir kontak ini. <button type="button" class="font-semibold text-primary-900 hover:underline" onclick={() => era.block(conv.peer!.id, false).catch(() => say('Gagal membuka blokir. Coba lagi.'))}>Buka blokir</button></p>
     {:else if !canSend}<p class="text-center text-sm text-slate-500">Anda hanya bisa membaca di sini.</p>

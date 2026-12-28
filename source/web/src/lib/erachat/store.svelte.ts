@@ -81,7 +81,7 @@ class Chat {
     connId: () => this.connId,
     name: (id) => this.nick(id, this.convs.find((c) => c.peer?.id === id)?.peer?.display_name ?? 'Seseorang'),
   });
-  groupCall = new GroupCall(() => this.user?.id ?? '', (id, name) => this.nick(id, name), (c, id) => this.members[c?.parent_id ?? c?.id ?? '']?.find((m) => m.user_id === id)?.role ?? '');
+  groupCall = new GroupCall(() => this.user?.id ?? '', (id, name) => this.nick(id, name), (c, id) => this.members[c?.parent_id ?? c?.id ?? '']?.find((m) => m.user_id === id)?.role ?? '', () => this.calls.busy);
 
   /** Whether others see me online. */
   get shownOnline() { return this.online && this.status !== 'invisible'; }
@@ -189,7 +189,7 @@ class Chat {
   reset() {
     clearInterval(this.expiry);
     void this.groupCall.leave();
-    this.groupCall.active = {};
+    this.groupCall.active = {}; this.groupCall.asked = '';
     this.calls.hangup();
     this.socket?.close();
     this.socket = null;
@@ -775,6 +775,12 @@ class Chat {
     const { id } = await api<{ id: string }>('POST', `/groups/${groupId}/channels`, { title, channel_type: type, category_id: categoryId });
     await this.loadConvs();
     return id;
+  }
+
+  /** Whether members have to ask before they enter the room of this channel. */
+  async setRoomApproval(groupId: string, id: string, on: boolean) {
+    await api('PUT', `/groups/${groupId}/channels/${id}/room-approval`, { on });
+    await this.loadConvs();
   }
 
   /** The settings of a channel (owner and admins). */

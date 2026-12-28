@@ -9,7 +9,9 @@ import type { Conversation } from './types';
 import { voice } from './voice.svelte';
 
 export interface Tile { id: string; video: VideoTrack | null; speaking: boolean; mic: boolean; screen: boolean }
-interface View { id: string; conversation_id: string; created_at: string; call_type: 'voice' | 'video'; participants: { user_id: string; display_name: string; speaker?: boolean; hand_raised?: boolean; muted?: boolean; deafened?: boolean; self_muted?: boolean; self_deafened?: boolean; sharing?: boolean }[] }
+interface View { id: string; conversation_id: string; created_at: string; call_type: 'voice' | 'video'; participants: { user_id: string; display_name: string; speaker?: boolean; hand_raised?: boolean; muted?: boolean; deafened?: boolean; self_muted?: boolean; self_deafened?: boolean; sharing?: boolean }[]; entry?: Entry; applicants?: { user_id: string; display_name: string }[] }
+/** Whether I may walk in, wait for an answer, or have to ask first. */
+export type Entry = 'open' | 'waiting' | 'ask';
 
 export class GroupCall {
   active = $state<Record<string, View | null>>({}); // conversation id -> live call (if any)
@@ -24,17 +26,43 @@ export class GroupCall {
   available = $state(false); // the server has LiveKit configured
   busy = $state(false); // entering or leaving
   expanded = $state(false); // RoomStage (people, camera) is open above the messages
+  asked = ''; // the conversation whose room I asked to enter from here: I go in once the answer is yes
   private seq = 0;
   private latest: Record<string, number> = {}; // conversation id -> newest request or event, so a slow response never wins
   private room: Room | null = null;
   private joined = false; // connected, so the microphone may be used
   private audio: HTMLElement | null = null;
 
-  constructor(private myId: () => string, private nick: (id: string, name: string) => string, private roleOf: (conv: Conversation | undefined, id: string) => string) {}
+  constructor(private myId: () => string, private nick: (id: string, name: string) => string, private roleOf: (conv: Conversation | undefined, id: string) => string, private onPhone: () => boolean = () => false) {}
 
   get inCall() { return this.callId !== ''; }
 
   people(convId: string) { return (this.active[convId]?.participants ?? []).map((p) => ({ ...p, display_name: this.nick(p.user_id, p.display_name) })); }
+
+  /** For a room that needs approval; boss: the owner and admins, who never ask. */
+  entry(conv: Conversation, boss: boolean): Entry { return !conv.room_approval || boss ? 'open' : (this.active[conv.id]?.entry ?? 'ask'); }
+
+  /** Everyone who waits for my answer; the server tells only owners and admins. */
+  get applicants() {
+    return Object.entries(this.active).flatMap(([convId, v]) => (v?.applicants ?? []).map((p) => ({ convId, id: p.user_id, name: this.nick(p.user_id, p.display_name) })));
+  }
+
+  async answer(convId: string, userId: string, yes: boolean) {
+    this.error = '';
+    try { await api(yes ? 'PUT' : 'DELETE', `/group-calls/${this.active[convId]?.id ?? ''}/applicants/${userId}`); }
+    catch (e) { if (!(e instanceof ApiError && e.status === 409)) this.error = 'Gagal menjawab permintaan masuk. Coba lagi sebentar lagi.'; } // 409: another admin was first
+    await this.refresh(convId);
+  }
+  withdraw(convId: string) { this.asked = ''; return this.answer(convId, this.myId(), false); }
+
+  /** Once my request is answered: go in, with the microphone off, or say that it was refused. */
+  private settle(id: string) {
+    const entry = this.active[id]?.entry ?? 'ask';
+    if (!id || id !== this.asked || entry === 'waiting' || this.busy) return; // busy: this may be from before I asked; enter() looks again when it is done
+    this.asked = '';
+    if (entry === 'ask') this.error = 'Permintaan masuk ditolak, atau ruangnya sudah ditutup.';
+    else if (!this.onPhone()) { voice.forceMute(); void this.enter(id); } // on a call: the button lets me in later
+  }
 
   /** When the room opened, ms epoch. */
   since(convId: string) { return Date.parse(this.active[convId]?.created_at ?? ''); }
@@ -54,23 +82,26 @@ export class GroupCall {
       const next: Record<string, View | null> = Object.fromEntries(calls.map((c) => [c.conversation_id, c]));
       for (const k of Object.keys(this.latest)) if (this.latest[k] > at) next[k] = this.active[k] ?? null;
       this.active = next;
+      if (!(this.latest[this.asked] > at)) this.settle(this.asked); // else the newer answer is still on its way
     } catch (e) { if (e instanceof ApiError && e.status === 404) this.available = false; }
   }
 
   private async refresh(convId: string) {
     const at = (this.latest[convId] = ++this.seq);
     const r = await api<{ call: View | null }>('GET', `/conversations/${convId}/group-call`).catch(() => null);
-    if (r && this.latest[convId] === at) this.active[convId] = r.call;
+    if (r && this.latest[convId] === at) { this.active[convId] = r.call; this.settle(convId); }
   }
 
   /** Walk into a group's room (leaving the one I am in, if any). */
   async enter(convId: string) {
     if (this.busy || this.convId === convId) return;
-    if (this.inCall) await this.leave();
     this.error = ''; this.busy = true;
     let room: Room | null = null;
     try {
-      const { call_id, url, token } = await api<{ call_id: string; url: string; token: string }>('POST', `/conversations/${convId}/group-call/enter`);
+      const { call_id, url, token, waiting } = await api<{ call_id: string; url: string; token: string; waiting?: boolean }>('POST', `/conversations/${convId}/group-call/enter`);
+      if (waiting) { this.asked = convId; return; } // and stay in the room I am in
+      if (this.inCall) { await this.leave(); this.busy = true; }
+      this.asked = '';
       this.callId = call_id; this.convId = convId; this.camOff = true;
       const lk = await import('livekit-client');
       if (this.callId !== call_id) return; // left while the SDK was loading
@@ -98,7 +129,7 @@ export class GroupCall {
       if (room && this.room !== room) return; // kicked, or the room closed, while connecting
       this.error = e instanceof ApiError && e.status === 409 ? 'Ruang sudah penuh.' : 'Gagal masuk ruang. Coba lagi sebentar lagi.';
       await this.leave();
-    } finally { this.busy = false; }
+    } finally { this.busy = false; if (this.asked) void this.refresh(this.asked); }
   }
 
   async leave() {
@@ -206,7 +237,7 @@ export class GroupCall {
   onEvent(type: string, d: any) {
     if (type === 'groupcall.started') void this.refresh(d.conversation_id);
     else if (type === 'groupcall.ended') {
-      for (const k of Object.keys(this.active)) if (this.active[k]?.id === d.call_id) { this.latest[k] = ++this.seq; this.active[k] = null; }
+      for (const k of Object.keys(this.active)) if (this.active[k]?.id === d.call_id) { this.latest[k] = ++this.seq; this.active[k] = null; this.settle(k); }
       if (this.callId === d.call_id) { this.room?.disconnect(); this.cleanup(); }
     } else if (type === 'groupcall.participant_joined' || type === 'groupcall.participant_left' || type === 'groupcall.stage_changed') {
       // A server from before the hangout room sends only the call id (rolling update).

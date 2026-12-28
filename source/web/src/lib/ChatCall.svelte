@@ -24,6 +24,7 @@
   });
   $effect(() => { if (!c.busy) small = false; }); // panggilan berikutnya mulai besar lagi
   function accept() {
+    void era.groupCall.leave();
     void c.accept();
     void era.open(c.convId);
   }

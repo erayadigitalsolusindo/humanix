@@ -9,6 +9,7 @@ export interface Conversation {
   id: string; type: 'direct' | 'group'; title?: string; member_count: number; peer?: Peer;
   parent_id?: string; // a thread or channel of that conversation, with the same type and members
   is_channel?: boolean; channel_type?: 'text' | 'voice' | 'stage'; category_id?: string; position?: number; // channels: lower comes first
+  room_approval?: boolean; // a voice or stage channel: members enter its room only once the owner or an admin let them in
   is_private?: boolean; // a channel and its threads: not everyone in the community may see it
   may?: Rights; // what I may do in it, see Chat.may
   history_seq?: number; // I may not read messages up to this one; none = I may read all
