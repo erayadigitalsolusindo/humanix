@@ -15,7 +15,7 @@
     return () => clearInterval(retry);
   });
 
-  export async function toggle() {
+  async function toggle() {
     if (chat.open) return closeChat();
     if (!chat.status?.linked) await sync(); // mungkin baru saja dihubungkan
     if (!chat.status?.linked || !chat.status.url) {

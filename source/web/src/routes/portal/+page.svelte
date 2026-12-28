@@ -23,7 +23,6 @@
 
   let ready = $state(false);
   let now = $state(new Date());
-  let chatButton = $state<ReturnType<typeof ChatButton>>();
   let sum = $state<Summary | null>(null);
   let today = $state<Today | null>(null);
   let waiting = $state<number | null>(null); // pengajuan yang menunggu keputusan saya
@@ -125,8 +124,10 @@
         </select>
       {/if}
       <span class="ml-auto flex shrink-0 items-center gap-2">
-        <ThemeButton />
-        {#if auth.me.company_id}<ChatButton bind:this={chatButton} onlink={() => void goto(auth.hr ? '/profile' : '/chat')} />{/if}
+        <span class="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1 shadow-sm" role="group" aria-label="Tema dan Chat">
+          <ThemeButton />
+          {#if auth.me.company_id}<ChatButton onlink={() => void goto(auth.hr ? '/profile' : '/chat')} />{/if}
+        </span>
         <button class="flex h-10 items-center gap-2 rounded-full bg-slate-100 px-3 text-sm font-semibold text-slate-700 hover:opacity-80" title="Keluar" aria-label="Keluar" onclick={logout}><i class="icon-log-out text-lg" aria-hidden="true"></i><span class="hidden sm:inline">Keluar</span></button>
       </span>
     </header>
@@ -156,7 +157,7 @@
 
           <section aria-labelledby="apps">
             <h2 id="apps" class="mb-3 text-base font-bold text-slate-800">Aplikasi</h2>
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2">
               {#if auth.hr}<a href="/" class="app">{@render app('users', t('app.hr'), t('app.hr.desc'), waiting ? `${waiting} menunggu Anda` : '')}</a>{/if}
               {#if auth.ias}
                 {#if auth.me.ias_web_url}
@@ -165,7 +166,6 @@
                   <div class="app off" style="--tile:#0e7c86">{@render app('calculator', t('app.ias'), 'Alamat IAS belum diatur di server. Hubungi admin (IAS_WEB_URL).', '')}</div>
                 {/if}
               {/if}
-              {#if chat.status?.enabled}<button class="app" style="--tile:#7c4dcc" onclick={() => chatButton?.toggle()}>{@render app('message-circle', 'Chat', 'Pesan, channel, dan panggilan dengan rekan kerja.', chat.unread ? `${chat.unread > 99 ? '99+' : chat.unread} belum dibaca` : '')}</button>{/if}
             </div>
             {#if !auth.hr && !auth.ias}<p class="card card-pad mt-4 text-sm text-muted">Akun Anda belum punya akses ke aplikasi web di perusahaan ini. Hubungi admin HR.</p>{/if}
           </section>
