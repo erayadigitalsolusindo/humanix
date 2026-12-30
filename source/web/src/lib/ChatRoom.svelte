@@ -1,10 +1,7 @@
-<script module lang="ts">
-  const drafts: Record<string, string> = {}; // per percakapan, sampai halaman ditutup
-</script>
-
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { ask } from '#lib/alerts.svelte.ts';
+  import { chat, type ChatSpot } from '#lib/chat.svelte.ts';
   import ChatFace from '#lib/ChatFace.svelte';
   import ChatMessage from '#lib/ChatMessage.svelte';
   import ChatVoice from '#lib/ChatVoice.svelte';
@@ -71,10 +68,32 @@
     o.observe(inner);
     return () => o.disconnect();
   });
+  let back: ChatSpot | null = untrack(() => (chat.spot?.conv === id ? chat.spot : null)); // tempat membaca sebelum halaman dimuat ulang
+  if (!back) chat.spot = null;
+  function noteSpot() {
+    if (back || !box) return;
+    const edge = box.getBoundingClientRect().top;
+    const el = atBottom ? undefined : [...box.querySelectorAll<HTMLElement>('[data-id]')].find((x) => x.getBoundingClientRect().bottom > edge);
+    const m = el && msgs.find((x) => x.id === el.dataset.id && !x.pending);
+    chat.spot = m ? { conv: id, id: m.id, seq: m.seq, top: el!.getBoundingClientRect().top - edge } : null;
+  }
+  let returning = false;
+  $effect(() => { if (back && box && msgs.length) void untrack(() => returnTo(back!)); });
+  async function returnTo(s: ChatSpot) {
+    if (returning) return;
+    returning = true; atBottom = false;
+    await era.loadBack(id, s.seq).catch(() => {}); // terlalu lama atau putus: tetap di paling bawah
+    await tick();
+    const el = box?.querySelector<HTMLElement>(`[data-id="${CSS.escape(s.id)}"]`);
+    if (el && box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - s.top;
+    else { atBottom = true; void down(); }
+    back = null; returning = false;
+  }
   const oldest = () => Math.min(...msgs.filter((m) => m.seq).map((m) => m.seq));
   async function onscroll() {
-    if (!box) return;
+    if (!box || returning) return;
     atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    noteSpot();
     if (box.scrollTop > 150 || loadingOld || allLoaded || !msgs.length) return;
     const was = oldest();
     if (!Number.isFinite(was) || was <= (conv?.history_seq ?? 0) + 1) { allLoaded = true; return; }
@@ -98,11 +117,11 @@
 
   // ---- Menulis ----
   let ta = $state<HTMLTextAreaElement>(), picker = $state<HTMLInputElement>();
-  let text = $state(untrack(() => drafts[id] ?? ''));
+  let text = $state(untrack(() => chat.drafts[id] ?? ''));
   let file = $state<File | null>(null), replyTo = $state<Message | null>(null), editing = $state<Message | null>(null);
   let busy = $state(false), dragging = $state(false), error = $state('');
   const say = (s: string) => { error = s; };
-  $effect(() => { if (!editing) drafts[id] = text; });
+  $effect(() => { if (!editing) chat.drafts[id] = text; });
   onMount(() => { if (matchMedia('(pointer: fine)').matches) ta?.focus({ preventScroll: true }); });
   $effect(() => { void text; if (ta) { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`; } });
 
@@ -122,8 +141,8 @@
     ta?.focus({ preventScroll: true });
   }
   function reply(m: Message) { stopEdit(); replyTo = m; ta?.focus({ preventScroll: true }); }
-  function edit(m: Message) { if (!editing) drafts[id] = text; editing = m; replyTo = null; file = null; text = m.content; void tick().then(() => ta?.focus({ preventScroll: true })); }
-  function stopEdit() { if (editing) { editing = null; text = drafts[id] ?? ''; } }
+  function edit(m: Message) { if (!editing) chat.drafts[id] = text; editing = m; replyTo = null; file = null; text = m.content; void tick().then(() => ta?.focus({ preventScroll: true })); }
+  function stopEdit() { if (editing) { editing = null; text = chat.drafts[id] ?? ''; } }
   async function remove(m: Message) {
     if (!(await ask('Hapus pesan ini untuk semua orang?', 'danger'))) return;
     try { await era.deleteMessage(m); if (editing?.id === m.id) stopEdit(); } catch { say('Gagal menghapus pesan. Coba lagi.'); }
@@ -215,7 +234,7 @@
   </div>
 
   {#if conv && hasRoom(conv) && era.groupCall.available}<ChatVoice {conv} />{/if}
-  <div bind:this={box} class="min-h-0 flex-1 overflow-y-auto" role="log" aria-label="Pesan" {onscroll}>
+  <div bind:this={box} class="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="log" aria-label="Pesan" {onscroll}>
     <div class="flex min-h-full flex-col justify-end pb-3 pt-5">
       {#if loadingOld}<p class="py-2 text-center text-xs text-slate-500" role="status">Memuat pesan lama…</p>{/if}
       {#if !(id in era.msgs)}<p class="m-auto text-sm text-slate-500" role="status">Memuat…</p>

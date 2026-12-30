@@ -9,12 +9,24 @@ const KEY = 'chatPanel';
 export type ChatSession = { url: string; key: string; account: string };
 const saved = (): ChatSession | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
 
+// Tempat terakhir di tab ini, supaya muat ulang halaman tidak melempar pengguna ke daftar chat.
+const PLACE = 'chatPlace';
+/** Pesan teratas yang terlihat saat percakapan tidak sedang di paling bawah; top = jaraknya dari tepi atas. */
+export type ChatSpot = { conv: string; id: string; seq: number; top: number };
+export type ChatPlace = { account: string; open: boolean; active: string; drafts: Record<string, string>; spot: ChatSpot | null };
+export function lastPlace(account: string): ChatPlace | null {
+  try { const p = JSON.parse(sessionStorage.getItem(PLACE) ?? 'null'); return p?.account === account ? p : null; } catch { return null; }
+}
+export function keepPlace(p: ChatPlace): void { try { sessionStorage.setItem(PLACE, JSON.stringify(p)); } catch { /* muat ulang mulai dari daftar */ } }
+
 export type ChatStatus = { enabled: boolean; linked: boolean; url?: string };
 export const chat = $state({
   status: null as ChatStatus | null, // null = belum diketahui (server EraChat tidak menjawab)
   session: null as ChatSession | null, // terisi = chat hidup, juga saat panel ditutup
   open: false,
   unread: 0,
+  drafts: {} as Record<string, string>, // tulisan yang belum dikirim, per percakapan
+  spot: null as ChatSpot | null, // sedang membaca di mana
   area: null as { top: number; bottom: number; full: boolean } | null, // tempat panel di halaman yang tampil (ChatSlot)
   wide: false,
   canWiden: true,
@@ -71,11 +83,12 @@ export function closeChat(): void {
 /** Keluar dari HR: sesi EraChat di panel ikut diakhiri di semua tab, supaya orang berikutnya di komputer yang sama tidak melihat chatnya. */
 export function endChat(): Promise<void> {
   const done = drop(); // selagi token-nya masih ada: menutup panel di bawah ini melupakannya
-  Object.assign(chat, { status: null, session: null, open: false, unread: 0 });
+  Object.assign(chat, { status: null, session: null, open: false, unread: 0, drafts: {}, spot: null });
   return done;
 }
 
 async function drop(): Promise<void> {
+  try { sessionStorage.removeItem(PLACE); } catch { /* tidak ada */ }
   const s = saved();
   if (!s) return;
   localStorage.removeItem(KEY);

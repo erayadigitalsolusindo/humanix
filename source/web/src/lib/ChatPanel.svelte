@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { notify } from '#lib/alerts.svelte.ts';
   import { auth } from '#lib/auth.svelte';
-  import { chat, closeChat, guarded, type ChatSession } from '#lib/chat.svelte.ts';
+  import { chat, closeChat, guarded, keepPlace, lastPlace, type ChatSession } from '#lib/chat.svelte.ts';
   import ChatCall from '#lib/ChatCall.svelte';
   import ChatFace from '#lib/ChatFace.svelte';
   import ChatList from '#lib/ChatList.svelte';
@@ -16,12 +16,27 @@
   import { framed } from '#lib/tokens';
 
   let { session }: { session: ChatSession } = $props();
-  const { url, key } = untrack(() => session); // induknya memasang ulang panel saat sesinya berganti
+  const { url, key, account } = untrack(() => session); // induknya memasang ulang panel saat sesinya berganti
   let panel = $state<HTMLElement>();
   let lost = $state(false); // EraChat tidak menjawab, atau menolak halaman ini (EMBED_ORIGINS)
   let bare = $state(false); // server web HR belum memasang header CSP
   let focused = $state(false), small = $state(false);
   let gone = false;
+  // Kembali ke tempat sebelum halaman dimuat ulang, begitu percakapannya (dan rekan kerjanya) diketahui.
+  let back = $state.raw(lastPlace(account));
+  if (back) { chat.drafts = back.drafts; chat.spot = back.spot; if (back.open) chat.open = true; }
+  $effect(() => {
+    if (!back || !era.convs.length) return;
+    const c = era.convs.find((x) => x.id === back!.active);
+    if (!back.active || !c || era.active) back = null;
+    else if (era.reachable(c)) { back = null; void era.open(c.id).catch(() => {}); }
+  });
+  $effect(() => { // rekan kerja yang sudah tidak ada tidak ditunggu terus
+    if (!back || !era.convs.length) return;
+    const t = setTimeout(() => (back = null), 10_000);
+    return () => clearTimeout(t);
+  });
+  $effect(() => { if (!back && era.user && era.convs.length) keepPlace({ account, open: chat.open, active: era.active, drafts: chat.drafts, spot: chat.spot }); });
   const g = era.groupCall;
   const roomName = (id: string) => { const c = era.convs.find((x) => x.id === id); return c ? era.convName(c) : 'suara'; };
 

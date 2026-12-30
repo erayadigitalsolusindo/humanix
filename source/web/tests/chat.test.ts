@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 (globalThis as { $state?: unknown }).$state ??= (v: unknown) => v; // rune tanpa kompiler
-const { chat, endChat, narrowed, resumeChat, startChat } = await import('../src/lib/chat.svelte.ts');
+const { chat, endChat, keepPlace, lastPlace, narrowed, resumeChat, startChat } = await import('../src/lib/chat.svelte.ts');
 const { refresh, setServer, setTokens, usePanel } = await import('../src/lib/erachat/api.ts');
 
 const g = globalThis as unknown as { localStorage?: unknown; fetch: unknown }, URL_ = 'https://chat.contoh.id';
@@ -39,6 +39,21 @@ test('keluar dari HR mengakhiri sesi EraChat, langsung ke server EraChat', async
   expect(sent[1].init.credentials).toBe('include');
   await endChat(); // sudah berakhir: tidak ada yang dikirim lagi
   expect(sent.length).toBe(2);
+});
+
+test('tempat terakhir hanya untuk akun yang sama, dan hilang saat keluar', async () => {
+  const old = Object.getOwnPropertyDescriptor(g, 'sessionStorage');
+  Object.defineProperty(g, 'sessionStorage', { configurable: true, value: g.localStorage });
+  try {
+    startChat(URL_, 'a');
+    const place = { account: 'a', open: true, active: 'c1', drafts: { c1: 'belum dikirim' }, spot: null };
+    keepPlace(place);
+    expect(lastPlace('a')).toEqual(place);
+    expect(lastPlace('b')).toBeNull();
+    await endChat();
+    expect(lastPlace('a')).toBeNull();
+    expect(kept.size).toBe(0);
+  } finally { if (old) Object.defineProperty(g, 'sessionStorage', old); else delete (g as { sessionStorage?: unknown }).sessionStorage; }
 });
 
 test('masuk di HR = masuk di Chat, dan setelah keluar tidak masuk lagi', async () => {

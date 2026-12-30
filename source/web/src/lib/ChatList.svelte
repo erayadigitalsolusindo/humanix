@@ -70,7 +70,7 @@
 
 {#snippet off(icon: string, label: string, admin = false)}<i class="icon-{icon} {admin ? 'text-red-600' : 'text-slate-400'}" role="img" aria-label={label} title={label}></i>{/snippet}
 
-<div class="min-h-0 flex-1 overflow-y-auto">
+<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
   {#if error}<p class="m-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>{/if}
   {#if !links}<p class="p-6 text-center text-sm text-slate-500" role="status">Memuat…</p>
   {:else if !links.length}
