@@ -130,6 +130,9 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8084   # 10.0.2.2 = local
 
 # APK uji di HP yang Opsi pengembangnya aktif (jangan dibagikan ke karyawan)
 flutter build apk --release --target-platform android-arm64 --dart-define=API_BASE_URL=https://hr.erayadigital.co.id --dart-define=ALLOW_DEV_OPTIONS=true
+
+# APK rilis untuk karyawan: butuh android/key.properties (storeFile, storePassword, keyAlias, keyPassword), tanpa itu tertanda kunci debug
+flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=API_BASE_URL=https://hr.erayadigital.co.id
 ```
 
 Halaman F0: login akun HR, login Eraya SSO (browser), beranda profil, daftar perangkat/sesi aktif + cabut sesi. Token akses, refresh, dan profil singkat disimpan terenkripsi di perangkat lewat `flutter_secure_storage` (`lib/core/storage/token_store.dart`).
