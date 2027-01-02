@@ -75,6 +75,21 @@ void main() {
       expect(t.done, isTrue);
     });
 
+    test('cincin progres terisi per tahap dan mundur saat langkah diulang', () {
+      final t = ChallengeTracker([Challenge.blink, Challenge.turn, Challenge.nod]);
+      expect(t.progress, 0);
+      t.feed(neutral);
+      expect(t.progress, closeTo(1 / 9, 1e-9));
+      t.feed(closed);
+      expect(t.progress, closeTo(2 / 9, 1e-9));
+      t.feed(const FaceFrame(faces: 2));
+      expect(t.progress, 0);
+      for (final f in [neutral, closed, neutral, neutral, turned, neutral, neutral, nodded, neutral]) {
+        t.feed(f);
+      }
+      expect(t.progress, 1);
+    });
+
     test('wajah hilang di tengah langkah mengulang langkah dari netral', () {
       final t = ChallengeTracker([Challenge.blink, Challenge.turn, Challenge.nod]);
       t.feed(neutral);

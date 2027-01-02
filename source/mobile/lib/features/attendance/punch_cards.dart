@@ -45,7 +45,7 @@ Future<void> openMaps(double lat, double lng) => launchUrl(
   mode: LaunchMode.externalApplication,
 );
 
-/// Kartu cek titik GPS sebelum liveness: jarak, radius, koordinat, Refresh GPS, Buka Maps.
+/// Kartu cek titik GPS saat lokasi palsu atau di luar radius: jarak, radius, koordinat, Refresh GPS, Buka Maps.
 /// Mengembalikan posisi yang dipakai bila pengguna menekan lanjut, null bila batal.
 Future<GpsCheck?> showGpsCheck(
   BuildContext context, {

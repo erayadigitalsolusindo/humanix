@@ -15,6 +15,7 @@ import '../../core/ui/format.dart';
 import '../../core/ui/theme.dart';
 import '../../core/ui/widgets.dart';
 import '../face/face_enroll_page.dart';
+import '../face/face_guide.dart';
 import 'attendance_repository.dart';
 import 'punch_cards.dart';
 
@@ -64,14 +65,15 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
   int? _radius;
   String? _locError;
   bool _selfieOk = false;
+  double? _progress; // cincin verifikasi wajah; null = belum mulai
   Position? _pos; // posisi terakhir, ditampilkan sebagai lat,long
+  Future<void>? _prechecking;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initCamera();
-    _load();
+    _autoStart();
     FaceEngine.warmUp().ignore();
     _repo.faceEnrolled().ignore();
   }
@@ -82,6 +84,18 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
     _cam?.dispose();
     _scan.dispose();
     super.dispose();
+  }
+
+  /// Absen mulai sendiri sekali saat layar dibuka; gerakan wajah menjadi konfirmasinya. Tombol tetap ada untuk mengulang.
+  /// Menunggu cek lokasi awal dulu supaya izin lokasi tidak diminta dua kali bersamaan.
+  Future<void> _autoStart() async {
+    await Future.wait([_initCamera(), _load()]);
+    await _prechecking;
+    final rec = _today?['record'];
+    if (!mounted || _busy || _today == null || _locError != null || !_camReady) return;
+    final checkedIn = rec is Map && rec['check_in_at'] != null;
+    if (checkedIn && rec['check_out_at'] != null) return;
+    await _punch(!checkedIn);
   }
 
   // Kamera harus dilepas saat aplikasi ke latar belakang (Android), lalu dibuka lagi.
@@ -130,7 +144,7 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
     try {
       final data = await _repo.today();
       if (mounted) setState(() => _today = data);
-      _precheck();
+      _prechecking = _precheck();
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -257,7 +271,7 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
     if (mounted) _initCamera();
   }
 
-  /// Alur absen: cek GPS (kartu) → liveness + verifikasi wajah → kirim → popup hasil.
+  /// Alur absen: cek GPS (kartu hanya muncul bila lokasi bermasalah) → liveness + verifikasi wajah → kirim → popup hasil.
   Future<void> _punch(bool isCheckIn) async {
     setState(() {
       _busy = true;
@@ -269,7 +283,9 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
     try {
       final first = await _gps();
       if (!mounted) return;
-      final gps = await showGpsCheck(context, tokens: widget.appTokens, initial: first, refresh: _gps);
+      final gps = first.allowed
+          ? first
+          : await showGpsCheck(context, tokens: widget.appTokens, initial: first, refresh: _gps);
       if (gps == null || !mounted) return;
       if (Session.faceEnrolled == false) return await _askEnroll();
       String selfie;
@@ -279,8 +295,18 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
         hint.addListener(() {
           if (mounted) setState(() => _action = hint.value);
         });
-        setState(() => _action = hint.value);
-        final (shot, e) = await livenessCapture(_cam!, hint);
+        setState(() {
+          _action = hint.value;
+          _progress = 0;
+        });
+        final (shot, e) = await livenessCapture(
+          _cam!,
+          hint,
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          },
+        );
+        if (!mounted) return; // layar ditutup = batal absen
         await _cam?.pausePreview(); // bekukan gambar seperti kamera sungguhan
         selfie = 'data:image/jpeg;base64,${base64Encode(await shot.readAsBytes())}';
         embedding = e;
@@ -330,6 +356,7 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
         setState(() {
           _busy = false;
           _action = null;
+          _progress = null;
         });
       }
     }
@@ -444,12 +471,12 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
                             ),
                           AnimatedBuilder(
                             animation: _scan,
-                            builder: (_, _) => CustomPaint(
-                              painter: _GuidePainter(
-                                color: frameColor,
-                                accent: t.ember2,
-                                scan: _busy || _loading ? _scan.value : null,
-                              ),
+                            builder: (_, _) => FaceGuide(
+                              color: frameColor,
+                              accent: t.ember2,
+                              progress: _progress,
+                              // Selama gerakan cukup cincin; garis pindai untuk menunggu (lokasi, verifikasi, kirim).
+                              scan: (_busy || _loading) && (_progress ?? 1) >= 1 ? _scan.value : null,
                             ),
                           ),
                           if (_busy || _selfieOk)
@@ -562,7 +589,7 @@ class _AttendanceViewState extends State<_AttendanceView> with SingleTickerProvi
           Flexible(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
+              style: TextStyle(fontSize: _busy ? 15 : 12, fontWeight: FontWeight.w600, color: Colors.white),
             ),
           ),
         ],
@@ -621,67 +648,6 @@ class _CameraFill extends StatelessWidget {
       child: SizedBox(width: ps.height, height: ps.width, child: CameraPreview(cam)),
     );
   }
-}
-
-/// Pemandu wajah: oval tipis + sudut bingkai; garis pindai saat memproses.
-class _GuidePainter extends CustomPainter {
-  _GuidePainter({required this.color, required this.accent, this.scan});
-
-  final Color color, accent;
-  final double? scan;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final face = Rect.fromCenter(
-      center: Offset(size.width / 2, size.height * .45),
-      width: size.width * .58,
-      height: size.height * .56,
-    );
-    // Gelapkan di luar oval agar fokus ke wajah.
-    canvas.drawPath(
-      Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), Path()..addOval(face)),
-      Paint()..color = Colors.black.withValues(alpha: .35),
-    );
-    canvas.drawOval(
-      face,
-      Paint()
-        ..color = color.withValues(alpha: .9)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    // Sudut bingkai.
-    const m = 16.0, l = 26.0;
-    final corner = Paint()
-      ..color = Colors.white.withValues(alpha: .85)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    final w = size.width, h = size.height;
-    for (final (x, y, dx, dy) in [
-      (m, m, 1.0, 1.0),
-      (w - m, m, -1.0, 1.0),
-      (m, h - m, 1.0, -1.0),
-      (w - m, h - m, -1.0, -1.0),
-    ]) {
-      canvas.drawLine(Offset(x, y), Offset(x + l * dx, y), corner);
-      canvas.drawLine(Offset(x, y), Offset(x, y + l * dy), corner);
-    }
-    if (scan != null) {
-      final y = face.top + face.height * (.15 + .7 * Curves.easeInOut.transform(scan!));
-      final x0 = face.left, x1 = face.right;
-      canvas.drawLine(
-        Offset(x0, y),
-        Offset(x1, y),
-        Paint()
-          ..strokeWidth = 2
-          ..shader = LinearGradient(colors: [accent.withValues(alpha: 0), accent, accent.withValues(alpha: 0)])
-              .createShader(Rect.fromLTRB(x0, y - 1, x1, y + 1)),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GuidePainter o) => o.scan != scan || o.color != color;
 }
 
 class _FlowError implements Exception {

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'config/app_config.dart';
+
 /// Pemeriksaan keamanan perangkat (kanal native di MainActivity.kt).
 class DeviceSecurity {
   static const _ch = MethodChannel('id.eraya.hr/security');
@@ -19,9 +21,9 @@ class DeviceSecurity {
 }
 
 /// Menutup aplikasi bila Opsi pengembang aktif. Dicek saat mulai dan setiap kembali ke aplikasi.
-/// Build debug (`flutter run`) dikecualikan agar pengembangan di emulator tetap bisa.
+/// Build debug (`flutter run`) dan APK uji (`ALLOW_DEV_OPTIONS`) dikecualikan.
 class SecurityGate extends StatefulWidget {
-  const SecurityGate({super.key, required this.child, this.enforce = !kDebugMode});
+  const SecurityGate({super.key, required this.child, this.enforce = !kDebugMode && !AppConfig.allowDevOptions});
 
   final Widget child;
   final bool enforce;

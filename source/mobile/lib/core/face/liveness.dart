@@ -52,6 +52,8 @@ class ChallengeTracker {
   double _pitch0 = 0; // pitch saat netral; angguk diukur relatif karena sudut pegang HP beda-beda
 
   bool get done => index >= challenges.length;
+  /// 0–1 untuk cincin di tepi wajah: tiap langkah terisi bertahap (netral → gerakan → kembali) dan mundur bila diulang.
+  double get progress => done ? 1 : (index + (_moved ? 2 / 3 : _neutralSeen ? 1 / 3 : 0)) / challenges.length;
   Challenge? get current => done ? null : challenges[index];
 
   static List<Challenge> random(int count, [math.Random? rnd]) =>
@@ -111,10 +113,11 @@ class ChallengeTracker {
 
 /// Menjalankan tantangan liveness pada aliran gambar kamera depan. Kamera harus memakai format nv21 (Android).
 class Liveness {
-  Liveness(this.cam, {int count = 3}) : tracker = ChallengeTracker(ChallengeTracker.random(count));
+  Liveness(this.cam, {this.onProgress, int count = 3}) : tracker = ChallengeTracker(ChallengeTracker.random(count));
 
   final CameraController cam;
   final ChallengeTracker tracker;
+  final void Function(double)? onProgress;
   final hint = ValueNotifier<String>('Hadap lurus ke kamera');
   final _detector = FaceDetector(
     options: FaceDetectorOptions(enableClassification: true, performanceMode: FaceDetectorMode.fast, minFaceSize: .25),
@@ -123,17 +126,23 @@ class Liveness {
   /// Selesai saat semua tantangan lolos; galat [FaceError] bila waktu habis.
   Future<void> run({Duration timeout = const Duration(seconds: 45)}) async {
     final done = Completer<void>();
-    var busy = false;
+    var busy = false, failed = 0;
     await cam.startImageStream((frame) async {
       if (busy || done.isCompleted) return;
       busy = true;
       try {
         final input = _input(frame);
         if (input == null) return;
-        hint.value = tracker.feed(FaceFrame.of(await _detector.processImage(input)));
+        final faces = await _detector.processImage(input);
+        failed = 0;
+        hint.value = tracker.feed(FaceFrame.of(faces));
+        onProgress?.call(tracker.progress);
         if (tracker.done && !done.isCompleted) done.complete();
       } catch (_) {
-        // Bingkai rusak dilewati.
+        // Bingkai rusak dilewati; gagal terus berarti detektornya yang rusak, jangan menunggu waktu habis.
+        if (++failed >= 30 && !done.isCompleted) {
+          done.completeError(const FaceError('Pembaca wajah di HP ini gagal berjalan. Hubungi admin HR.'));
+        }
       } finally {
         busy = false;
       }
@@ -165,8 +174,12 @@ class Liveness {
 }
 
 /// Liveness → foto → embedding. Mengembalikan (foto JPEG, embedding SFace).
-Future<(XFile, List<double>)> livenessCapture(CameraController cam, ValueNotifier<String> hint) async {
-  final l = Liveness(cam);
+Future<(XFile, List<double>)> livenessCapture(
+  CameraController cam,
+  ValueNotifier<String> hint, {
+  void Function(double)? onProgress,
+}) async {
+  final l = Liveness(cam, onProgress: onProgress);
   void relay() => hint.value = l.hint.value;
   l.hint.addListener(relay);
   try {

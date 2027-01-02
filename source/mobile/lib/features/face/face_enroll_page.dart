@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../../core/ui/theme.dart';
 import '../../core/ui/widgets.dart';
 import '../attendance/attendance_repository.dart';
+import 'face_guide.dart';
 
 /// Daftar wajah untuk presensi: persetujuan biometrik → liveness → 5 foto → embedding rata-rata ke server.
 /// Foto tidak dikirim; server hanya menyimpan 128 angka terenkripsi.
@@ -23,6 +24,7 @@ class FaceEnrollPage extends StatefulWidget {
 class _FaceEnrollPageState extends State<FaceEnrollPage> {
   final _repo = AttendanceRepository();
   final _hint = ValueNotifier<String>('');
+  final _progress = ValueNotifier<double>(0); // gerakan 60%, lima foto 40%
   CameraController? _cam;
   bool? _enrolled;
   bool _consent = false;
@@ -41,6 +43,7 @@ class _FaceEnrollPageState extends State<FaceEnrollPage> {
   void dispose() {
     _cam?.dispose();
     _hint.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
@@ -75,10 +78,11 @@ class _FaceEnrollPageState extends State<FaceEnrollPage> {
       _error = null;
       _done = null;
       _hint.value = 'Membuka kamera…';
+      _progress.value = 0;
     });
     try {
       final cam = await _openCamera();
-      final (_, first) = await livenessCapture(cam, _hint);
+      final (_, first) = await livenessCapture(cam, _hint, onProgress: (p) => _progress.value = p * .6);
       final shots = [first];
       // Empat foto tambahan dengan sedikit variasi pose, agar templat tidak bergantung pada satu bingkai.
       const poses = ['Tahan posisi', 'Miringkan kepala sedikit', 'Dagu sedikit naik', 'Kembali hadap lurus'];
@@ -87,6 +91,7 @@ class _FaceEnrollPageState extends State<FaceEnrollPage> {
         await Future<void>.delayed(const Duration(milliseconds: 900));
         final shot = await cam.takePicture();
         shots.add(await FaceEngine.embedFile(shot.path));
+        _progress.value = .6 + (i - 1) * .1;
       }
       for (var i = 0; i < shots.length; i++) {
         for (var j = i + 1; j < shots.length; j++) {
@@ -192,6 +197,11 @@ class _FaceEnrollPageState extends State<FaceEnrollPage> {
                   else
                     const Center(child: Icon(Icons.face_retouching_natural_rounded, size: 64, color: Colors.white38)),
                   if (_busy)
+                    ValueListenableBuilder<double>(
+                      valueListenable: _progress,
+                      builder: (_, p, _) => FaceGuide(color: Colors.white, accent: t.ok, progress: p),
+                    ),
+                  if (_busy)
                     Positioned(
                       left: 0,
                       right: 0,
@@ -229,7 +239,7 @@ class _FaceEnrollPageState extends State<FaceEnrollPage> {
                 '• Wajah hanya dipakai untuk presensi di Eraya HR.\n'
                 '• Foto wajah tidak dikirim; yang disimpan hanya 128 angka (templat) terenkripsi.\n'
                 '• Anda bisa menghapusnya kapan saja di halaman ini; templat dihapus saat Anda keluar dari perusahaan.\n'
-                '• Saat daftar, ikuti 2 gerakan acak (kedip, senyum, atau toleh) agar sistem tahu Anda orang sungguhan.',
+                '• Saat daftar, ikuti 3 gerakan acak (kedip, senyum, toleh, atau angguk) agar sistem tahu Anda orang sungguhan.',
                 style: mutedSm(context),
               ),
               CheckboxListTile(
