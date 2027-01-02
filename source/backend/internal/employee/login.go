@@ -129,13 +129,24 @@ func (s *Service) SetLogin(ctx context.Context, companyID, actorID, id uuid.UUID
 			}
 		} else {
 			var role string
-			err := tx.QueryRow(ctx, `SELECT COALESCE(r.name,'') FROM company_members cm JOIN roles r ON r.id=cm.role_id
-				WHERE cm.company_id=$1 AND cm.account_id=$2`, companyID, *accountID).Scan(&role)
+			var roleID uuid.UUID
+			err := tx.QueryRow(ctx, `SELECT r.name, r.id FROM company_members cm JOIN roles r ON r.id=cm.role_id
+				WHERE cm.company_id=$1 AND cm.account_id=$2`, companyID, *accountID).Scan(&role, &roleID)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
 			if role == "owner" || (role != "employee" && !canManageMembers) {
 				return ErrLoginLocked
+			}
+			if role != "employee" && role != "" {
+				if err := auth.GuardRole(ctx, tx, companyID, actorID, roleID); err != nil {
+					return err
+				}
+			}
+			if in.Username != "" {
+				if err := auth.GuardShared(ctx, tx, companyID, actorID, *accountID); err != nil {
+					return err
+				}
 			}
 			if in.Username != "" {
 				_, err := tx.Exec(ctx, `UPDATE accounts SET username=$2,
@@ -152,7 +163,7 @@ func (s *Service) SetLogin(ctx context.Context, companyID, actorID, id uuid.UUID
 				}
 			}
 			if hash != "" {
-				if err := auth.GuardAccount(ctx, tx, companyID, actorID, *accountID); err != nil {
+				if err := auth.GuardTakeover(ctx, tx, companyID, actorID, *accountID); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `UPDATE accounts SET password_hash=$2, updated_at=now() WHERE id=$1`, *accountID, hash); err != nil {

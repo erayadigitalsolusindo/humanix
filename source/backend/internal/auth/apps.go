@@ -29,6 +29,8 @@ const (
 var (
 	ErrNoApp     = errors.New("akun tidak punya akses ke aplikasi ini")
 	ErrAppAccess = errors.New("butuh izin app_access:edit")
+	ErrShared    = errors.New("akun juga dipakai di perusahaan lain")
+	ErrOutranked = errors.New("peran punya izin yang tidak dimiliki pemberi")
 )
 
 // checkEntry: boleh masuk/pindah ke perusahaan lewat kanal ini? Web juga pintu portal, jadi akses IAS cukup
@@ -109,6 +111,65 @@ func GuardAccount(ctx context.Context, tx pgx.Tx, companyID, actorID, targetID u
 		}
 	}
 	return setTenant(companyID)
+}
+
+// GuardTakeover = GuardShared + GuardAccount, untuk yang bisa membuka akun orang: sandi dan verifikasi email.
+func GuardTakeover(ctx context.Context, tx pgx.Tx, companyID, actorID, targetID uuid.UUID) error {
+	if err := GuardShared(ctx, tx, companyID, actorID, targetID); err != nil {
+		return err
+	}
+	return GuardAccount(ctx, tx, companyID, actorID, targetID)
+}
+
+// GuardShared: akun berlaku lintas perusahaan dan siapa pun bisa dijadikan anggota lewat emailnya. Jadi di perusahaan
+// lain yang dimasuki target lebih dulu, atau tempat ia lebih dari karyawan biasa, actor wajib memegang members:edit; kalau tidak ErrShared.
+// Perusahaan asal akun tetap bisa mengurusnya walau perusahaan lain menambahkannya belakangan. tx memakai tenant companyID dan dikembalikan ke situ.
+func GuardShared(ctx context.Context, tx pgx.Tx, companyID, actorID, targetID uuid.UUID) error {
+	rows, err := tx.Query(ctx, `SELECT o.company_id, o.role_id, o.created_at <= here.created_at FROM company_members o JOIN company_members here ON here.account_id = o.account_id AND here.company_id = $2
+		WHERE o.account_id = $1 AND o.company_id <> $2`, targetID, companyID)
+	if err != nil {
+		return err
+	}
+	type membership struct {
+		Company, Role uuid.UUID
+		Earlier       bool
+	}
+	others, err := pgx.CollectRows(rows, pgx.RowToStructByPos[membership])
+	if err != nil {
+		return err
+	}
+	for _, o := range others {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.company_id', $1, true)`, o.Company.String()); err != nil {
+			return err
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT NOT $4 AND EXISTS (SELECT 1 FROM roles WHERE id = $3 AND name = 'employee') OR EXISTS (SELECT 1 FROM company_members cm JOIN roles r ON r.id = cm.role_id
+			WHERE cm.company_id = $1 AND cm.account_id = $2 AND (r.name = 'owner' OR EXISTS (
+				SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.module = 'members' AND rp.action = 'edit')))`, o.Company, actorID, o.Role, o.Earlier).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrShared
+		}
+	}
+	_, err = tx.Exec(ctx, `SELECT set_config('app.company_id', $1, true)`, companyID.String())
+	return err
+}
+
+// GuardRole menolak peran dengan izin yang tidak dimiliki actor (ErrOutranked): lewat akun berperan itu ia akan mendapatkannya juga.
+// Yang tidak dihitung: izin kanal, pengajuan milik sendiri, dan melihat siapa memakai aplikasi apa; admin_hr tidak punya itu, tetapi
+// boleh mengangkat karyawan dan auditor. tx memakai tenant companyID.
+func GuardRole(ctx context.Context, tx pgx.Tx, companyID, actorID, roleID uuid.UUID) error {
+	var over bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM company_members cm JOIN roles r ON r.id = cm.role_id WHERE cm.company_id = $1 AND cm.account_id = $2 AND r.name = 'owner')
+		AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = $3 AND rp.module NOT IN ('web', 'mobile')
+			AND (rp.module, rp.action) NOT IN (('attendance', 'create'), ('leave', 'create'), ('app_access', 'view'))
+			AND NOT EXISTS (SELECT 1 FROM company_members cm JOIN role_permissions mine ON mine.role_id = cm.role_id
+				WHERE cm.company_id = $1 AND cm.account_id = $2 AND mine.module = rp.module AND mine.action = rp.action))`, companyID, actorID, roleID).Scan(&over)
+	if err == nil && over {
+		err = ErrOutranked
+	}
+	return err
 }
 
 // ---- batas laju login ----

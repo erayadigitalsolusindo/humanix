@@ -36,7 +36,7 @@ func checkRoleChange(actor, target uuid.UUID, currentRole, newRole string) error
 }
 
 // roleID mencari peran milik perusahaan (nama tanpa beda huruf besar) yang akan diberikan actor; tidak ada = galat
-// input. Peran ber-izin app_access:edit hanya boleh diberikan pemegang izin itu, agar tidak bisa didapat lewat akun lain.
+// input. Izin peran itu harus dimiliki actor (auth.GuardRole). Peran ber-izin app_access:edit hanya boleh diberikan pemegang izin itu, agar tidak bisa didapat lewat akun lain.
 func roleID(ctx context.Context, tx pgx.Tx, companyID, actorID uuid.UUID, name string) (uuid.UUID, string, error) {
 	var id uuid.UUID
 	var grantsApps bool
@@ -54,6 +54,9 @@ func roleID(ctx context.Context, tx pgx.Tx, companyID, actorID uuid.UUID, name s
 		} else if !ok {
 			return uuid.Nil, "", auth.ErrAppAccess
 		}
+	}
+	if err := auth.GuardRole(ctx, tx, companyID, actorID, id); err != nil {
+		return uuid.Nil, "", err
 	}
 	return id, name, nil
 }
@@ -194,14 +197,17 @@ func (s *Service) SetMemberPassword(ctx context.Context, companyID, actorID, acc
 		return err
 	}
 	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		_, role, err := memberForUpdate(ctx, tx, companyID, accountID)
+		m, role, err := memberForUpdate(ctx, tx, companyID, accountID)
 		if err != nil {
 			return err
 		}
 		if strings.EqualFold(role, "owner") {
 			return ErrOwnerRole
 		}
-		if err := auth.GuardAccount(ctx, tx, companyID, actorID, accountID); err != nil {
+		if err := auth.GuardTakeover(ctx, tx, companyID, actorID, accountID); err != nil {
+			return err
+		}
+		if err := auth.GuardRole(ctx, tx, companyID, actorID, m.RoleID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE accounts SET password_hash = $2, updated_at = now() WHERE id = $1`, accountID, hash); err != nil {
@@ -225,7 +231,7 @@ func (s *Service) VerifyMemberEmail(ctx context.Context, companyID, actorID, acc
 		if m.EmailVerified {
 			return nil
 		}
-		if err := auth.GuardAccount(ctx, tx, companyID, actorID, accountID); err != nil {
+		if err := auth.GuardTakeover(ctx, tx, companyID, actorID, accountID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE accounts SET email_verified_at = now(), updated_at = now() WHERE id = $1`, accountID); err != nil {

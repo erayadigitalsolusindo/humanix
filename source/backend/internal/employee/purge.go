@@ -224,6 +224,9 @@ func (s *Service) Activate(ctx context.Context, companyID, actorID, id uuid.UUID
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
+		if err := setAccess(ctx, tx, companyID, id, true); err != nil {
+			return err
+		}
 		return activity.Log(ctx, tx, companyID, &actorID, "employee.activate", "employee", id.String(), map[string]any{})
 	})
 }

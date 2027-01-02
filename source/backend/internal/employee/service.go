@@ -259,6 +259,10 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 		if err := validateRefs(ctx, tx, companyID, id, in); err != nil {
 			return err
 		}
+		var before string
+		if err := tx.QueryRow(ctx, `SELECT status FROM employees WHERE company_id=$1 AND id=$2 FOR UPDATE`, companyID, id).Scan(&before); err != nil {
+			return err
+		}
 		row := tx.QueryRow(ctx, `UPDATE employees SET employee_no=$3, nik=NULLIF($4,''), name=$5, email=NULLIF($6,''), phone=NULLIF($7,''), address=NULLIF($8,''), birth_place=NULLIF($9,''), birth_date=NULLIF($10,'')::date, gender=NULLIF($11,''), marital_status=NULLIF($12,''), ptkp_status=NULLIF($13,''), npwp=NULLIF($14,''), bpjs_kesehatan=NULLIF($15,''), bpjs_ketenagakerjaan=NULLIF($16,''), branch_id=$17, department_id=$18, position_id=$19, shift_id=$20, supervisor_id=$21, employment_status=$22, join_date=$23::date, end_date=NULLIF($24,'')::date, status=$25, bank_name=NULLIF($26,''), bank_account_no=NULLIF($27,''), bank_account_name=NULLIF($28,''), updated_at=now()
 			WHERE company_id=$1 AND id=$2 RETURNING `+employeeCols,
 			companyID, id, in.EmployeeNo, in.NIK, in.Name, in.Email, in.Phone, in.Address, in.BirthPlace, in.BirthDate, in.Gender, in.MaritalStatus, in.PTKPStatus, in.NPWP, in.BPJSKesehatan, in.BPJSKetenagakerjaan,
@@ -271,6 +275,11 @@ func (s *Service) Update(ctx context.Context, companyID, accountID, id uuid.UUID
 		}
 		if err := revokeIAS(ctx, tx, companyID, accountID, id); err != nil {
 			return err
+		}
+		if before != emp.Status {
+			if err := setAccess(ctx, tx, companyID, id, emp.Status == "active"); err != nil {
+				return err
+			}
 		}
 		return activity.Log(ctx, tx, companyID, &accountID, "employee.update", "employee", emp.ID.String(), map[string]any{"employee_no": emp.EmployeeNo})
 	})
@@ -344,7 +353,7 @@ func (s *Service) SetTax(ctx context.Context, companyID, accountID, id uuid.UUID
 }
 
 // revokeIAS mencabut akses IAS akun milik karyawan yang nonaktif (tertaut, atau beremail sama bila belum pernah tertaut).
-// Akses HR tetap. Pengiriman ke IAS dilakukan setelah commit.
+// Pengiriman ke IAS dilakukan setelah commit.
 func revokeIAS(ctx context.Context, tx pgx.Tx, companyID, actorID, id uuid.UUID) error {
 	var accountID uuid.UUID
 	err := tx.QueryRow(ctx, `UPDATE company_members cm SET apps = array_remove(cm.apps, 'ias'), ias_role = NULL, ias_sync_pending = true, ias_sync_error = NULL
@@ -360,6 +369,15 @@ func revokeIAS(ctx context.Context, tx pgx.Tx, companyID, actorID, id uuid.UUID)
 	return activity.Log(ctx, tx, companyID, &actorID, "member.apps", "account", accountID.String(), map[string]any{"revoked": "ias", "reason": "karyawan nonaktif"})
 }
 
+// setAccess memberi atau mencabut akses HR akun karyawan (dikenali seperti di revokeIAS) saat statusnya berganti. Tanpa akses itu token yang masih berlaku dan login baru di
+// perusahaan ini ditolak. Pemilik tidak bisa terkunci.
+func setAccess(ctx context.Context, tx pgx.Tx, companyID, id uuid.UUID, on bool) error {
+	_, err := tx.Exec(ctx, `UPDATE company_members cm SET apps = CASE WHEN $3 THEN array_append(array_remove(cm.apps, 'hr'), 'hr') ELSE array_remove(cm.apps, 'hr') END
+		FROM employees e JOIN accounts a ON e.account_id = a.id OR (e.account_id IS NULL AND lower(a.email) = lower(e.email)), roles r
+		WHERE e.company_id = $1 AND e.id = $2 AND cm.company_id = $1 AND cm.account_id = a.id AND r.id = cm.role_id AND r.name <> 'owner'`, companyID, id, on)
+	return err
+}
+
 func (s *Service) Deactivate(ctx context.Context, companyID, accountID, id uuid.UUID) error {
 	return db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error { return deactivate(ctx, tx, companyID, accountID, id) })
 }
@@ -373,6 +391,9 @@ func deactivate(ctx context.Context, tx pgx.Tx, companyID, accountID, id uuid.UU
 		return ErrNotFound
 	}
 	if err := revokeIAS(ctx, tx, companyID, accountID, id); err != nil {
+		return err
+	}
+	if err := setAccess(ctx, tx, companyID, id, false); err != nil {
 		return err
 	}
 	return activity.Log(ctx, tx, companyID, &accountID, "employee.deactivate", "employee", id.String(), map[string]any{})

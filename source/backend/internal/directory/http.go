@@ -246,6 +246,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-003", "Peran owner tidak bisa diberikan atau diubah.", nil)
 	case errors.Is(err, auth.ErrAppAccess):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-015", "Akun atau peran ini menyangkut akses IAS; hanya pemegang izin Akses aplikasi yang boleh melakukannya.", nil)
+	case errors.Is(err, auth.ErrShared):
+		httpx.Error(w, http.StatusForbidden, "HR-DIR-021", "Akun ini juga dipakai di perusahaan lain. Hanya pemilik akun, atau admin di semua perusahaan itu, yang bisa mengubahnya.", nil)
 	case errors.Is(err, ErrOwnerApp):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-016", "Akses HR milik Administrator tidak bisa dicabut.", nil)
 	case errors.Is(err, ErrSelfRole):
@@ -266,7 +268,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusNotFound, "HR-DIR-012", "Peran tidak ditemukan.", nil)
 	case errors.Is(err, ErrRoleLocked):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-013", "Peran bawaan sistem tidak bisa dihapus.", nil)
-	case errors.Is(err, ErrEscalation):
+	case errors.Is(err, ErrEscalation), errors.Is(err, auth.ErrOutranked):
 		httpx.Error(w, http.StatusForbidden, "HR-DIR-014", "Anda tidak boleh memberi izin yang tidak Anda miliki.", nil)
 	case errors.Is(err, ErrAlreadyMember):
 		httpx.Error(w, http.StatusConflict, "HR-DIR-006", "Akun dengan email ini sudah menjadi anggota perusahaan.", nil)

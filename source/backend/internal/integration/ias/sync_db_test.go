@@ -391,8 +391,8 @@ func TestSyncDB(t *testing.T) {
 				t.Fatalf("%s: %d %v", how, c, out)
 			}
 			wait(how, "DELETE")
-			if m := member(id); !slices.Equal(m.Apps, []string{"hr"}) || m.IASRole != "" {
-				t.Fatalf("%s: akses hr harus tetap, ias hilang: %+v", how, m)
+			if m := member(id); len(m.Apps) != 0 || m.IASRole != "" {
+				t.Fatalf("%s: akses hr dan ias harus hilang: %+v", how, m)
 			}
 		}
 	})

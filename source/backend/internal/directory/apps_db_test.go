@@ -183,7 +183,7 @@ func TestAppAccessDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, err := range guarded(co2, owner2ID) {
-		if !errors.Is(err, auth.ErrAppAccess) {
+		if !errors.Is(err, auth.ErrShared) {
 			t.Fatalf("lintas perusahaan jalur %d: %v", i, err)
 		}
 	}

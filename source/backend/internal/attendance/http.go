@@ -63,9 +63,11 @@ func (h *Handler) Routes(r chi.Router) {
 		r.With(auth.Require("tracking", "edit")).Put("/api/v1/tracking/settings", h.setTrackingSettings)
 		r.With(auth.Require("attendance", "view")).Get("/api/mobile/v1/me/attendance", h.myHistory)
 		// Web admin
-		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance", h.recap)
-		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance/export", h.export)
-		r.With(auth.Require("attendance", "view")).Get("/api/v1/attendance/report", h.report)
+		// Presensi semua orang, dengan lokasi GPS: attendance:view saja tidak cukup, karena peran karyawan memilikinya untuk presensinya sendiri.
+		staff := r.With(auth.Require("attendance", "view"), seesAll)
+		staff.Get("/api/v1/attendance", h.recap)
+		staff.Get("/api/v1/attendance/export", h.export)
+		staff.Get("/api/v1/attendance/report", h.report)
 		r.With(auth.Require("attendance", "edit")).Post("/api/v1/attendance/import", h.importTable)
 		r.With(auth.Require("attendance", "edit")).Post("/api/v1/attendance/import-device", h.importDevice)
 		r.With(auth.Require("attendance", "view")).Get("/api/v1/dashboard/summary", h.summary)
@@ -261,6 +263,21 @@ func (h *Handler) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, sum)
+}
+
+// maySeeAll: boleh melihat data kehadiran orang lain.
+func maySeeAll(p auth.Principal) bool {
+	return p.Can("attendance", "approve") || p.Can("attendance", "edit") || p.Can("employees", "view")
+}
+
+func seesAll(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p, _ := auth.From(r.Context()); !maySeeAll(p) {
+			httpx.Error(w, http.StatusForbidden, "HR-AUTH-004", "Anda tidak punya izin untuk aksi ini.", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ownScope: id karyawan sendiri bila me, atau bila tanpa approve (dan bukan staf HR pemegang employees:view)

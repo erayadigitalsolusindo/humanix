@@ -83,6 +83,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusConflict, "HR-EMP-006", "Username sudah dipakai akun lain.", nil)
 	case errors.Is(err, ErrLoginLocked):
 		httpx.Error(w, http.StatusForbidden, "HR-EMP-007", "Akun login ini berperan selain karyawan; ubah lewat menu Anggota.", nil)
+	case errors.Is(err, auth.ErrShared):
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-022", "Akun ini juga dipakai di perusahaan lain. Hanya pemilik akun, atau admin di semua perusahaan itu, yang bisa mengubahnya.", nil)
+	case errors.Is(err, auth.ErrOutranked):
+		httpx.Error(w, http.StatusForbidden, "HR-EMP-023", "Akun ini punya izin yang tidak Anda miliki.", nil)
 	case errors.Is(err, auth.ErrAppAccess):
 		httpx.Error(w, http.StatusForbidden, "HR-EMP-008", "Akun ini punya akses IAS atau hak mengatur akses aplikasi; hanya pemegang izin Akses aplikasi yang boleh mengganti sandi atau tautannya.", nil)
 	case errors.Is(err, ErrAccountLinked):
