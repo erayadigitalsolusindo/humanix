@@ -68,6 +68,11 @@ Akun pemilik pertama:
 read -rs -p 'Sandi: ' PW; echo
 cd /www/wwwroot/hr/api && sudo -u www ./hr-bootstrap -email owner@contoh.id -password "$PW" -name 'Pemilik' -org 'Yayasan Uji' -company 'RS Uji'; unset PW; cd ~
 ```
+Pemilik lupa kata sandi (tanpa `-email` = tampilkan email pemilik; semua sesi lamanya dikeluarkan):
+```bash
+read -rs -p 'Sandi baru: ' PW; echo
+cd /www/wwwroot/hr/api && printf '%s' "$PW" | sudo -u www ./hr-bootstrap -reset-owner -email owner@contoh.id; unset PW; cd ~
+```
 
 ## 5. Situs
 Website → situs HR → Settings → Config:
