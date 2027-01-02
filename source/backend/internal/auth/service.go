@@ -151,7 +151,7 @@ func (s *Service) LoginChannel(ctx context.Context, email, password, totp, chann
 		return TokenPair{}, err
 	}
 	if cid != nil {
-		role, perms, apps, err := s.loadRolePerms(ctx, *cid, acc.ID)
+		role, perms, apps, err := s.loadRolePerms(ctx, *cid, acc.ID, uuid.Nil)
 		if err != nil {
 			return TokenPair{}, err
 		}
@@ -212,7 +212,7 @@ func (s *Service) VerifyMember(ctx context.Context, companyID uuid.UUID, email, 
 			return Member{}, err
 		}
 	}
-	role, perms, apps, err := s.loadRolePerms(ctx, companyID, m.Account.ID)
+	role, perms, apps, err := s.loadRolePerms(ctx, companyID, m.Account.ID, uuid.Nil)
 	if err != nil {
 		return Member{}, err
 	}
@@ -294,7 +294,7 @@ func (s *Service) SwitchCompany(ctx context.Context, p Principal, companyID uuid
 	if p.SessionID == uuid.Nil {
 		return "", ErrInvalidSession
 	}
-	role, perms, apps, err := s.loadRolePerms(ctx, companyID, p.AccountID)
+	role, perms, apps, err := s.loadRolePerms(ctx, companyID, p.AccountID, p.SessionID)
 	if err != nil {
 		return "", err
 	}
@@ -427,25 +427,29 @@ func From(ctx context.Context) (Principal, bool) {
 	return p, ok
 }
 
-func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.UUID) (string, map[rbac.Perm]bool, []string, error) {
+// liveSessionSQL benar bila sesi $2 milik akun $1 belum dicabut.
+const liveSessionSQL = `EXISTS (SELECT 1 FROM auth_sessions WHERE account_id = $1 AND id = $2 AND revoked_at IS NULL)`
+
+// loadRolePerms membaca peran, izin, dan aplikasi akun di perusahaan. sessionID yang sudah dicabut → ErrInvalidSession; uuid.Nil = belum ada sesi.
+func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID, sessionID uuid.UUID) (string, map[rbac.Perm]bool, []string, error) {
 	perms := map[rbac.Perm]bool{}
 	var role string
 	var apps []string
 	err := db.WithCompany(ctx, s.pool, companyID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT r.name, cm.apps, rp.module, rp.action
+		rows, err := tx.Query(ctx, `SELECT r.name, cm.apps, rp.module, rp.action, `+liveSessionSQL+`
 			FROM company_members cm
 			JOIN roles r ON r.id = cm.role_id
 			LEFT JOIN role_permissions rp ON rp.role_id = cm.role_id
-			WHERE cm.company_id = $1 AND cm.account_id = $2`, companyID, accountID)
+			WHERE cm.account_id = $1 AND cm.company_id = $3`, accountID, sessionID, companyID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		found := false
+		found, live := false, false
 		for rows.Next() {
 			var name string
 			var mod, act *string
-			if err := rows.Scan(&name, &apps, &mod, &act); err != nil {
+			if err := rows.Scan(&name, &apps, &mod, &act, &live); err != nil {
 				return err
 			}
 			if !found {
@@ -460,6 +464,9 @@ func (s *Service) loadRolePerms(ctx context.Context, companyID, accountID uuid.U
 		}
 		if !found {
 			return ErrNoAccess
+		}
+		if !live && sessionID != uuid.Nil {
+			return ErrInvalidSession
 		}
 		if role == "owner" {
 			// owner = Administrator: selalu punya semua izin, termasuk modul katalog yang ditambah kemudian.
@@ -507,17 +514,23 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 			unauthorized(w)
 			return
 		}
-		p := Principal{AccountID: accountID}
-		if claims.SID != "" {
-			p.SessionID, _ = uuid.Parse(claims.SID)
+		sessionID, err := uuid.Parse(claims.SID)
+		if err != nil || sessionID == uuid.Nil {
+			unauthorized(w)
+			return
 		}
+		p := Principal{AccountID: accountID, SessionID: sessionID}
 		if claims.CID != "" {
 			cid, err := uuid.Parse(claims.CID)
 			if err != nil {
 				unauthorized(w)
 				return
 			}
-			role, perms, apps, err := s.loadRolePerms(r.Context(), cid, accountID)
+			role, perms, apps, err := s.loadRolePerms(r.Context(), cid, accountID, sessionID)
+			if errors.Is(err, ErrInvalidSession) {
+				unauthorized(w)
+				return
+			}
 			if errors.Is(err, ErrNoAccess) {
 				httpx.Error(w, http.StatusForbidden, "HR-AUTH-003", "Anda bukan anggota perusahaan ini.", nil)
 				return
@@ -537,6 +550,16 @@ func (s *Service) Authenticate(next http.Handler) http.Handler {
 					writeChannelErr(w, ChannelOf(r))
 					return
 				}
+			}
+		} else {
+			var live bool
+			if err := s.pool.QueryRow(r.Context(), `SELECT `+liveSessionSQL, accountID, sessionID).Scan(&live); err != nil {
+				httpx.Error(w, http.StatusInternalServerError, "HR-INT-001", "Terjadi kesalahan pada server.", nil)
+				return
+			}
+			if !live {
+				unauthorized(w)
+				return
 			}
 		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))

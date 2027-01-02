@@ -339,7 +339,7 @@ func TestOIDCFlowDB(t *testing.T) {
 		exec(`UPDATE auth_sessions SET revoked_at = now() WHERE account_id = $1 AND created_at = (SELECT max(created_at) FROM auth_sessions WHERE account_id = $1)`, accID)
 		status, out := exchange(h, code, nil)
 		wantGrantErr("sesi dicabut sebelum token", status, out)
-		wantAuthErr("sesi dicabut", revoked, nil, 401, "HR-AUTH-002")
+		wantAuthErr("sesi dicabut", revoked, nil, 401, "HR-AUTH-001") // sudah ditolak Authenticate
 
 		expired := login()
 		exec(`UPDATE auth_sessions SET expires_at = now() - interval '1 second' WHERE account_id = $1 AND created_at = (SELECT max(created_at) FROM auth_sessions WHERE account_id = $1)`, accID)

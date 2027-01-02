@@ -323,7 +323,7 @@ func (s *Service) LoginSSO(ctx context.Context, issuer, sub, email, name string)
 	}
 	if cid != nil {
 		// Kanal tidak diketahui di callback SSO (dipakai web dan mobile); Authenticate yang memeriksanya.
-		role, perms, apps, err := s.loadRolePerms(ctx, *cid, acc.ID)
+		role, perms, apps, err := s.loadRolePerms(ctx, *cid, acc.ID, uuid.Nil)
 		if err != nil {
 			return TokenPair{}, err
 		}

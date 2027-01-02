@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -85,6 +87,27 @@ func TestPINAndIdleDB(t *testing.T) {
 		t.Fatalf("setelah diatur: %+v, %v", st, err)
 	}
 
+	if _, err := owner.Exec(ctx, `WITH r AS (INSERT INTO roles (company_id, name) VALUES ($1, 'uji') RETURNING id)
+		INSERT INTO company_members (company_id, account_id, role_id) SELECT $1, $2, id FROM r`, company, id); err != nil {
+		t.Fatal(err)
+	}
+	me := svc.Authenticate(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	access := func(sid uuid.UUID, want int) { // token akses dengan dan tanpa perusahaan
+		t.Helper()
+		for _, cid := range []*uuid.UUID{nil, &company} {
+			tok, err := svc.issueAccess(id, cid, sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, w := httptest.NewRequest("GET", "/api/v1/auth/me", nil), httptest.NewRecorder()
+			r.Header.Set("Authorization", "Bearer "+tok)
+			if me.ServeHTTP(w, r); w.Code != want {
+				t.Fatalf("token akses (perusahaan %v): status %d, mau %d: %s", cid, w.Code, want, w.Body)
+			}
+		}
+	}
+	access(uuid.New(), 401) // sesi yang tidak ada
+
 	// Keluar otomatis: sesi yang membuka IAS tidak dicabut, tetapi refresh token-nya mati. Selain itu dicabut.
 	for _, c := range []struct{ ias, idle, revoked bool }{{true, true, false}, {true, false, true}, {false, true, true}} {
 		sid, refresh, err := svc.newSession(ctx, id, nil, "password")
@@ -96,7 +119,13 @@ func TestPINAndIdleDB(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		access(sid, 200)
 		want("logout", svc.Logout(ctx, refresh, c.idle), nil)
+		if c.revoked {
+			access(sid, 401) // langsung, tidak menunggu token habis
+		} else {
+			access(sid, 200)
+		}
 		var revoked bool
 		if err := app.QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE id = $1`, sid).Scan(&revoked); err != nil {
 			t.Fatal(err)
